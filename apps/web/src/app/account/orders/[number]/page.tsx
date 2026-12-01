@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { api, errorMessage } from '@/lib/api';
 import type { Order } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
-import { ProductArt } from '@/components/product/ProductArt';
+import { ProductThumb } from '@/components/product/ProductMedia';
 import { StatusPill } from '@/components/account/StatusPill';
 import { TotalsTable } from '@/components/cart/BagLine';
 import { Button } from '@/components/ui/Button';
@@ -89,8 +89,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ number: 
         <ul className="mt-8 divide-y divide-ink/5">
           {order.items.map((i) => (
             <li key={i.id} className="flex items-center gap-4 py-3">
-              <Link href={`/product/${i.slug}?color=${encodeURIComponent(i.color)}`} className="h-20 w-16 shrink-0 rounded-xl bg-paper-deep p-1">
-                <ProductArt kind={i.art} color={i.colorHex} shadow={false} />
+              <Link href={`/product/${i.slug}?color=${encodeURIComponent(i.color)}`} className="shrink-0 rounded-xl">
+                <ProductThumb src={i.imageUrl} art={i.art} hex={i.colorHex} alt={`${i.name} in ${i.color}`} sizes="64px" className="h-20 w-16" />
               </Link>
               <span className="min-w-0 flex-1">
                 <Link href={`/product/${i.slug}`} className="block truncate font-medium hover:underline">

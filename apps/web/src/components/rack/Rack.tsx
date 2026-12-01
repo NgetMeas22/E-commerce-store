@@ -16,7 +16,9 @@ import type { ProductListItem } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
 import { pickVariant } from '@/lib/variants';
 import { useBag } from '@/components/providers/BagProvider';
-import { ProductArt, Hanger } from '@/components/product/ProductArt';
+import { Hanger } from '@/components/product/ProductArt';
+import { ProductMedia } from '@/components/product/ProductMedia';
+import { pickImage } from '@/lib/media';
 import { Modal } from '@/components/ui/Overlay';
 import { Button } from '@/components/ui/Button';
 import { SizePills, Swatches } from '@/components/ui/Selectors';
@@ -170,6 +172,8 @@ function RackItem({
   const [flying, setFlying] = useState(false);
   const isBottom = ['trousers', 'jeans', 'shorts'].includes(product.art);
   const isBag = ['tote', 'backpack', 'crossbody'].includes(product.art);
+  const photo = pickImage(product.images, color);
+  const framed = !!photo && !photo.transparent;
 
   const impulse = (velocityX: number) => {
     const angle = Math.max(-16, Math.min(16, velocityX * 0.018));
@@ -191,7 +195,7 @@ function RackItem({
     const v = pickVariant(product, color);
     if (!v) return;
     setFlying(true);
-    await bag.add(v.id, 1, { from: garment.current, art: product.art, color: hex, productName: `${product.name} (${v.size})` });
+    await bag.add(v.id, 1, { from: garment.current, art: product.art, color: hex, image: photo?.url, productName: `${product.name} (${v.size})` });
     setTimeout(() => setFlying(false), 650);
   };
 
@@ -240,9 +244,17 @@ function RackItem({
           transition={flying ? { duration: 0.5, times: [0, 0.6, 1] } : { type: 'spring', stiffness: 260, damping: 14, delay: 0.1 }}
           whileHover={{ scale: 1.03 }}
         >
-          <div ref={garment} className={cn('pointer-events-none mx-auto drop-shadow-[0_30px_30px_rgba(0,0,0,.55)]', isBag ? 'mt-[-6%] w-[78%]' : 'w-full')}>
-            <motion.div layoutId={`rack-art-${entry.key}`}>
-              <ProductArt kind={product.art} color={hex} shadow={false} />
+          <div ref={garment} className={cn('pointer-events-none mx-auto drop-shadow-[0_30px_30px_rgba(0,0,0,.55)]', isBag && !framed ? 'mt-[-6%] w-[78%]' : 'w-full')}>
+            {/* A real photo hangs as a clipped photo card; cut-outs and SVG art hang as the garment itself. */}
+            <motion.div
+              layoutId={`rack-art-${entry.key}`}
+              className={cn(
+                framed && 'relative mx-auto mt-[12%] aspect-[4/5] w-[84%] overflow-hidden rounded-[18px] bg-stage-2 ring-1 ring-white/15',
+                photo?.transparent && 'relative aspect-[10/11]',
+              )}
+            >
+              <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} sizes="(min-width: 768px) 260px, 210px" />
+              {framed && <span className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/35 to-transparent" />}
             </motion.div>
           </div>
           {/* Paper price tag */}
@@ -280,9 +292,12 @@ function RackView({ entry, onClose }: { entry: RackEntry | null; onClose: () => 
   const hex = product?.colors.find((c) => c.name === color)?.hex ?? entry?.hex ?? '#ccc';
   const variant = product?.variants.find((v) => v.color === color && v.size === size);
 
+  const photo = product ? pickImage(product.images, color) : null;
+  const framed = !!photo && !photo.transparent;
+
   const add = async () => {
     if (!product || !variant) return;
-    const ok = await bag.add(variant.id, 1, { from: artRef.current, art: product.art, color: hex, productName: product.name });
+    const ok = await bag.add(variant.id, 1, { from: artRef.current, art: product.art, color: hex, image: photo?.url, productName: product.name });
     if (ok) onClose();
   };
 
@@ -291,8 +306,16 @@ function RackView({ entry, onClose }: { entry: RackEntry | null; onClose: () => 
       {product && entry && (
         <div className="grid md:grid-cols-[1.1fr_1fr]">
           <div className="relative flex items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_50%_20%,#2a2b2f_0%,#111113_65%)] p-10">
-            <motion.div ref={artRef} layoutId={`rack-art-${entry.key}`} className="w-full max-w-[380px] drop-shadow-[0_40px_40px_rgba(0,0,0,.6)]">
-              <ProductArt kind={product.art} color={hex} shadow={false} />
+            <motion.div
+              ref={artRef}
+              layoutId={`rack-art-${entry.key}`}
+              className={cn(
+                'w-full max-w-[380px] drop-shadow-[0_40px_40px_rgba(0,0,0,.6)]',
+                framed && 'relative aspect-[4/5] overflow-hidden rounded-[22px] ring-1 ring-white/10',
+                photo?.transparent && 'relative aspect-[10/11]',
+              )}
+            >
+              <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} sizes="(min-width: 768px) 380px, 80vw" />
             </motion.div>
           </div>
           <motion.div className="flex flex-col p-7 md:p-9" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.12 }}>

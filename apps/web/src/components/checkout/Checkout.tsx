@@ -14,7 +14,8 @@ import type { Address, Order } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useBag } from '@/components/providers/BagProvider';
-import { ProductArt } from '@/components/product/ProductArt';
+import { ProductThumb } from '@/components/product/ProductMedia';
+import { pickImage } from '@/lib/media';
 import { TotalsTable } from '@/components/cart/BagLine';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Field, SelectField } from '@/components/ui/Field';
@@ -372,8 +373,8 @@ export function Checkout() {
               <ul className="mt-4 space-y-3">
                 {bag.items.map((i) => (
                   <li key={i.id} className="flex items-center gap-3">
-                    <span className="relative h-16 w-14 shrink-0 rounded-xl bg-paper-deep p-1">
-                      <ProductArt kind={i.product.art} color={i.variant.colorHex} shadow={false} />
+                    <span className="relative h-16 w-14 shrink-0">
+                      <ProductThumb src={pickImage(i.product.images, i.variant.color)} art={i.product.art} hex={i.variant.colorHex} alt="" sizes="56px" className="h-16 w-14" />
                       <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1 text-[10px] font-bold text-paper">{i.quantity}</span>
                     </span>
                     <span className="min-w-0 flex-1">

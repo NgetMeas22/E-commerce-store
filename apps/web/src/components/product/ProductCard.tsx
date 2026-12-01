@@ -6,10 +6,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, Plus } from 'lucide-react';
 import type { ProductListItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { imagesForColor, pickImage } from '@/lib/media';
 import { useBag } from '@/components/providers/BagProvider';
 import { Badge, Price, Rating } from '@/components/ui/Misc';
 import { Swatches } from '@/components/ui/Selectors';
-import { ProductArt } from './ProductArt';
+import { ProductMedia } from './ProductMedia';
 import { WishlistButton } from './WishlistButton';
 
 /**
@@ -39,11 +40,15 @@ export function ProductCard({
   const inBag = bag.hasProduct(product.id);
   const variantsForColor = product.variants.filter((v) => v.color === color);
   const oneSize = product.sizes.length === 1;
+  const photo = pickImage(product.images, color);
+  const framed = !!photo && !photo.transparent;
+  const secondPhoto = framed ? imagesForColor(product.images, color).find((i) => i.id !== photo.id && !i.transparent) : undefined;
+  const sizes = '(min-width: 1280px) 22vw, (min-width: 768px) 30vw, 50vw';
 
   const addSize = async (size: string) => {
     const v = variantsForColor.find((x) => x.size === size);
     if (!v || v.stock < 1) return;
-    const ok = await bag.add(v.id, 1, { from: artRef.current, art: product.art, color: hex, productName: product.name });
+    const ok = await bag.add(v.id, 1, { from: artRef.current, art: product.art, color: hex, image: photo?.url, productName: product.name });
     if (ok) setTrayOpen(false);
   };
 
@@ -64,14 +69,31 @@ export function ProductCard({
         {/* Whole-card link (synchronised hit area) */}
         <Link href={`/product/${product.slug}?color=${encodeURIComponent(color)}`} className="absolute inset-0 z-10" aria-label={`${product.name}, ${color}`} />
 
-        <motion.div
-          ref={artRef}
-          className="absolute inset-[9%] origin-top"
-          animate={hover ? { y: -10, rotate: [0, -1.6, 1.2, -0.6, 0], scale: 1.04 } : { y: 0, rotate: 0, scale: 1 }}
-          transition={hover ? { duration: 1.1, ease: 'easeOut' } : { type: 'spring', stiffness: 200, damping: 20 }}
-        >
-          <ProductArt kind={product.art} color={hex} title={`${product.name} in ${color}`} />
-        </motion.div>
+        {framed ? (
+          // Real photo: edge to edge, a slow zoom on hover, and the next photo of this colour cross-fades in.
+          <motion.div
+            ref={artRef}
+            className="absolute inset-0"
+            animate={{ scale: hover ? 1.045 : 1 }}
+            transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <ProductMedia product={product} color={color} hex={hex} image={photo} sizes={sizes} priority={priority} />
+            {secondPhoto && (
+              <motion.span className="absolute inset-0" initial={false} animate={{ opacity: hover ? 1 : 0 }} transition={{ duration: 0.45 }}>
+                <ProductMedia product={product} color={color} hex={hex} image={secondPhoto} sizes={sizes} />
+              </motion.span>
+            )}
+          </motion.div>
+        ) : (
+          <motion.div
+            ref={artRef}
+            className="absolute inset-[9%] origin-top"
+            animate={hover ? { y: -10, rotate: [0, -1.6, 1.2, -0.6, 0], scale: 1.04 } : { y: 0, rotate: 0, scale: 1 }}
+            transition={hover ? { duration: 1.1, ease: 'easeOut' } : { type: 'spring', stiffness: 200, damping: 20 }}
+          >
+            <ProductMedia product={product} color={color} hex={hex} fit="contain" sizes={sizes} priority={priority} title={`${product.name} in ${color}`} />
+          </motion.div>
+        )}
 
         <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap gap-1.5">
           {!product.inStock && <Badge tone="dark">Sold out</Badge>}

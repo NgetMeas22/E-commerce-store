@@ -23,9 +23,9 @@ The rest of the store (shop, product, bag, checkout, account and admin) carries 
 | Layer | Tech |
 |---|---|
 | Frontend | **Next.js 16** (App Router, Turbopack) · React 19 · TypeScript · **Tailwind CSS v4** · **Motion** (Framer Motion) · Lenis · lucide-react · react-hook-form + zod · sonner |
-| Backend | **Node.js · Express 5** REST API · TypeScript · zod validation · JWT in an httpOnly cookie · bcrypt · helmet · rate limiting |
+| Backend | **Node.js · Express 5** REST API · TypeScript · zod validation · JWT in an httpOnly cookie · bcrypt · helmet · rate limiting · multer + sharp (photo processing) · Anthropic SDK (AI product drafts) |
 | Database | **PostgreSQL** · **Prisma 7** (driver adapter `@prisma/adapter-pg`) |
-| Tests | Vitest + Supertest (23 API integration tests) · Playwright end-to-end walkthrough |
+| Tests | Vitest + Supertest (40 API integration tests) · Playwright end-to-end walkthrough |
 
 ```
 rail/
@@ -134,7 +134,17 @@ The sign-in page has one-click buttons that fill these in.
 
 **Accounts:** register and sign in (the guest bag and wishlist merge on login), profile and password changes, an order history with a status timeline and cancel-before-shipping, and address management.
 
-**Admin** (`/admin`, admin role only): a dashboard with revenue, orders, customers and low stock. You can create, edit, archive and delete products, with a live art preview and a variant and stock editor. Orders can be filtered by status, and cancelling one restocks it automatically.
+**Admin** (`/admin`, admin role only):
+- **Dashboard:** revenue, orders, customers, low stock with photos, and a shortcut to add a product with AI.
+- **Add with AI:** drop product photos and press *Fill in with AI*. Claude reads the photos and drafts the name, description, category, colours (with hex values), sizes, details and alt text, and tags each photo with the colour it shows. You review everything and **always set the price yourself**; AI never sets prices. Without an API key the same editor works by hand, and an uploaded photo still pre-fills its colour.
+- **Products:** a data table with search (name or SKU), category and stock filters, Active / Archived tabs with counts, sortable columns (name, price, stock, updated), pagination and bulk actions (activate, archive, feature, delete). The editor has drag-to-reorder photos, per-colour photo tags, a live preview, and a "set all stock to…" shortcut.
+- **Orders:** status tabs with counts, search by number, email or name, a date range, sort by date or total, inline status changes, bulk status updates and an order detail drawer. Cancelling restocks automatically.
+- **Customers:** search, a role filter, sorting by orders, total spent or last order, and a profile page with stats, addresses and order history.
+- **Inventory:** every colour and size with its photo and SKU. Edit stock inline (Enter saves), filter by sold out / low / in stock, and bulk set or adjust stock.
+
+Every table keeps its filters, sort and page in the URL, so views can be shared and the Back button works.
+
+**Real product photos:** uploads are decoded (which proves they are images), rotated from EXIF, stripped of metadata such as GPS, and stored as WebP in 320/640/960/1600 px sizes with a blur placeholder. The storefront uses `next/image` with a loader that picks the right size. Photos replace the SVG art everywhere: cards (with a second photo on hover), the product gallery and zoom, the Rack (as a clipped photo card), the Fitting Room, bag, checkout, orders and admin. Products without photos keep their SVG art. Photos with a transparent background are detected as cut-outs and float on the Rack and Fitting Room just like the art. Each order line keeps a snapshot of the photo it was bought with.
 
 **Backend guarantees:** prices are always recomputed on the server. Stock is decremented atomically in a transaction, so overselling isn't possible. Orders keep snapshots of line items, so history survives product edits. Guests view their orders through a secret access token, and only the card brand and last 4 digits are stored.
 
@@ -151,7 +161,8 @@ The sign-in page has one-click buttons that fill these in.
 | Wishlist | `GET /wishlist` · `POST /wishlist` · `DELETE /wishlist/:productId` · `POST /wishlist/merge` · `POST /wishlist/resolve` |
 | Addresses | `GET/POST /addresses` · `PATCH/DELETE /addresses/:id` |
 | Orders | `POST /orders` (guest or user) · `GET /orders` · `GET /orders/:number[?token]` · `POST /orders/:number/cancel` |
-| Admin | `GET /admin/stats` · `GET/POST /admin/products` · `GET/PATCH/DELETE /admin/products/:id` · `POST/PATCH/DELETE /admin/categories[/:id]` · `GET /admin/orders?status` · `PATCH /admin/orders/:id` |
+| Admin | `GET /admin/stats` · `GET /admin/products?q&category&status&stock&sort&dir&page&limit` · `POST /admin/products` · `POST /admin/products/bulk` · `GET/PATCH/DELETE /admin/products/:id` · `POST/PATCH/DELETE /admin/categories[/:id]` · `GET /admin/orders?q&status&from&to&sort&dir&page&limit` · `PATCH /admin/orders/:id` · `POST /admin/orders/bulk` · `GET /admin/customers?q&role&sort&dir&page&limit` · `GET /admin/customers/:id` · `GET /admin/inventory?q&category&stock&sort&dir&page&limit` · `PATCH /admin/inventory/:id` · `POST /admin/inventory/bulk` |
+| Photos & AI (admin) | `POST /admin/uploads` (multipart `files`) · `DELETE /admin/uploads/:id` · `GET /admin/ai/status` · `POST /admin/ai/product-draft` `{ assetIds, hint? }` · photos served at `GET /uploads/<file>.webp` |
 
 Errors share one shape: `{ "error": { "code", "message", "details": { "fields": { "email": "…" } } } }`. The forms map `fields` onto their inputs.
 
@@ -169,5 +180,7 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 ## Notes
 
 - **Migrations:** the initial migration (`apps/api/prisma/migrations/20261201000000_init`) was written by hand in Prisma's exact format, because the build sandbox couldn't download Prisma's engine binaries. It matches `schema.prisma`. If `prisma migrate dev` ever reports drift on your machine, run `npm run db:reset`.
+- **AI product drafts:** set `ANTHROPIC_API_KEY` in `apps/api/.env` and restart the API. Drafts use `claude-opus-5-5` (override with `AI_MODEL`) with structured outputs, so the reply always matches the product schema, and server-side refusal fallbacks are switched on. The API sends at most four photos per draft, at 960 px. It is rate-limited to 60 drafts per hour, and tests use a fake generator, never the real API.
+- **Photo storage** is local disk (`apps/api/uploads`, git-ignored; change it with `UPLOAD_DIR`). `apps/api/src/lib/storage.ts` is a three-method interface, so an S3-compatible bucket can replace it for production. iPhone HEIC photos can't be decoded by the bundled image library; export them as JPG first.
 - **Payments** are simulated in `apps/api/src/modules/orders/payment.ts`. To swap in Stripe, replace `chargeCard()` with a PaymentIntent confirmation. The order flow around it stays the same.
 - **Production:** set a long random `JWT_SECRET` and `NODE_ENV=production` (that makes cookies `secure`), set `API_URL` for the web app, and run `npm run db:migrate` on deploy.

@@ -6,7 +6,8 @@ import { Trash2 } from 'lucide-react';
 import type { BagItem } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { useBag } from '@/components/providers/BagProvider';
-import { ProductArt } from '@/components/product/ProductArt';
+import { ProductThumb } from '@/components/product/ProductMedia';
+import { pickImage } from '@/lib/media';
 import { QuantityStepper } from '@/components/ui/Selectors';
 
 export function BagLine({ item, onNavigate, large }: { item: BagItem; onNavigate?: () => void; large?: boolean }) {
@@ -24,9 +25,16 @@ export function BagLine({ item, onNavigate, large }: { item: BagItem; onNavigate
       <Link
         href={`/product/${item.product.slug}?color=${encodeURIComponent(item.variant.color)}`}
         onClick={onNavigate}
-        className={`shrink-0 overflow-hidden rounded-2xl bg-paper-deep p-2 transition hover:bg-sand ${large ? 'h-32 w-28' : 'h-24 w-20'}`}
+        className="shrink-0 rounded-2xl transition hover:opacity-90"
       >
-        <ProductArt kind={item.product.art} color={item.variant.colorHex} shadow={false} />
+        <ProductThumb
+          src={pickImage(item.product.images, item.variant.color)}
+          art={item.product.art}
+          hex={item.variant.colorHex}
+          alt={`${item.product.name} in ${item.variant.color}`}
+          sizes={large ? '112px' : '80px'}
+          className={`rounded-2xl ${large ? 'h-32 w-28' : 'h-24 w-20'}`}
+        />
       </Link>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-3">

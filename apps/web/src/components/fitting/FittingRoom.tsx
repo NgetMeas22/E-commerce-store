@@ -9,7 +9,8 @@ import { cn, formatPrice } from '@/lib/utils';
 import { pickVariant } from '@/lib/variants';
 import { useBag } from '@/components/providers/BagProvider';
 import { useWishlist } from '@/components/providers/WishlistProvider';
-import { ProductArt } from '@/components/product/ProductArt';
+import { ProductMedia, ProductThumb } from '@/components/product/ProductMedia';
+import { pickImage } from '@/lib/media';
 import { SizePills, Swatches } from '@/components/ui/Selectors';
 import { Button } from '@/components/ui/Button';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -78,12 +79,14 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
 
   if (!product) return null;
   const hex = product.colors.find((c) => c.name === color)?.hex ?? product.colors[0]?.hex ?? '#ccc';
+  const photo = pickImage(product.images, color);
+  const framed = !!photo && !photo.transparent;
   const variant = product.variants.find((v) => v.color === color && v.size === size);
   const tabName = tabs.find((t) => t.slug === tab)?.name ?? '';
 
   const add = () => {
     if (!variant) return;
-    bag.add(variant.id, 1, { from: stageRef.current, art: product.art, color: hex, productName: product.name });
+    bag.add(variant.id, 1, { from: stageRef.current, art: product.art, color: hex, image: photo?.url, productName: product.name });
   };
 
   // Visible carousel slots on each side.
@@ -173,8 +176,12 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
               transition={{ type: 'spring', stiffness: 220, damping: 28 }}
               className="h-full w-full drop-shadow-[0_40px_40px_rgba(70,60,40,.25)]"
             >
-              <motion.div className="h-full w-full" animate={{ y: [0, -8, 0] }} transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}>
-                <ProductArt kind={product.art} color={hex} title={`${product.name} in ${color}`} />
+              <motion.div
+                className={cn('h-full w-full', framed && 'overflow-hidden rounded-[30px] bg-white/40 shadow-[0_30px_60px_-20px_rgba(70,60,40,.35)] ring-1 ring-white/70')}
+                animate={{ y: [0, -8, 0] }}
+                transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
+              >
+                <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} sizes="360px" title={`${product.name} in ${color}`} />
               </motion.div>
             </motion.div>
           </AnimatePresence>
@@ -212,9 +219,7 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
       {/* Buy dock */}
       <motion.div layout className="glass relative z-30 mx-3 mt-4 flex flex-col gap-4 rounded-[26px] p-3 md:mx-auto md:w-fit md:max-w-[calc(100vw-48px)] md:flex-row md:items-center md:gap-6 md:rounded-full md:p-2 md:pr-2">
         <div className="flex items-center gap-3 md:pl-1">
-          <div className="h-14 w-14 shrink-0 rounded-2xl bg-white/70 p-1 md:rounded-full">
-            <ProductArt kind={product.art} color={hex} shadow={false} />
-          </div>
+          <ProductThumb src={photo} art={product.art} hex={hex} alt="" sizes="56px" className="h-14 w-14 rounded-2xl bg-white/70 md:rounded-full" />
           <div className="min-w-0 md:w-40">
             <AnimatePresence mode="wait">
               <motion.div key={product.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
@@ -256,7 +261,9 @@ function CarouselCard({ product, offset, gap, step, onSelect }: { product: Produ
   const sign = Math.sign(offset);
   const x = sign * (gap + (dist - 1) * step);
   const scale = dist === 1 ? 1 : dist === 2 ? 0.78 : 0.64;
+  const cardColor = product.colors.find((c) => c.inStock)?.name ?? product.colors[0]?.name;
   const hex = product.colors.find((c) => c.inStock)?.hex ?? product.colors[0]?.hex ?? '#ccc';
+  const hasPhoto = !!pickImage(product.images, cardColor);
   const [hover, setHover] = useState(false);
   const mx = useMotionValue(0);
   const my = useMotionValue(0);
@@ -289,8 +296,8 @@ function CarouselCard({ product, offset, gap, step, onSelect }: { product: Produ
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
     >
-      <div className="aspect-[4/4.4] w-full">
-        <ProductArt kind={product.art} color={hex} shadow={false} />
+      <div className={cn('relative aspect-[4/4.4] w-full', hasPhoto && 'overflow-hidden rounded-[14px]')}>
+        <ProductMedia product={product} color={cardColor} hex={hex} fit={hasPhoto ? 'cover' : 'contain'} sizes="190px" />
       </div>
       <p className="mt-2 text-[13px] font-medium text-ink/80">{product.name}</p>
       <p className="text-[17px] font-semibold">{formatPrice(product.priceCents, { compact: true })}</p>

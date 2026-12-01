@@ -39,3 +39,18 @@ export async function api<T>(path: string, { body, params, headers, ...init }: O
 }
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
+
+/** Multipart upload (field "files"). Used for product photos. */
+export async function uploadFiles<T>(path: string, files: File[]): Promise<T> {
+  const form = new FormData();
+  for (const f of files) form.append('files', f);
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method: 'POST', body: form, credentials: 'include' });
+  } catch {
+    throw new ApiError(0, 'Upload failed. Check your connection and try again.', 'NETWORK');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data?.error?.message ?? 'Upload failed', data?.error?.code ?? 'ERROR');
+  return data as T;
+}

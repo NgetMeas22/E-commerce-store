@@ -19,6 +19,8 @@ export function createApp() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(helmet());
+  // Product photos. File names are random and never reused, so they can be cached forever.
+  app.use(config.uploads.publicPath, express.static(config.uploads.dir, { index: false, immutable: true, maxAge: '365d' }));
   app.use(cors({ origin: config.webOrigin, credentials: true }));
   app.use(express.json({ limit: '200kb' }));
   app.use(cookieParser());

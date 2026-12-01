@@ -7,7 +7,7 @@ import { ChevronRight, Package } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { Order } from '@/lib/types';
 import { formatPrice, pluralize } from '@/lib/utils';
-import { ProductArt } from '@/components/product/ProductArt';
+import { ProductThumb } from '@/components/product/ProductMedia';
 import { StatusPill } from '@/components/account/StatusPill';
 import { ButtonLink } from '@/components/ui/Button';
 import { EmptyState, Skeleton } from '@/components/ui/Misc';
@@ -30,9 +30,7 @@ export default function OrdersPage() {
           <Link href={`/account/orders/${o.number}`} className="group flex items-center gap-4 rounded-[var(--radius-card)] bg-white/60 p-4 transition hover:bg-white sm:p-5">
             <div className="flex -space-x-4">
               {o.items.slice(0, 3).map((it) => (
-                <span key={it.id} className="h-16 w-14 rounded-xl bg-paper-deep p-1 ring-2 ring-white">
-                  <ProductArt kind={it.art} color={it.colorHex} shadow={false} />
-                </span>
+                <ProductThumb key={it.id} src={it.imageUrl} art={it.art} hex={it.colorHex} alt={it.name} sizes="56px" className="h-16 w-14 ring-2 ring-white" />
               ))}
             </div>
             <div className="min-w-0 flex-1">

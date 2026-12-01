@@ -10,7 +10,8 @@ import { api } from '@/lib/api';
 import type { ProductListItem } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { useUI, useScrollLock } from '@/components/providers/UIProvider';
-import { ProductArt } from '@/components/product/ProductArt';
+import { ProductThumb } from '@/components/product/ProductMedia';
+import { pickImage } from '@/lib/media';
 import { Spinner } from '@/components/ui/Button';
 import { useMounted } from '@/hooks/useMounted';
 
@@ -154,9 +155,7 @@ export function SearchOverlay() {
                       onMouseEnter={() => setActive(i)}
                       className={`flex items-center gap-4 rounded-2xl p-2 pr-4 transition ${active === i ? 'bg-white' : ''}`}
                     >
-                      <span className="h-14 w-12 shrink-0 rounded-xl bg-paper-deep p-1">
-                        <ProductArt kind={p.art} color={p.colors[0]?.hex ?? '#ccc'} shadow={false} />
-                      </span>
+                      <ProductThumb src={pickImage(p.images, p.colors[0]?.name)} art={p.art} hex={p.colors[0]?.hex ?? '#ccc'} alt="" sizes="48px" className="h-14 w-12" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-medium">{p.name}</span>
                         <span className="text-[12px] text-stone">

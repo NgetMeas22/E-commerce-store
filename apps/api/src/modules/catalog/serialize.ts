@@ -7,11 +7,28 @@ export const sizeRank = (s: string) => {
 };
 export const sortSizes = (sizes: string[]) => [...new Set(sizes)].sort((a, b) => sizeRank(a) - sizeRank(b));
 
+export const imageSelect = {
+  id: true,
+  url: true,
+  alt: true,
+  color: true,
+  width: true,
+  height: true,
+  blurDataUrl: true,
+  transparent: true,
+  assetId: true,
+} satisfies Prisma.ProductImageSelect;
+
 export const productListInclude = {
   category: { select: { slug: true, name: true } },
   variants: { select: { id: true, color: true, colorHex: true, size: true, stock: true } },
-  images: { orderBy: { sortOrder: 'asc' }, select: { url: true, alt: true } },
+  images: { orderBy: { sortOrder: 'asc' }, select: imageSelect },
 } satisfies Prisma.ProductInclude;
+
+/** The photo to show for a colourway: one tagged with that colour, else an untagged one, else the first. */
+export function pickImage<T extends { color: string | null }>(images: T[], color?: string | null): T | null {
+  return (color ? images.find((i) => i.color === color) : undefined) ?? images.find((i) => !i.color) ?? images[0] ?? null;
+}
 
 type ListProduct = Prisma.ProductGetPayload<{ include: typeof productListInclude }>;
 

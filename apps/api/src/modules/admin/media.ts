@@ -1,0 +1,124 @@
+import { Router } from 'express';
+import multer from 'multer';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { prisma } from '../../lib/prisma.js';
+import { body, id } from '../../lib/validate.js';
+import { badRequest, HttpError, notFound } from '../../lib/http.js';
+import { processImage, readForAnalysis, storageNamesFor } from '../../lib/images.js';
+import { nearestColorName } from '../../lib/colors.js';
+import { storage } from '../../lib/storage.js';
+import { userId } from '../../middleware/auth.js';
+import { config } from '../../config.js';
+import { aiAvailable, generateDraft, SIZE_SYSTEMS } from '../ai/draft.js';
+
+export const mediaRouter = Router();
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: config.uploads.maxFileBytes, files: config.uploads.maxFiles },
+});
+
+export function serializeAsset(a: { id: string; url: string; width: number; height: number; blurDataUrl: string; dominantHex: string; transparent: boolean; originalName: string | null }) {
+  return {
+    id: a.id,
+    url: a.url,
+    width: a.width,
+    height: a.height,
+    blurDataUrl: a.blurDataUrl,
+    transparent: a.transparent,
+    originalName: a.originalName,
+    /** Colour guess from the pixels, used to pre-fill a swatch when AI is off. */
+    suggestedColor: { name: nearestColorName(a.dominantHex), hex: a.dominantHex },
+  };
+}
+
+/** Upload product photos (multipart field "files"). Each is decoded, stripped of metadata and stored as WebP sizes. */
+mediaRouter.post('/uploads', upload.array('files', config.uploads.maxFiles), async (req, res) => {
+  const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+  if (!files.length) throw badRequest('Choose at least one image to upload');
+  const assets = [];
+  for (const f of files) {
+    const img = await processImage(f.buffer);
+    assets.push(
+      await prisma.mediaAsset.create({
+        data: { ...img, originalName: f.originalname.slice(0, 200), uploadedById: userId(req) },
+      }),
+    );
+  }
+  res.status(201).json({ assets: assets.map(serializeAsset) });
+});
+
+/** Remove an upload that was never attached to a product (e.g. removed from the editor before saving). */
+mediaRouter.delete('/uploads/:id', async (req, res) => {
+  const asset = await prisma.mediaAsset.findUnique({ where: { id: String(req.params.id) }, include: { _count: { select: { images: true } } } });
+  if (!asset) throw notFound('Upload');
+  if (asset._count.images > 0) return res.json({ kept: true });
+  await prisma.mediaAsset.delete({ where: { id: asset.id } });
+  await storage.remove(storageNamesFor(asset.key));
+  res.json({ deleted: true });
+});
+
+/* ---------- AI product drafts ---------- */
+
+const aiLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: config.isTest ? 1000 : 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many AI drafts this hour. Try again later.' } },
+});
+
+mediaRouter.get('/ai/status', (_req, res) => {
+  res.json({ enabled: aiAvailable(), model: config.ai.model });
+});
+
+const HEX = /^#?([0-9a-f]{6})$/i;
+const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 100);
+
+mediaRouter.post('/ai/product-draft', aiLimiter, async (req, res) => {
+  if (!aiAvailable()) {
+    throw new HttpError(503, 'AI auto-fill is off. Add ANTHROPIC_API_KEY to apps/api/.env and restart the API.', 'AI_DISABLED');
+  }
+  const data = body(req, z.object({ assetIds: z.array(id).min(1, 'Upload at least one photo').max(4), hint: z.string().trim().max(300).optional() }));
+  const assets = await prisma.mediaAsset.findMany({ where: { id: { in: data.assetIds } } });
+  const ordered = data.assetIds.map((aid) => assets.find((a) => a.id === aid)).filter((a) => !!a);
+  if (ordered.length !== data.assetIds.length) throw badRequest('One of the photos no longer exists. Upload it again.');
+  const categories = await prisma.category.findMany({ orderBy: { sortOrder: 'asc' }, select: { id: true, slug: true, name: true } });
+
+  const raw = await generateDraft({
+    images: await Promise.all(ordered.map(async (a) => ({ data: await readForAnalysis(a.key), mediaType: 'image/webp' as const }))),
+    categories,
+    hint: data.hint,
+  });
+
+  // Normalise: valid hexes, unique colour names, image tags that point at a known colour.
+  const colors: { name: string; hex: string }[] = [];
+  for (const c of raw.colors.slice(0, 8)) {
+    const name = c.name.trim().slice(0, 40) || nearestColorName(ordered[0]!.dominantHex);
+    const m = HEX.exec(c.hex.trim());
+    const hex = m ? `#${m[1]!.toUpperCase()}` : ordered[0]!.dominantHex;
+    if (!colors.some((x) => x.name.toLowerCase() === name.toLowerCase())) colors.push({ name, hex });
+  }
+  if (!colors.length) colors.push({ name: nearestColorName(ordered[0]!.dominantHex), hex: ordered[0]!.dominantHex });
+  const colorNamed = (n: string) => colors.find((c) => c.name.toLowerCase() === n.trim().toLowerCase())?.name ?? null;
+
+  res.json({
+    draft: {
+      name: raw.name.trim().slice(0, 120),
+      slug: slugify(raw.name),
+      description: raw.description.trim().slice(0, 4000),
+      categoryId: categories.find((c) => c.slug === raw.categorySlug)?.id ?? categories[0]?.id ?? null,
+      art: raw.art,
+      material: raw.material.trim().slice(0, 200),
+      details: raw.details.map((d) => d.trim().slice(0, 200)).filter(Boolean).slice(0, 8),
+      colors,
+      sizes: [...SIZE_SYSTEMS[raw.sizeSystem]],
+      images: ordered.map((a, i) => {
+        const tag = raw.images.find((x) => x.index === i);
+        return { assetId: a.id, color: tag ? colorNamed(tag.color) : null, alt: tag?.alt.trim().slice(0, 200) || null };
+      }),
+      notes: raw.notes.trim(),
+    },
+  });
+});

@@ -1,0 +1,296 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import sharp from 'sharp';
+import { createApp } from '../src/app.js';
+import { prisma } from '../src/lib/prisma.js';
+import { setDraftGeneratorForTests, type DraftInput } from '../src/modules/ai/draft.js';
+
+const app = createApp();
+const shipping = { fullName: 'Photo Buyer', line1: '1 Test Street', city: 'Bangkok', postalCode: '10110', country: 'Thailand' };
+const card = { number: '4242 4242 4242 4242', expiry: '12/30', cvc: '123', name: 'Photo Buyer' };
+
+let admin: ReturnType<typeof request.agent>;
+let customer: ReturnType<typeof request.agent>;
+
+const png = (background: string, width = 60, height = 75) =>
+  sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();
+
+/** A blue square on a transparent canvas, like a cut-out product photo. */
+const cutout = async () => {
+  const square = await sharp({ create: { width: 30, height: 30, channels: 4, background: '#2F5BD3' } }).png().toBuffer();
+  return sharp({ create: { width: 80, height: 80, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: square, left: 25, top: 25 }])
+    .png()
+    .toBuffer();
+};
+
+async function uploadOne(buffer: Buffer, filename = 'photo.png') {
+  const res = await admin.post('/api/admin/uploads').attach('files', buffer, { filename, contentType: 'image/png' });
+  expect(res.status).toBe(201);
+  return res.body.assets[0] as { id: string; url: string; width: number; height: number; blurDataUrl: string; transparent: boolean; suggestedColor: { name: string; hex: string } };
+}
+
+async function createPhotoProduct(slug: string, images: { assetId: string; color?: string }[]) {
+  const cat = await prisma.category.findFirstOrThrow({ where: { slug: 'tops' } });
+  const res = await admin.post('/api/admin/products').send({
+    name: 'Test Photo Tee', slug, description: 'A product with real photos for the test suite.', priceCents: 4200, categoryId: cat.id, art: 'tee',
+    variants: [{ color: 'Cobalt', colorHex: '#2F5BD3', size: 'M', stock: 6 }, { color: 'White', colorHex: '#FFFFFF', size: 'M', stock: 0 }],
+    images,
+  });
+  expect(res.status).toBe(201);
+  return res.body.product;
+}
+
+beforeAll(async () => {
+  admin = request.agent(app);
+  await admin.post('/api/auth/login').send({ email: 'admin@rail.shop', password: 'Admin123!' });
+  customer = request.agent(app);
+  await customer.post('/api/auth/register').send({ name: 'Photo Customer', email: `photo${Date.now()}@test.dev`, password: 'password123' });
+});
+
+afterAll(async () => {
+  setDraftGeneratorForTests(null);
+  await prisma.product.deleteMany({ where: { slug: { startsWith: 'test-photo' } } });
+  await prisma.$disconnect();
+});
+
+describe('admin permissions', () => {
+  it('rejects guests and customers on every new admin endpoint', async () => {
+    const endpoints = ['/api/admin/products', '/api/admin/orders', '/api/admin/customers', '/api/admin/inventory', '/api/admin/ai/status'];
+    for (const url of endpoints) {
+      expect((await request(app).get(url)).status).toBe(401);
+      expect((await customer.get(url)).status).toBe(403);
+    }
+    const upload = await customer.post('/api/admin/uploads').attach('files', await png('#000000'), 'x.png');
+    expect(upload.status).toBe(403);
+  });
+});
+
+describe('photo uploads', () => {
+  it('converts uploads to WebP sizes with a blur placeholder and colour guess', async () => {
+    const asset = await uploadOne(await png('#2F5BD3'));
+    expect(asset.url).toMatch(/^\/api\/uploads\/[a-f0-9]{24}\.webp$/);
+    expect(asset).toMatchObject({ width: 60, height: 75, transparent: false });
+    expect(asset.blurDataUrl).toMatch(/^data:image\/webp;base64,/);
+    expect(asset.suggestedColor.name).toBe('Cobalt');
+
+    const file = await request(app).get(asset.url);
+    expect(file.status).toBe(200);
+    expect(file.headers['content-type']).toBe('image/webp');
+    expect(file.headers['cache-control']).toContain('immutable');
+    expect((await request(app).get(asset.url.replace('.webp', '.w320.webp'))).status).toBe(200);
+  });
+
+  it('reads the colour of the product, not the white backdrop around it', async () => {
+    const garment = await sharp({ create: { width: 36, height: 48, channels: 3, background: '#2F5BD3' } }).png().toBuffer();
+    const photo = await sharp({ create: { width: 80, height: 100, channels: 3, background: '#FFFFFF' } })
+      .composite([{ input: garment, left: 22, top: 26 }])
+      .png()
+      .toBuffer();
+    const asset = await uploadOne(photo);
+    expect(asset.suggestedColor.name).toBe('Cobalt');
+  });
+
+  it('detects cut-out photos with transparent backgrounds', async () => {
+    const asset = await uploadOne(await cutout());
+    expect(asset.transparent).toBe(true);
+    expect(asset.suggestedColor.name).toBe('Cobalt');
+  });
+
+  it('rejects files that are not images', async () => {
+    const res = await admin.post('/api/admin/uploads').attach('files', Buffer.from('<svg onload="alert(1)"/>'), { filename: 'x.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    const none = await admin.post('/api/admin/uploads');
+    expect(none.status).toBe(400);
+  });
+
+  it('deletes unused uploads but keeps ones a product uses', async () => {
+    const unused = await uploadOne(await png('#B83A30'));
+    expect((await admin.delete(`/api/admin/uploads/${unused.id}`)).body.deleted).toBe(true);
+    expect((await request(app).get(unused.url)).status).toBe(404);
+
+    const used = await uploadOne(await png('#243A5E'));
+    await createPhotoProduct('test-photo-kept', [{ assetId: used.id }]);
+    expect((await admin.delete(`/api/admin/uploads/${used.id}`)).body.kept).toBe(true);
+  });
+});
+
+describe('products with photos', () => {
+  it('saves ordered, colour-tagged photos and shows them in the store', async () => {
+    const blue = await uploadOne(await png('#2F5BD3'));
+    const white = await uploadOne(await png('#F4F2EE'));
+    const product = await createPhotoProduct('test-photo-tee', [{ assetId: blue.id, color: 'Cobalt' }, { assetId: white.id, color: 'White' }]);
+    expect(product.images.map((i: { color: string }) => i.color)).toEqual(['Cobalt', 'White']);
+    expect(product.images[0]).toMatchObject({ url: blue.url, width: 60, height: 75, transparent: false });
+    expect(product.images[0].alt).toBe('Test Photo Tee in Cobalt');
+
+    const pub = await request(app).get('/api/products/test-photo-tee');
+    expect(pub.body.product.images).toHaveLength(2);
+
+    // Reorder, then remove all photos.
+    const reordered = await admin.patch(`/api/admin/products/${product.id}`).send({ images: [{ assetId: white.id }, { assetId: blue.id, color: 'Cobalt' }] });
+    expect(reordered.body.product.images.map((i: { url: string }) => i.url)).toEqual([white.url, blue.url]);
+    const cleared = await admin.patch(`/api/admin/products/${product.id}`).send({ images: [] });
+    expect(cleared.body.product.images).toHaveLength(0);
+  });
+
+  it('rejects photos that do not exist', async () => {
+    const product = await prisma.product.findUniqueOrThrow({ where: { slug: 'test-photo-tee' } });
+    const res = await admin.patch(`/api/admin/products/${product.id}`).send({ images: [{ assetId: 'missing-asset' }] });
+    expect(res.status).toBe(400);
+  });
+
+  it('snapshots the photo of the purchased colour on the order', async () => {
+    const blue = await uploadOne(await png('#2F5BD3'));
+    const product = await createPhotoProduct('test-photo-order', [{ assetId: blue.id, color: 'Cobalt' }]);
+    const variant = product.variants.find((v: { color: string }) => v.color === 'Cobalt');
+    const res = await request(app).post('/api/orders').send({ email: 'photo@test.dev', shipping, payment: card, items: [{ variantId: variant.id, quantity: 1 }] });
+    expect(res.status).toBe(201);
+    expect(res.body.order.items[0].imageUrl).toBe(blue.url);
+  });
+});
+
+describe('AI product drafts', () => {
+  it('reports when AI is off and refuses drafts', async () => {
+    expect((await admin.get('/api/admin/ai/status')).body.enabled).toBe(false);
+    const asset = await uploadOne(await png('#2F5BD3'));
+    const res = await admin.post('/api/admin/ai/product-draft').send({ assetIds: [asset.id] });
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('AI_DISABLED');
+  });
+
+  it('turns the model output into an editable draft', async () => {
+    let received: DraftInput | null = null;
+    setDraftGeneratorForTests(async (input) => {
+      received = input;
+      return {
+        name: 'Cobalt Overshirt', description: 'A boxy overshirt in brushed cotton.', categorySlug: 'outerwear', art: 'jacket', material: 'Brushed cotton',
+        details: ['Boxy fit', 'Two chest pockets'], sizeSystem: 'apparel',
+        colors: [{ name: 'Cobalt', hex: '2f5bd3' }, { name: 'cobalt', hex: '#000000' }, { name: 'Ecru', hex: 'not-a-hex' }],
+        images: [{ index: 0, color: 'Cobalt', alt: 'Front view' }, { index: 1, color: 'Unknown colour', alt: 'Back view' }],
+        notes: 'Material is a guess.',
+      };
+    });
+    const a = await uploadOne(await png('#2F5BD3'));
+    const b = await uploadOne(await png('#E8DFCB'));
+    const res = await admin.post('/api/admin/ai/product-draft').send({ assetIds: [a.id, b.id], hint: 'autumn drop' });
+    expect(res.status).toBe(200);
+    expect(received!.images).toHaveLength(2);
+    expect(received!.hint).toBe('autumn drop');
+    expect(received!.categories.map((c) => c.slug)).toContain('outerwear');
+
+    const outerwear = await prisma.category.findFirstOrThrow({ where: { slug: 'outerwear' } });
+    const { draft } = res.body;
+    expect(draft).toMatchObject({ name: 'Cobalt Overshirt', slug: 'cobalt-overshirt', categoryId: outerwear.id, art: 'jacket', sizes: ['XS', 'S', 'M', 'L', 'XL'] });
+    // Duplicate names are dropped, hexes are normalised, unknown image colours become untagged.
+    expect(draft.colors).toEqual([{ name: 'Cobalt', hex: '#2F5BD3' }, { name: 'Ecru', hex: expect.stringMatching(/^#[0-9A-F]{6}$/) }]);
+    expect(draft.images).toEqual([{ assetId: a.id, color: 'Cobalt', alt: 'Front view' }, { assetId: b.id, color: null, alt: 'Back view' }]);
+    expect(draft).not.toHaveProperty('priceCents');
+    expect((await admin.get('/api/admin/ai/status')).body.enabled).toBe(true);
+  });
+
+  it('validates the photo list', async () => {
+    expect((await admin.post('/api/admin/ai/product-draft').send({ assetIds: [] })).status).toBe(400);
+    expect((await admin.post('/api/admin/ai/product-draft').send({ assetIds: ['nope'] })).status).toBe(400);
+  });
+});
+
+describe('admin tables', () => {
+  it('paginates, searches, filters and sorts products', async () => {
+    const page = await admin.get('/api/admin/products?limit=5&page=2&sort=name&dir=asc');
+    expect(page.status).toBe(200);
+    expect(page.body.products).toHaveLength(5);
+    expect(page.body.pagination).toMatchObject({ page: 2, limit: 5 });
+    const names = page.body.products.map((p: { name: string }) => p.name);
+    expect([...names].sort((a, b) => a.localeCompare(b))).toEqual(names);
+
+    const byPrice = await admin.get('/api/admin/products?sort=price&dir=asc&limit=50');
+    const prices = byPrice.body.products.map((p: { priceCents: number }) => p.priceCents);
+    expect(prices).toEqual([...prices].sort((a, b) => a - b));
+
+    const byStock = await admin.get('/api/admin/products?sort=stock&dir=desc&limit=10');
+    const stocks = byStock.body.products.map((p: { totalStock: number }) => p.totalStock);
+    expect(stocks).toHaveLength(10);
+    expect(stocks).toEqual([...stocks].sort((a, b) => b - a));
+
+    const search = await admin.get('/api/admin/products?q=linen');
+    expect(search.body.products.every((p: { name: string }) => /linen/i.test(p.name))).toBe(true);
+    const shoes = await prisma.category.findFirstOrThrow({ where: { slug: 'shoes' } });
+    const cat = await admin.get(`/api/admin/products?category=${shoes.id}`);
+    expect(cat.body.pagination.total).toBe(5);
+    expect(page.body.counts.all).toBe(page.body.counts.active + page.body.counts.archived);
+    expect((await admin.get('/api/admin/products?sort=bogus')).status).toBe(400);
+  });
+
+  it('runs bulk product actions, archiving instead of deleting ordered products', async () => {
+    const [a, b] = await prisma.product.findMany({ where: { slug: { in: ['ringer-tee', 'oxford-shirt'] } } });
+    const archived = await admin.post('/api/admin/products/bulk').send({ ids: [a!.id, b!.id], action: 'archive' });
+    expect(archived.body.updated).toBe(2);
+    expect((await admin.get('/api/admin/products?status=archived')).body.products.map((p: { id: string }) => p.id)).toEqual(expect.arrayContaining([a!.id, b!.id]));
+    await admin.post('/api/admin/products/bulk').send({ ids: [a!.id, b!.id], action: 'activate' });
+    expect(await prisma.product.count({ where: { id: { in: [a!.id, b!.id] }, active: true } })).toBe(2);
+
+    const ordered = await prisma.product.findUniqueOrThrow({ where: { slug: 'test-photo-order' } });
+    const del = await admin.post('/api/admin/products/bulk').send({ ids: [ordered.id], action: 'delete' });
+    expect(del.body).toEqual({ archived: 1, deleted: 0 });
+    expect((await admin.post('/api/admin/products/bulk').send({ ids: [], action: 'archive' })).status).toBe(400);
+  });
+
+  it('searches orders, counts by status and bulk-updates status', async () => {
+    const order = await prisma.order.findFirstOrThrow({ where: { email: 'photo@test.dev' } });
+    const found = await admin.get(`/api/admin/orders?q=${order.number}`);
+    expect(found.body.orders.map((o: { id: string }) => o.id)).toEqual([order.id]);
+    const all = await admin.get('/api/admin/orders?limit=5');
+    expect(all.body.orders.length).toBeLessThanOrEqual(5);
+    expect(Object.values(all.body.counts as Record<string, number>).reduce((s, n) => s + n, 0)).toBe(all.body.pagination.total);
+
+    const bulk = await admin.post('/api/admin/orders/bulk').send({ ids: [order.id], status: 'SHIPPED' });
+    expect(bulk.body.updated).toBe(1);
+    const shipped = await admin.get('/api/admin/orders?status=SHIPPED&limit=100');
+    expect(shipped.body.orders.map((o: { id: string }) => o.id)).toContain(order.id);
+  });
+
+  it('lists customers with order totals and shows a customer profile', async () => {
+    const list = await admin.get('/api/admin/customers?sort=spent&dir=desc&limit=50');
+    expect(list.status).toBe(200);
+    const spent = list.body.customers.map((c: { spentCents: number }) => c.spentCents);
+    expect(spent).toEqual([...spent].sort((a, b) => b - a));
+    const demo = list.body.customers.find((c: { email: string }) => c.email === 'demo@rail.shop');
+    expect(demo.orders).toBeGreaterThanOrEqual(3);
+    expect(demo.spentCents).toBeGreaterThan(0);
+
+    const admins = await admin.get('/api/admin/customers?role=ADMIN');
+    expect(admins.body.customers.map((c: { email: string }) => c.email)).toEqual(['admin@rail.shop']);
+    const search = await admin.get('/api/admin/customers?q=demo%40rail');
+    expect(search.body.customers).toHaveLength(1);
+    // LIKE wildcards in the search are treated as literal text.
+    expect((await admin.get('/api/admin/customers?q=%25')).body.customers).toHaveLength(0);
+
+    const profile = await admin.get(`/api/admin/customers/${demo.id}`);
+    expect(profile.body.customer.email).toBe('demo@rail.shop');
+    expect(profile.body.customer.passwordHash).toBeUndefined();
+    expect(profile.body.addresses.length).toBeGreaterThan(0);
+    expect(profile.body.orders.length).toBe(demo.orders);
+    expect((await admin.get('/api/admin/customers/nope')).status).toBe(404);
+  });
+
+  it('filters inventory and edits stock inline and in bulk', async () => {
+    const out = await admin.get('/api/admin/inventory?stock=out&limit=100');
+    expect(out.body.variants.length).toBeGreaterThan(0);
+    expect(out.body.variants.every((v: { stock: number }) => v.stock === 0)).toBe(true);
+    expect(out.body.counts.all).toBe(out.body.counts.out + out.body.counts.low + out.body.counts.in);
+
+    const product = await prisma.product.findUniqueOrThrow({ where: { slug: 'test-photo-tee' }, include: { variants: true } });
+    const [v1, v2] = product.variants;
+    expect((await admin.patch(`/api/admin/inventory/${v1!.id}`).send({ stock: 12 })).body.variant.stock).toBe(12);
+    expect((await admin.patch(`/api/admin/inventory/${v1!.id}`).send({ stock: -1 })).status).toBe(400);
+
+    await admin.post('/api/admin/inventory/bulk').send({ ids: [v1!.id, v2!.id], mode: 'add', value: -5 });
+    const after = await prisma.productVariant.findMany({ where: { id: { in: [v1!.id, v2!.id] } }, orderBy: { color: 'asc' } });
+    expect(after.map((v) => v.stock).sort((a, b) => a - b)).toEqual([0, 7]);
+    expect((await admin.post('/api/admin/inventory/bulk').send({ ids: [v1!.id], mode: 'set', value: -3 })).status).toBe(400);
+
+    const search = await admin.get('/api/admin/inventory?q=test-photo-tee');
+    expect(search.body.variants.length).toBe(2);
+  });
+});

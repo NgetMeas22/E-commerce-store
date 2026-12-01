@@ -1,5 +1,19 @@
 export type Color = { name: string; hex: string; inStock?: boolean };
 
+export type ProductImage = {
+  id: string;
+  url: string;
+  alt: string | null;
+  /** Colourway this photo shows; null = every colour. */
+  color: string | null;
+  width: number | null;
+  height: number | null;
+  blurDataUrl: string | null;
+  /** Cut-out photo on a transparent background. */
+  transparent: boolean;
+  assetId: string | null;
+};
+
 export type ProductListItem = {
   id: string;
   slug: string;
@@ -15,7 +29,7 @@ export type ProductListItem = {
   colors: (Color & { inStock: boolean })[];
   sizes: string[];
   inStock: boolean;
-  images: { url: string; alt: string | null }[];
+  images: ProductImage[];
   variants: Variant[];
 };
 
@@ -91,6 +105,7 @@ export type Order = {
     color: string;
     colorHex: string;
     size: string;
+    imageUrl: string | null;
     unitPriceCents: number;
     quantity: number;
   }[];

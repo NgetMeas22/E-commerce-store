@@ -33,6 +33,9 @@ model User {
   cartItems    CartItem[]
   wishlist     WishlistItem[]
   orders       Order[]
+  uploads      MediaAsset[]
+
+  @@index([createdAt])
 }
 
 model Address {
@@ -87,6 +90,7 @@ model Product {
   orderItems     OrderItem[]
 
   @@index([categoryId])
+  @@index([active, createdAt])
 }
 
 model ProductVariant {
@@ -102,17 +106,50 @@ model ProductVariant {
   orderItems OrderItem[]
 
   @@unique([productId, color, size])
+  @@index([stock])
 }
 
 model ProductImage {
-  id        String  @id @default(cuid())
-  productId String
-  url       String
-  alt       String?
-  sortOrder Int     @default(0)
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  id          String      @id @default(cuid())
+  productId   String
+  url         String
+  alt         String?
+  sortOrder   Int         @default(0)
+  /// Colourway this photo shows (matches ProductVariant.color); null = shown for every colour.
+  color       String?
+  width       Int?
+  height      Int?
+  blurDataUrl String?
+  /// Cut-out photo with a transparent background (can float on the Rack / Fitting Room stage).
+  transparent Boolean     @default(false)
+  assetId     String?
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  asset       MediaAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
 
   @@index([productId])
+  @@index([assetId])
+}
+
+/// An uploaded image, processed into WebP sizes by the API. Product photos reference these.
+model MediaAsset {
+  id           String         @id @default(cuid())
+  /// Storage key; files are stored as <key>.webp plus <key>.w<width>.webp sizes.
+  key          String         @unique
+  url          String
+  mime         String
+  bytes        Int
+  width        Int
+  height       Int
+  blurDataUrl  String
+  dominantHex  String
+  transparent  Boolean        @default(false)
+  originalName String?
+  uploadedById String?
+  createdAt    DateTime       @default(now())
+  uploadedBy   User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  images       ProductImage[]
+
+  @@index([createdAt])
 }
 
 model CartItem {
@@ -165,6 +202,8 @@ model Order {
   items         OrderItem[]
 
   @@index([userId])
+  @@index([status, createdAt])
+  @@index([createdAt])
 }
 
 model OrderItem {
@@ -178,6 +217,8 @@ model OrderItem {
   color          String
   colorHex       String
   size           String
+  /// Snapshot of the product photo at purchase time (null = use the SVG art).
+  imageUrl       String?
   unitPriceCents Int
   quantity       Int
   order          Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)

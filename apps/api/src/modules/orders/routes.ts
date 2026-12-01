@@ -8,6 +8,7 @@ import { requireAuth, userId } from '../../middleware/auth.js';
 import { addressSchema } from '../addresses/routes.js';
 import { computeTotals } from '../cart/routes.js';
 import { chargeCard } from './payment.js';
+import { pickImage } from '../catalog/serialize.js';
 
 export const ordersRouter = Router();
 
@@ -45,6 +46,7 @@ export function serializeOrder(o: OrderWithItems) {
       color: i.color,
       colorHex: i.colorHex,
       size: i.size,
+      imageUrl: i.imageUrl,
       unitPriceCents: i.unitPriceCents,
       quantity: i.quantity,
     })),
@@ -81,7 +83,7 @@ ordersRouter.post('/', async (req, res) => {
 
   const variants = await prisma.productVariant.findMany({
     where: { id: { in: lines.map((l) => l.variantId) } },
-    include: { product: true },
+    include: { product: { include: { images: { orderBy: { sortOrder: 'asc' }, select: { url: true, color: true } } } } },
   });
   const byId = new Map(variants.map((v) => [v.id, v]));
   for (const l of lines) {
@@ -135,6 +137,7 @@ ordersRouter.post('/', async (req, res) => {
               color: v.color,
               colorHex: v.colorHex,
               size: v.size,
+              imageUrl: pickImage(v.product.images, v.color)?.url ?? null,
               unitPriceCents: v.product.priceCents,
               quantity: l.quantity,
             };

@@ -5,7 +5,7 @@ import { motion } from 'motion/react';
 import { ArrowUpRight } from 'lucide-react';
 import type { Category, ProductListItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { ProductArt } from '@/components/product/ProductArt';
+import { FloatingProduct } from '@/components/product/ProductMedia';
 
 const TONES: Record<string, string> = {
   tops: 'bg-[#e6dccb]',
@@ -65,7 +65,7 @@ export function CategoryGrid({ categories, products }: { categories: Category[];
                         off > 0 && 'translate-x-[38%] rotate-6 group-hover:translate-x-[62%] group-hover:rotate-12',
                       )}
                     >
-                      <ProductArt kind={p.art} color={p.colors[0]?.hex ?? '#ccc'} />
+                      <FloatingProduct product={p} color={p.colors[0]?.name} hex={p.colors[0]?.hex ?? '#ccc'} sizes="(min-width: 768px) 16vw, 40vw" />
                     </div>
                   );
                 })}

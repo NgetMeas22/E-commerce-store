@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion } from 'motion/react';
-import { LayoutDashboard, Package, Shirt, Store } from 'lucide-react';
+import { Boxes, LayoutDashboard, Package, Shirt, Store, Users } from 'lucide-react';
 import { RequireAuth } from '@/components/account/RequireAuth';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +11,8 @@ const LINKS = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/admin/products', label: 'Products', icon: Shirt },
   { href: '/admin/orders', label: 'Orders', icon: Package },
+  { href: '/admin/customers', label: 'Customers', icon: Users },
+  { href: '/admin/inventory', label: 'Inventory', icon: Boxes },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

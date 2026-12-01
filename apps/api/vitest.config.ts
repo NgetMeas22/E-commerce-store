@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import os from 'node:os';
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgresql://rail:rail@localhost:5432/rail_test?schema=public';
@@ -19,6 +21,9 @@ export default defineConfig({
       NODE_ENV: 'test',
       DATABASE_URL: TEST_DB,
       JWT_SECRET: 'test-secret',
+      // Tests use a fake AI generator and a throwaway upload folder, never the real API or your photos.
+      ANTHROPIC_API_KEY: '',
+      UPLOAD_DIR: path.join(os.tmpdir(), 'rail-test-uploads'),
     },
     globalSetup: './tests/global-setup.ts',
   },

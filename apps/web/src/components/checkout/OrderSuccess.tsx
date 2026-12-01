@@ -8,7 +8,7 @@ import { api, errorMessage } from '@/lib/api';
 import type { Order } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { ProductArt } from '@/components/product/ProductArt';
+import { ProductThumb } from '@/components/product/ProductMedia';
 import { ButtonLink } from '@/components/ui/Button';
 import { EmptyState, Skeleton } from '@/components/ui/Misc';
 import { TotalsTable } from '@/components/cart/BagLine';
@@ -53,9 +53,7 @@ export function OrderSuccess({ number, token }: { number: string; token?: string
         <ul className="space-y-3">
           {order.items.map((i, idx) => (
             <motion.li key={i.id} initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.65 + idx * 0.06 }} className="flex items-center gap-3">
-              <span className="h-16 w-14 shrink-0 rounded-xl bg-paper-deep p-1">
-                <ProductArt kind={i.art} color={i.colorHex} shadow={false} />
-              </span>
+              <ProductThumb src={i.imageUrl} art={i.art} hex={i.colorHex} alt="" sizes="56px" className="h-16 w-14" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-medium">{i.name}</span>
                 <span className="text-[12px] text-stone">

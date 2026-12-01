@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { api, errorMessage } from '@/lib/api';
 import type { Bag, BagItem } from '@/lib/types';
 import { ProductArt } from '@/components/product/ProductArt';
+import { uploadThumb } from '@/lib/media';
 import { useAuth } from './AuthProvider';
 
 const STORAGE_KEY = 'rail.bag.v1';
@@ -17,9 +18,9 @@ const EMPTY: Bag = {
   totals: { subtotalCents: 0, shippingCents: 0, taxCents: 0, totalCents: 0, freeShippingThresholdCents: 15000 },
 };
 
-type Flight = { id: number; from: DOMRect; to: DOMRect; art: string; color: string };
+type Flight = { id: number; from: DOMRect; to: DOMRect; art: string; color: string; image?: string };
 
-type AddOptions = { from?: Element | null; art?: string; color?: string; silent?: boolean; productName?: string };
+type AddOptions = { from?: Element | null; art?: string; color?: string; image?: string; silent?: boolean; productName?: string };
 
 type BagContext = Bag & {
   ready: boolean;
@@ -121,13 +122,13 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
     })();
   }, [authReady, user, resolveGuest]);
 
-  const launch = useCallback((from: Element | null | undefined, art?: string, color?: string) => {
+  const launch = useCallback((from: Element | null | undefined, art?: string, color?: string, image?: string) => {
     if (!from || !art || !color) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const to = visibleBagTarget();
     if (!to) return;
     const id = ++flightId.current;
-    setFlights((f) => [...f, { id, from: from.getBoundingClientRect(), to, art, color }]);
+    setFlights((f) => [...f, { id, from: from.getBoundingClientRect(), to, art, color, image }]);
   }, []);
 
   const withPending = async <T,>(key: string, fn: () => Promise<T>) => {
@@ -163,7 +164,7 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
             writeLocal(next);
             setBag(r);
           }
-          launch(opts.from, opts.art, opts.color);
+          launch(opts.from, opts.art, opts.color, opts.image);
           setBump((b) => b + 1);
           if (!opts.silent) toast.success(opts.productName ? `${opts.productName} added to your bag` : 'Added to your bag');
           return true;
@@ -280,7 +281,12 @@ function FlightLayer({ flights, onDone }: { flights: Flight[]; onDone: (id: numb
               transition={{ duration: 0.85, ease: [0.45, 0, 0.2, 1], times: [0, 0.45, 1] }}
               onAnimationComplete={() => onDone(f.id)}
             >
-              <ProductArt kind={f.art} color={f.color} shadow={false} />
+              {f.image ? (
+                // eslint-disable-next-line @next/next/no-img-element -- tiny, short-lived clone; already cached at this size
+                <img src={uploadThumb(f.image)} alt="" className="h-full w-full rounded-2xl object-cover shadow-xl" />
+              ) : (
+                <ProductArt kind={f.art} color={f.color} shadow={false} />
+              )}
             </motion.div>
           );
         })}

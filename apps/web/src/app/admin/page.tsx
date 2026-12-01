@@ -3,19 +3,21 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { AlertTriangle, DollarSign, Package, Shirt, Users } from 'lucide-react';
+import { AlertTriangle, DollarSign, Package, Shirt, Sparkles, Users } from 'lucide-react';
 import { api } from '@/lib/api';
-import type { Order } from '@/lib/types';
+import type { Order, ProductImage } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { AnimatedNumber, Skeleton } from '@/components/ui/Misc';
 import { StatusPill } from '@/components/account/StatusPill';
+import { ProductThumb } from '@/components/product/ProductMedia';
+import { ButtonLink } from '@/components/ui/Button';
 
 type Stats = {
   revenue30dCents: number;
   orders30d: number;
   customers: number;
   activeProducts: number;
-  lowStock: { id: string; product: string; slug: string; color: string; size: string; stock: number }[];
+  lowStock: { id: string; productId: string; product: string; slug: string; art: string; image: ProductImage | null; color: string; colorHex: string; size: string; stock: number }[];
   recentOrders: Order[];
 };
 
@@ -36,7 +38,12 @@ export default function AdminDashboard() {
 
   return (
     <div>
-      <h1 className="text-[clamp(32px,4vw,52px)] font-semibold leading-none tracking-[-0.045em]">Dashboard</h1>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="text-[clamp(32px,4vw,52px)] font-semibold leading-none tracking-[-0.045em]">Dashboard</h1>
+        <ButtonLink href="/admin/products/new?ai=1">
+          <Sparkles className="h-4 w-4" /> Add a product with AI
+        </ButtonLink>
+      </div>
       <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map((c, i) => (
           <motion.div key={c.label} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }} className="rounded-[var(--radius-card)] bg-white/70 p-5">
@@ -72,21 +79,26 @@ export default function AdminDashboard() {
           </table>
         </section>
         <section className="rounded-[var(--radius-panel)] bg-white/60 p-6">
-          <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <AlertTriangle className="h-4 w-4 text-danger" /> Low stock
-          </h2>
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <AlertTriangle className="h-4 w-4 text-danger" /> Low stock
+            </h2>
+            <Link href="/admin/inventory?stock=low" className="text-[13px] font-medium underline-offset-2 hover:underline">
+              Manage inventory →
+            </Link>
+          </div>
           <ul className="mt-4 divide-y divide-ink/5 text-[14px]">
             {stats.lowStock.map((v) => (
-              <li key={v.id} className="flex items-center justify-between py-2.5">
-                <span>
-                  <Link href={`/product/${v.slug}`} className="font-medium hover:underline">
-                    {v.product}
-                  </Link>
-                  <span className="text-stone">
-                    {' '}
-                    · {v.color} · {v.size}
+              <li key={v.id} className="flex items-center justify-between gap-3 py-2.5">
+                <Link href={`/admin/products/${v.productId}`} className="flex min-w-0 items-center gap-3">
+                  <ProductThumb src={v.image} art={v.art} hex={v.colorHex} alt="" sizes="40px" className="h-11 w-9 rounded-lg" />
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium hover:underline">{v.product}</span>
+                    <span className="text-[12px] text-stone">
+                      {v.color} · {v.size}
+                    </span>
                   </span>
-                </span>
+                </Link>
                 <span className={v.stock === 0 ? 'font-semibold text-danger' : 'font-medium'}>{v.stock === 0 ? 'Sold out' : `${v.stock} left`}</span>
               </li>
             ))}

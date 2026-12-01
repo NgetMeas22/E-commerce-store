@@ -29,7 +29,7 @@ export function Rating({ value, count, className }: { value: number; count?: num
   );
 }
 
-export function Badge({ children, tone = 'light', className }: { children: React.ReactNode; tone?: 'light' | 'dark' | 'sale' | 'sage'; className?: string }) {
+export function Badge({ children, tone = 'light', className }: { children: React.ReactNode; tone?: 'light' | 'dark' | 'sale' | 'sage' | 'warn'; className?: string }) {
   return (
     <span
       className={cn(
@@ -38,6 +38,7 @@ export function Badge({ children, tone = 'light', className }: { children: React
         tone === 'dark' && 'bg-ink text-paper',
         tone === 'sale' && 'bg-danger text-white',
         tone === 'sage' && 'bg-sage text-white',
+        tone === 'warn' && 'bg-amber-100 text-amber-800',
         className,
       )}
     >

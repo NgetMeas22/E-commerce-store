@@ -5,10 +5,11 @@ import { forwardRef, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion, useInView } from 'motion/react';
 import { ChevronDown, ChevronRight, Ruler, RotateCcw, ShoppingBag, Truck } from 'lucide-react';
-import type { ProductDetail as Product, ProductListItem } from '@/lib/types';
+import type { ProductDetail as Product, ProductImage, ProductListItem } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
+import { imagesForColor } from '@/lib/media';
 import { useBag } from '@/components/providers/BagProvider';
-import { ProductArt } from './ProductArt';
+import { ProductMedia, ProductThumb } from './ProductMedia';
 import { WishlistButton } from './WishlistButton';
 import { ProductCard } from './ProductCard';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +28,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
   const [qty, setQty] = useState(1);
   const [sizeError, setSizeError] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
   const buyRef = useRef<HTMLDivElement>(null);
   const buyInView = useInView(buyRef, { margin: '0px 0px -40px 0px' });
@@ -35,12 +37,15 @@ export function ProductDetail({ product, related }: { product: Product; related:
   const variant = product.variants.find((v) => v.color === color && v.size === size);
   const stockFor = (s: string) => product.variants.find((v) => v.color === color && v.size === s)?.stock ?? 0;
   const inBag = bag.items.find((i) => i.variant.id === variant?.id);
+  const gallery = imagesForColor(product.images, color);
+  const photo = gallery[photoIndex] ?? gallery[0] ?? null;
 
   // Keep ?color= in sync so links are shareable (no history entry spam).
   useEffect(() => {
     const url = new URL(window.location.href);
     url.searchParams.set('color', color);
     window.history.replaceState(null, '', url.toString());
+    setPhotoIndex(0);
     if (size && stockFor(size) === 0) setSize(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [color]);
@@ -50,7 +55,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
       setSizeError(true);
       return;
     }
-    await bag.add(variant.id, qty, { from: stageRef.current, art: product.art, color: hex, productName: product.name });
+    await bag.add(variant.id, qty, { from: stageRef.current, art: product.art, color: hex, image: photo?.url, productName: product.name });
   };
 
   const stockNote = variant
@@ -78,26 +83,47 @@ export function ProductDetail({ product, related }: { product: Product; related:
       <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr] lg:gap-14">
         {/* Gallery */}
         <div className="lg:sticky lg:top-24 lg:self-start">
-          <ZoomStage ref={stageRef} art={product.art} hex={hex} label={`${product.name} in ${color}`}>
+          <ZoomStage ref={stageRef} product={product} color={color} hex={hex} image={photo} label={`${product.name} in ${color}`}>
             <div className="pointer-events-none absolute left-4 top-4 z-10 flex gap-1.5">
               {product.isNew && <Badge>New</Badge>}
               {product.compareAtCents && <Badge tone="sale">Save {formatPrice(product.compareAtCents - product.priceCents, { compact: true })}</Badge>}
             </div>
           </ZoomStage>
-          {/* Colourway thumbnails */}
-          <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
+          {gallery.length > 1 ? (
+            /* Photos of the selected colour. Padding keeps the selection ring from being clipped by the scroller. */
+            <div className="no-scrollbar -mx-1 mt-2 flex gap-2 overflow-x-auto p-1">
+              {gallery.map((img, i) => (
+                <button
+                  key={img.id}
+                  onClick={() => setPhotoIndex(i)}
+                  aria-label={`Show photo ${i + 1} of ${gallery.length}`}
+                  aria-pressed={img.id === photo?.id}
+                  className={cn('shrink-0 rounded-2xl transition', img.id === photo?.id ? 'ring-2 ring-ink ring-offset-2 ring-offset-paper' : 'opacity-70 hover:opacity-100')}
+                >
+                  <ProductThumb src={img} art={product.art} hex={hex} alt="" className="h-24 w-20 rounded-2xl" />
+                </button>
+              ))}
+            </div>
+          ) : (
+          /* Colourway thumbnails */
+          <div className="no-scrollbar -mx-1 mt-2 flex gap-2 overflow-x-auto p-1">
             {product.colors.map((c) => (
               <button
                 key={c.name}
                 onClick={() => setColor(c.name)}
                 aria-label={`Show ${c.name}`}
                 aria-pressed={c.name === color}
-                className={cn('relative h-24 w-20 shrink-0 rounded-2xl bg-paper-deep p-2 transition', c.name === color ? 'ring-2 ring-ink ring-offset-2 ring-offset-paper' : 'opacity-70 hover:opacity-100')}
+                className={cn(
+                  'relative h-24 w-20 shrink-0 overflow-hidden rounded-2xl bg-paper-deep transition',
+                  product.images.length ? 'p-0' : 'p-2',
+                  c.name === color ? 'ring-2 ring-ink ring-offset-2 ring-offset-paper' : 'opacity-70 hover:opacity-100',
+                )}
               >
-                <ProductArt kind={product.art} color={c.hex} shadow={false} />
+                <ProductMedia product={product} color={c.name} hex={c.hex} sizes="80px" />
               </button>
             ))}
           </div>
+          )}
         </div>
 
         {/* Buy panel */}
@@ -233,9 +259,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
             transition={{ type: 'spring', stiffness: 380, damping: 36 }}
             className="glass fixed inset-x-3 bottom-[84px] z-40 flex items-center gap-3 rounded-full p-2 pl-3 md:bottom-4 md:left-auto md:right-4 md:w-[420px]"
           >
-            <span className="h-11 w-11 shrink-0 rounded-full bg-white/70 p-1">
-              <ProductArt kind={product.art} color={hex} shadow={false} />
-            </span>
+            <ProductThumb src={photo} art={product.art} hex={hex} alt="" sizes="44px" className="h-11 w-11 rounded-full bg-white/70" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-semibold">{product.name}</span>
               <span className="text-[12px] text-stone">
@@ -257,7 +281,9 @@ export function ProductDetail({ product, related }: { product: Product; related:
 
 
 /** Product stage with cursor-following zoom (hover on desktop, tap to toggle on touch). */
-const ZoomStage = forwardRef<HTMLDivElement, { art: string; hex: string; label: string; children?: React.ReactNode }>(function ZoomStage({ art, hex, label, children }, ref) {
+type StageProps = { product: Product; color: string; hex: string; image: ProductImage | null; label: string; children?: React.ReactNode };
+const ZoomStage = forwardRef<HTMLDivElement, StageProps>(function ZoomStage({ product, color, hex, image, label, children }, ref) {
+  const framed = !!image && !image.transparent;
   const [zoom, setZoom] = useState(false);
   const [origin, setOrigin] = useState('50% 50%');
   return (
@@ -274,14 +300,14 @@ const ZoomStage = forwardRef<HTMLDivElement, { art: string; hex: string; label: 
     >
       {children}
       <motion.div
-        className="absolute inset-[8%]"
+        className={cn('absolute', framed ? 'inset-0' : 'inset-[8%]')}
         style={{ transformOrigin: origin }}
-        animate={{ scale: zoom ? 1.9 : 1 }}
+        animate={{ scale: zoom ? (framed ? 2.2 : 1.9) : 1 }}
         transition={{ type: 'spring', stiffness: 220, damping: 28 }}
       >
         <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div key={art} className="h-full w-full" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
-            <ProductArt kind={art} color={hex} title={label} />
+          <motion.div key={image?.id ?? product.art} className="h-full w-full" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+            <ProductMedia product={product} color={color} hex={hex} image={image} fit={framed ? 'cover' : 'contain'} sizes="(min-width: 1024px) 55vw, 100vw" priority title={label} />
           </motion.div>
         </AnimatePresence>
       </motion.div>
