@@ -11,7 +11,7 @@ export default async function SuccessPage({ params, searchParams }: Props) {
     <div className="min-h-[100dvh] pb-24">
       <header className="flex justify-center py-6">
         <Link href="/" className="text-[22px] font-extrabold tracking-[-0.06em]">
-          RAIL<span className="text-sage">.</span>
+          KRAMA<span className="text-sage">.</span>
         </Link>
       </header>
       <div className="pt-6">

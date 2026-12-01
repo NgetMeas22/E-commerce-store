@@ -4,7 +4,7 @@ import { prisma } from './lib/prisma.js';
 
 const app = createApp();
 const server = app.listen(config.port, () => {
-  console.log(`RAIL API listening on http://localhost:${config.port}/api`);
+  console.log(`KRAMA API listening on http://localhost:${config.port}/api`);
 });
 
 async function shutdown() {

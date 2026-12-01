@@ -404,7 +404,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <ArrowLeft className="h-4 w-4" /> Bag
         </Link>
         <Link href="/" className="text-[22px] font-extrabold tracking-[-0.06em]">
-          RAIL<span className="text-sage">.</span>
+          KRAMA<span className="text-sage">.</span>
         </Link>
         <span className="flex items-center gap-1.5 text-[12px] text-stone">
           <Lock className="h-3.5 w-3.5" /> Secure

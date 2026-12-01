@@ -263,7 +263,7 @@ function RackItem({
             style={{ rotate: tagRotate }}
           >
             <span className="absolute left-1/2 top-1 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-stage/80" />
-            <span className="block font-serif text-[10px] uppercase leading-none tracking-wider">Rail</span>
+            <span className="block font-serif text-[10px] uppercase leading-none tracking-wider">Krama</span>
             <span className="mt-0.5 block truncate text-[7px] text-stone">{product.name}</span>
             <span className="mx-auto mt-1 block h-px w-6 bg-ink/40" />
             <span className="mt-1 block font-serif text-[19px] leading-none md:text-[21px]">{formatPrice(product.priceCents, { compact: true })}</span>

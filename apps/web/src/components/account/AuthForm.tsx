@@ -46,7 +46,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
     setFormError(null);
     try {
       const user = isLogin ? await login(v.email, v.password) : await signUp(v.name!, v.email, v.password);
-      toast.success(isLogin ? `Welcome back, ${user.name.split(' ')[0]}` : `Welcome to RAIL, ${user.name.split(' ')[0]}`);
+      toast.success(isLogin ? `Welcome back, ${user.name.split(' ')[0]}` : `Welcome to KRAMA, ${user.name.split(' ')[0]}`);
       router.push(user.role === 'ADMIN' && next === '/account' ? '/admin' : next);
     } catch (e) {
       if (e instanceof ApiError) {
@@ -84,7 +84,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           </motion.div>
         ))}
         <div className="absolute bottom-12 left-12 right-12 text-white">
-          <p className="font-serif text-[44px] leading-[1.02]">{isLogin ? 'Welcome back to the rail.' : 'Your wardrobe, saved everywhere.'}</p>
+          <p className="font-serif text-[44px] leading-[1.02]">{isLogin ? 'Welcome back to KRAMA.' : 'Your wardrobe, saved everywhere.'}</p>
           <p className="mt-3 max-w-sm text-[14px] text-white/55">Your bag and wishlist follow you across devices. Track orders and check out in seconds.</p>
         </div>
       </div>

@@ -36,7 +36,7 @@ export function BrandLoader() {
           transition={{ duration: 0.85, ease: [0.76, 0, 0.24, 1] }}
         >
           <div className="flex overflow-hidden text-[clamp(64px,14vw,180px)] font-extrabold tracking-[-0.06em]">
-            {'RAIL'.split('').map((ch, i) => (
+            {'KRAMA'.split('').map((ch, i) => (
               <motion.span key={i} initial={{ y: '110%' }} animate={{ y: 0 }} transition={{ delay: 0.08 + i * 0.07, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}>
                 {ch}
               </motion.span>

@@ -38,7 +38,7 @@ export function MobileMenu() {
           <div className="flex h-full flex-col px-6 pb-28 pt-5">
             <div className="flex items-center justify-between">
               <span className="text-[19px] font-extrabold tracking-[-0.06em]">
-                RAIL<span className="text-sage">.</span>
+                KRAMA<span className="text-sage">.</span>
               </span>
               <button onClick={() => setMenuOpen(false)} className="glass flex h-11 w-11 items-center justify-center rounded-full" aria-label="Close menu">
                 <X className="h-5 w-5" />

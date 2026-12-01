@@ -67,9 +67,9 @@ export function Navbar() {
         <Link
           href="/"
           className={cn('pointer-events-auto flex h-12 items-center rounded-full px-5 text-[19px] font-extrabold tracking-[-0.06em] transition-colors', pill)}
-          aria-label="RAIL home"
+          aria-label="KRAMA home"
         >
-          RAIL<span className="text-sage">.</span>
+          KRAMA<span className="text-sage">.</span>
         </Link>
 
         {/* Centre pill navigation (reference: FIT category tabs) */}

@@ -1,4 +1,4 @@
-# RAIL — Project Plan
+# KRAMA — Project Plan
 
 A full-stack e-commerce store for clothes, shoes, bags, watches and accessories, built so that shopping doesn't feel like a boring grid.
 
@@ -46,7 +46,7 @@ A full-stack e-commerce store for clothes, shoes, bags, watches and accessories,
 - **The Showroom (dark)**: an interactive hanging Rack with hover-sway, click-to-view, double-click to add, drag with inertia, and a fly-to-cart animation. Used for the home hero and as an optional *Rack view* on the shop page ("Grid | Rack" toggle).
 - **The Atelier (light)**: warm off-white, frosted glass and sage accents. Used for the Fitting Room section (depth carousel with a giant category word behind it and a glass buy-dock) and all utility pages.
 
-**Brand: RAIL.** It's an original name and identity, and no layouts, assets or code are copied from any reference.
+**Brand: KRAMA** (originally RAIL), named after the krama, Cambodia's checked cotton scarf. It's an original name and identity, and no layouts, assets or code are copied from any reference.
 
 ### Design tokens
 - Colours: `ink #121212`, `paper #F5F2EC`, `sand #E9E3D8`, `stone #9A948A`, `sage #7D8C6E`, `stage #0B0B0C`, `tag #F7F1E3`, `danger #C2410C`

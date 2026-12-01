@@ -1,8 +1,8 @@
-# RAIL — full-stack e-commerce
+# KRAMA — full-stack e-commerce
 
 > Shopping that doesn't feel like a boring grid.
 
-RAIL is a full-stack store for clothes, shoes, bags, watches and accessories. Its design comes from two reference videos:
+KRAMA is a full-stack store for clothes, shoes, bags, watches and accessories. Its design comes from two reference videos:
 
 - **A dark interactive "rack"** (video 2). Garments hang on a chrome rail and sway when you brush past them with the cursor. You drag the rail with inertia, click a garment to pull it forward, and double-click to send it flying into your bag.
 - **A light frosted-glass "fitting room"** (video 1). It has sliding category pills and a giant faded category word behind the selected item. A depth carousel of glass cards surrounds the centre stage, and a glass dock holds size, colour and add-to-bag.

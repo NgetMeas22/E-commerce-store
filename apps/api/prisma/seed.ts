@@ -1,5 +1,5 @@
 /**
- * Seed data for RAIL. Idempotent: wipes catalog/orders and recreates them.
+ * Seed data for KRAMA. Idempotent: wipes catalog/orders and recreates them.
  *   npm run db:seed
  * Refuses to wipe a database that has accounts other than the demo ones unless run with --force:
  *   npm run db:seed -- --force
@@ -140,7 +140,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log('Seeding RAIL…');
+  console.log('Seeding KRAMA…');
   // Sequential deletes: the pg adapter warns when a batched transaction queues queries on one client.
   await prisma.$transaction(async (tx) => {
     await tx.orderItem.deleteMany();
@@ -199,7 +199,7 @@ async function main() {
   }
 
   const admin = await prisma.user.create({
-    data: { email: 'admin@rail.shop', name: 'Rail Admin', role: 'ADMIN', passwordHash: await bcrypt.hash('Admin123!', 11) },
+    data: { email: 'admin@rail.shop', name: 'Krama Admin', role: 'ADMIN', passwordHash: await bcrypt.hash('Admin123!', 11) },
   });
   const demo = await prisma.user.create({
     data: {

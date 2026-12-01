@@ -24,9 +24,9 @@ export function HomeHero({ products }: { products: ProductListItem[] }) {
       <motion.p
         aria-hidden
         style={{ y: wordY }}
-        className="display pointer-events-none absolute inset-x-0 top-[22%] select-none text-center text-[min(36vw,520px)] text-white/[0.035]"
+        className="display pointer-events-none absolute inset-x-0 top-[22%] select-none text-center text-[min(24vw,360px)] text-white/[0.035]"
       >
-        RAIL
+        KRAMA
       </motion.p>
 
       <motion.div style={{ opacity: fade }} className="relative mx-auto flex max-w-[1440px] flex-col gap-6 px-5 sm:px-8 md:flex-row md:items-end md:justify-between">

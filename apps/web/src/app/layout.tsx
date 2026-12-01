@@ -12,7 +12,7 @@ import { BrandLoader } from '@/components/layout/BrandLoader';
 import { BagDrawer } from '@/components/cart/BagDrawer';
 
 export const metadata: Metadata = {
-  title: { default: 'RAIL — Shopping that doesn’t feel like a grid', template: '%s · RAIL' },
+  title: { default: 'KRAMA — Shopping that doesn’t feel like a grid', template: '%s · KRAMA' },
   description: 'Clothes, shoes, bags, watches and accessories — browsed on a rail, tried on in a fitting room.',
 };
 

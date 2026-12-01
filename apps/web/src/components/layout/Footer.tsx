@@ -66,12 +66,12 @@ export function Footer() {
         whileInView={{ y: 0, opacity: 1 }}
         viewport={{ once: true }}
         transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
-        className="display pointer-events-none mt-16 select-none text-center text-[min(34vw,460px)] text-white/[0.06]"
+        className="display pointer-events-none mt-16 select-none text-center text-[min(23vw,320px)] text-white/[0.06]"
       >
-        RAIL
+        KRAMA
       </motion.p>
       <div className="mx-auto flex max-w-[1440px] flex-col justify-between gap-2 px-5 text-[12px] text-white/40 sm:flex-row sm:px-8">
-        <span>© {new Date().getFullYear()} RAIL. A demo store — no real payments are taken.</span>
+        <span>© {new Date().getFullYear()} KRAMA. A demo store — no real payments are taken.</span>
         <span>Designed for people who hate boring grids.</span>
       </div>
     </footer>

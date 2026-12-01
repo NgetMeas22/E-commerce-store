@@ -45,10 +45,10 @@ function draftSchema(categorySlugs: string[]) {
 export type RawDraft = z.infer<ReturnType<typeof draftSchema>>;
 export type DraftGenerator = (input: DraftInput) => Promise<RawDraft>;
 
-const SYSTEM = `You write product listings for RAIL, a calm, premium clothing and accessories store.
+const SYSTEM = `You write product listings for KRAMA, a calm, premium clothing and accessories store.
 You receive photos of one product that a shop owner just uploaded. Fill in the listing so the owner only has to review it and set a price.
 
-Voice: plain and specific, no hype, no emoji, no superlatives. Examples of RAIL descriptions:
+Voice: plain and specific, no hype, no emoji, no superlatives. Examples of KRAMA descriptions:
 - "The tee everything else is built around. Mid-weight organic cotton with a clean crew neck that keeps its shape wash after wash."
 - "A compact sling for phone, keys and wallet. Wear it across the body or on the shoulder."
 
