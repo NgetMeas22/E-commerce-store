@@ -1,0 +1,25 @@
+import 'dotenv/config';
+import { defineConfig } from 'vitest/config';
+
+const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgresql://rail:rail@localhost:5432/rail_test?schema=public';
+
+// The suite wipes and re-seeds its database, so refuse to point it at the dev database.
+if (process.env.DATABASE_URL && TEST_DB === process.env.DATABASE_URL) {
+  throw new Error('TEST_DATABASE_URL must point at a separate database from DATABASE_URL.');
+}
+process.env.TEST_DATABASE_URL = TEST_DB;
+
+export default defineConfig({
+  test: {
+    environment: 'node',
+    fileParallelism: false,
+    testTimeout: 20000,
+    hookTimeout: 120000,
+    env: {
+      NODE_ENV: 'test',
+      DATABASE_URL: TEST_DB,
+      JWT_SECRET: 'test-secret',
+    },
+    globalSetup: './tests/global-setup.ts',
+  },
+});

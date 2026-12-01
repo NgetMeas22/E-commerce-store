@@ -1,0 +1,47 @@
+import type { Metadata, Viewport } from 'next';
+import { GeistSans } from 'geist/font/sans';
+import { GeistMono } from 'geist/font/mono';
+import './globals.css';
+import { Providers } from '@/components/providers/Providers';
+import { Navbar } from '@/components/layout/Navbar';
+import { MobileDock } from '@/components/layout/MobileDock';
+import { MobileMenu } from '@/components/layout/MobileMenu';
+import { SearchOverlay } from '@/components/layout/SearchOverlay';
+import { Footer } from '@/components/layout/Footer';
+import { BrandLoader } from '@/components/layout/BrandLoader';
+import { BagDrawer } from '@/components/cart/BagDrawer';
+
+export const metadata: Metadata = {
+  title: { default: 'RAIL — Shopping that doesn’t feel like a grid', template: '%s · RAIL' },
+  description: 'Clothes, shoes, bags, watches and accessories — browsed on a rail, tried on in a fitting room.',
+};
+
+export const viewport: Viewport = { themeColor: '#f5f2ec', width: 'device-width', initialScale: 1 };
+
+// Runs before paint: skip the intro loader for returning visitors in this session.
+const introScript = `try{if(sessionStorage.getItem('rail.intro'))document.documentElement.classList.add('intro-seen')}catch(e){}`;
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: introScript }} />
+      </head>
+      <body>
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-paper">
+          Skip to content
+        </a>
+        <Providers>
+          <BrandLoader />
+          <Navbar />
+          <main id="main">{children}</main>
+          <Footer />
+          <MobileDock />
+          <MobileMenu />
+          <SearchOverlay />
+          <BagDrawer />
+        </Providers>
+      </body>
+    </html>
+  );
+}

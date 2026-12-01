@@ -1,0 +1,100 @@
+export type Color = { name: string; hex: string; inStock?: boolean };
+
+export type ProductListItem = {
+  id: string;
+  slug: string;
+  name: string;
+  priceCents: number;
+  compareAtCents: number | null;
+  art: string;
+  isNew: boolean;
+  featured: boolean;
+  rating: number;
+  ratingCount: number;
+  category: { slug: string; name: string };
+  colors: (Color & { inStock: boolean })[];
+  sizes: string[];
+  inStock: boolean;
+  images: { url: string; alt: string | null }[];
+  variants: Variant[];
+};
+
+export type Variant = { id: string; color: string; colorHex: string; size: string; stock: number; sku?: string };
+
+export type ProductDetail = ProductListItem & {
+  description: string;
+  material: string | null;
+  details: string[];
+  active: boolean;
+  variants: Variant[];
+};
+
+export type Category = { id: string; slug: string; name: string; tagline: string | null; productCount: number };
+
+export type Pagination = { page: number; limit: number; total: number; pages: number };
+
+export type Facets = { colors: Color[]; sizes: string[]; price: { min: number; max: number } };
+
+export type User = { id: string; email: string; name: string; role: 'CUSTOMER' | 'ADMIN'; createdAt: string };
+
+export type Totals = {
+  subtotalCents: number;
+  shippingCents: number;
+  taxCents: number;
+  totalCents: number;
+  freeShippingThresholdCents: number;
+};
+
+export type BagItem = {
+  id: string;
+  quantity: number;
+  variant: Variant;
+  product: ProductListItem;
+  lineTotalCents: number;
+};
+
+export type Bag = { items: BagItem[]; totals: Totals };
+
+export type Address = {
+  id: string;
+  fullName: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  region: string | null;
+  postalCode: string;
+  country: string;
+  phone: string | null;
+  isDefault: boolean;
+};
+
+export type OrderStatus = 'PENDING' | 'PAID' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+
+export type Order = {
+  id: string;
+  number: string;
+  email: string;
+  status: OrderStatus;
+  subtotalCents: number;
+  shippingCents: number;
+  taxCents: number;
+  totalCents: number;
+  shipping: Omit<Address, 'id' | 'isDefault'>;
+  payment: { brand: string | null; last4: string | null };
+  items: {
+    id: string;
+    productId: string | null;
+    variantId: string | null;
+    name: string;
+    slug: string;
+    art: string;
+    color: string;
+    colorHex: string;
+    size: string;
+    unitPriceCents: number;
+    quantity: number;
+  }[];
+  accessToken: string;
+  createdAt: string;
+  updatedAt: string;
+};
