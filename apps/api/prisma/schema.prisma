@@ -10,7 +10,14 @@ datasource db {
 
 enum Role {
   CUSTOMER
+  STAFF
   ADMIN
+  SUPER_ADMIN
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
 }
 
 enum OrderStatus {
@@ -22,18 +29,35 @@ enum OrderStatus {
 }
 
 model User {
-  id           String         @id @default(cuid())
-  email        String         @unique
-  name         String
-  passwordHash String
-  role         Role           @default(CUSTOMER)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  addresses    Address[]
-  cartItems    CartItem[]
-  wishlist     WishlistItem[]
-  orders       Order[]
-  uploads      MediaAsset[]
+  id                     String         @id @default(cuid())
+  email                  String         @unique
+  name                   String
+  passwordHash           String
+  role                   Role           @default(CUSTOMER)
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+  emailVerifiedAt        DateTime?
+  passwordChangedAt      DateTime?
+  lastLoginAt            DateTime?
+  /// Consecutive failed sign-ins; 5 in a row locks the account for 15 minutes.
+  failedLoginCount       Int            @default(0)
+  lockedUntil            DateTime?
+  /// TOTP secret, AES-256-GCM encrypted. Set once two-factor is confirmed.
+  twoFactorSecret        String?
+  /// Encrypted secret waiting for the first code during setup.
+  twoFactorPendingSecret String?
+  twoFactorEnabledAt     DateTime?
+  /// Last accepted TOTP time step, so a code can't be replayed.
+  twoFactorLastStep      Int?
+  addresses              Address[]
+  cartItems              CartItem[]
+  wishlist               WishlistItem[]
+  orders                 Order[]
+  uploads                MediaAsset[]
+  sessions               Session[]
+  authTokens             AuthToken[]
+  backupCodes            BackupCode[]
+  auditLogs              AuditLog[]
 
   @@index([createdAt])
 }
@@ -226,4 +250,76 @@ model OrderItem {
   variant        ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
+}
+
+/// A signed-in device. The refresh token is stored as a hash; each refresh rotates it.
+model Session {
+  id                String    @id @default(cuid())
+  userId            String
+  refreshTokenHash  String    @unique
+  /// Hash of the token before the last rotation, to tell a benign race from token reuse.
+  previousTokenHash String?
+  rotatedAt         DateTime?
+  userAgent         String?
+  ip                String?
+  device            String?
+  /// True once this session passed two-factor (or the user enabled it here).
+  mfaVerified       Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+  lastUsedAt        DateTime  @default(now())
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  revokedReason     String?
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+}
+
+/// Single-use email verification and password reset tokens (stored hashed).
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+/// One-time two-factor recovery codes (stored as keyed hashes).
+model BackupCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Who did what, when and from where. Written by the API; read in Admin → Audit log.
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String?
+  actorRole  Role?
+  action     String
+  entityType String?
+  entityId   String?
+  summary    String
+  metadata   Json?
+  ip         String?
+  userAgent  String?
+  requestId  String?
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
 }

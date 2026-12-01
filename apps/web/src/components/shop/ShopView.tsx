@@ -124,7 +124,7 @@ export function ShopView({ title, subtitle, activeCategory, categories, products
           {products.length === 0 ? (
             <EmptyState
               icon={<SlidersHorizontal className="h-7 w-7" />}
-              title="Nothing on this rail"
+              title="Nothing on this rack"
               body="No products match those filters. Try removing one, or search for something broader."
               action={<Button onClick={clearAll}>Clear filters</Button>}
             />

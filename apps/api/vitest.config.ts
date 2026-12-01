@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
-const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgresql://rail:rail@localhost:5432/rail_test?schema=public';
+const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgresql://krama:krama@localhost:5432/krama_test?schema=public';
 
 // The suite wipes and re-seeds its database, so refuse to point it at the dev database.
 if (process.env.DATABASE_URL && TEST_DB === process.env.DATABASE_URL) {
@@ -23,7 +23,7 @@ export default defineConfig({
       JWT_SECRET: 'test-secret',
       // Tests use a fake AI generator and a throwaway upload folder, never the real API or your photos.
       ANTHROPIC_API_KEY: '',
-      UPLOAD_DIR: path.join(os.tmpdir(), 'rail-test-uploads'),
+      UPLOAD_DIR: path.join(os.tmpdir(), 'krama-test-uploads'),
     },
     globalSetup: './tests/global-setup.ts',
   },

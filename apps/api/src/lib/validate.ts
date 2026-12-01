@@ -26,3 +26,6 @@ export const csv = z
   .transform((v) => (v === undefined ? [] : (Array.isArray(v) ? v.join(',') : v).split(',').map((s) => s.trim()).filter(Boolean)));
 
 export const id = z.string().min(1).max(64);
+
+/** Validate a route param id (400 on anything malformed, never a 500). */
+export const idParam = (value: unknown) => parse(id, value);

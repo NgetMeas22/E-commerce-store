@@ -9,7 +9,7 @@ import { useBag } from '@/components/providers/BagProvider';
 import { useUI } from '@/components/providers/UIProvider';
 import { useWishlist } from '@/components/providers/WishlistProvider';
 
-/** Thumb-reachable glass dock on phones (reference: FIT's vertical icon rail, turned horizontal). */
+/** Thumb-reachable glass dock on phones (reference: FIT's vertical icon bar, turned horizontal). */
 export function MobileDock() {
   const pathname = usePathname();
   const bag = useBag();

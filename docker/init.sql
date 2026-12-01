@@ -1,1 +1,1 @@
-CREATE DATABASE rail_test OWNER rail;
+CREATE DATABASE krama_test OWNER krama;

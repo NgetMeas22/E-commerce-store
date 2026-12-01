@@ -27,7 +27,7 @@ import { WishlistButton } from '@/components/product/WishlistButton';
 
 export type RackEntry = { key: string; product: ProductListItem; color: string; hex: string };
 
-/** Turn products into rack entries; optionally hang each colourway separately for a colourful rail. */
+/** Turn products into rack entries; optionally hang each colourway separately for a colourful rack. */
 export function toRackEntries(products: ProductListItem[], expandColors = false, max = 18): RackEntry[] {
   const entries: RackEntry[] = [];
   for (const p of products) {
@@ -53,7 +53,7 @@ export function toRackEntries(products: ProductListItem[], expandColors = false,
 const ITEM_W = { base: 210, md: 260 };
 
 /**
- * THE RAIL — garments hanging on a chrome rail.
+ * THE RACK — garments hanging on a chrome rail.
  * Hover to sway · Click to view · Double-click to add · Drag (or scroll sideways) to slide.
  */
 export function Rack({ entries, className, showHint = true }: { entries: RackEntry[]; className?: string; showHint?: boolean }) {
@@ -127,14 +127,14 @@ export function Rack({ entries, className, showHint = true }: { entries: RackEnt
       {showHint && (
         <div className="mt-2 flex items-center justify-between gap-4 px-[6vw]">
           <p className="text-[12px] tracking-wide text-white/45">
-            <span className="hidden md:inline">Hover to sway · Click to view · Double-click to add to bag · Drag to slide the rail</span>
-            <span className="md:hidden">Tap to view · Double-tap to add · Swipe the rail</span>
+            <span className="hidden md:inline">Hover to sway · Click to view · Double-click to add to bag · Drag to slide the rack</span>
+            <span className="md:hidden">Tap to view · Double-tap to add · Swipe the rack</span>
           </p>
           <div className="flex gap-2">
-            <button onClick={() => slideBy(520)} aria-label="Slide rail left" className="glass-dark flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:bg-white/15 active:scale-90">
+            <button onClick={() => slideBy(520)} aria-label="Slide rack left" className="glass-dark flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:bg-white/15 active:scale-90">
               <ArrowLeft className="h-4 w-4" />
             </button>
-            <button onClick={() => slideBy(-520)} aria-label="Slide rail right" className="glass-dark flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:bg-white/15 active:scale-90">
+            <button onClick={() => slideBy(-520)} aria-label="Slide rack right" className="glass-dark flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:bg-white/15 active:scale-90">
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>

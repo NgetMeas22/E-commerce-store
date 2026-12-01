@@ -1,21 +1,21 @@
-# Local PostgreSQL for RAIL. Usage: docker compose up -d
+# Local PostgreSQL for KRAMA. Usage: docker compose up -d
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: rail
-      POSTGRES_PASSWORD: rail
-      POSTGRES_DB: rail
+      POSTGRES_USER: krama
+      POSTGRES_PASSWORD: krama
+      POSTGRES_DB: krama
     ports:
       - '5432:5432'
     volumes:
-      - rail-db:/var/lib/postgresql/data
+      - krama-db:/var/lib/postgresql/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U rail']
+      test: ['CMD-SHELL', 'pg_isready -U krama']
       interval: 5s
       timeout: 3s
       retries: 10
 volumes:
-  rail-db:
+  krama-db:

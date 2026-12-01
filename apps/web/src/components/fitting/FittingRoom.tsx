@@ -195,7 +195,7 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
           <ChevronRight className="h-5 w-5" />
         </button>
 
-        {/* Vertical glass rail */}
+        {/* Vertical glass toolbar */}
         <div className="glass absolute left-6 top-[14%] z-30 hidden flex-col gap-1 rounded-full p-1.5 xl:flex">
           <button onClick={() => wishlist.toggle(product)} aria-label="Save to wishlist" className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-white">
             <Heart className={cn('h-[18px] w-[18px]', wishlist.has(product.id) && 'fill-danger text-danger')} />

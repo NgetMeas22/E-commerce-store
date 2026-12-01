@@ -17,7 +17,7 @@ export function BrandLoader() {
       return;
     }
     try {
-      sessionStorage.setItem('rail.intro', '1');
+      sessionStorage.setItem('krama.intro', '1');
     } catch {
       /* ignore */
     }

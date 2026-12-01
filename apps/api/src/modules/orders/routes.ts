@@ -9,6 +9,7 @@ import { addressSchema } from '../addresses/routes.js';
 import { computeTotals } from '../cart/routes.js';
 import { chargeCard } from './payment.js';
 import { pickImage } from '../catalog/serialize.js';
+import { audit } from '../../lib/audit.js';
 
 export const ordersRouter = Router();
 
@@ -56,7 +57,7 @@ export function serializeOrder(o: OrderWithItems) {
   };
 }
 
-const orderNumber = () => 'RL-' + crypto.randomBytes(4).readUInt32BE(0).toString(36).toUpperCase().padStart(7, '0').slice(-7);
+const orderNumber = () => 'KR-' + crypto.randomBytes(4).readUInt32BE(0).toString(36).toUpperCase().padStart(7, '0').slice(-7);
 
 const checkoutSchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address'),
@@ -74,7 +75,7 @@ const checkoutSchema = z.object({
 
 ordersRouter.post('/', async (req, res) => {
   const data = body(req, checkoutSchema);
-  const uid = req.session?.sub ?? null;
+  const uid = req.auth?.userId ?? null;
 
   const lines = uid
     ? (await prisma.cartItem.findMany({ where: { userId: uid } })).map((l) => ({ variantId: l.variantId, quantity: l.quantity }))
@@ -182,18 +183,25 @@ async function findAccessibleOrder(number: string, sessionUser: string | undefin
 }
 
 ordersRouter.get('/:number', async (req, res) => {
-  const order = await findAccessibleOrder(String(req.params.number), req.session?.sub, req.query.token);
+  const order = await findAccessibleOrder(String(req.params.number), req.auth?.userId, req.query.token);
   res.json({ order: serializeOrder(order) });
 });
 
 ordersRouter.post('/:number/cancel', async (req, res) => {
-  const order = await findAccessibleOrder(String(req.params.number), req.session?.sub, req.query.token ?? req.body?.token);
+  const order = await findAccessibleOrder(String(req.params.number), req.auth?.userId, req.query.token ?? req.body?.token);
   if (!['PENDING', 'PAID'].includes(order.status)) throw conflict('This order has already shipped and can no longer be cancelled');
   const updated = await prisma.$transaction(async (tx) => {
     for (const item of order.items) {
       if (item.variantId) await tx.productVariant.update({ where: { id: item.variantId }, data: { stock: { increment: item.quantity } } });
     }
     return tx.order.update({ where: { id: order.id }, data: { status: 'CANCELLED' }, include: orderInclude });
+  });
+  await audit(req, {
+    action: 'order.cancelled_by_customer',
+    summary: `${order.number} cancelled by ${req.auth ? 'the customer' : 'a guest with the order link'}; items restocked`,
+    entityType: 'Order',
+    entityId: order.id,
+    metadata: { from: order.status, to: 'CANCELLED' },
   });
   res.json({ order: serializeOrder(updated) });
 });

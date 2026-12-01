@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import type { AdminCustomerList, AdminCustomerRow } from '@/lib/admin-types';
 import { formatPrice } from '@/lib/utils';
+import { ROLE_LABEL } from '@/lib/types';
 import { Badge, Skeleton } from '@/components/ui/Misc';
 import { DataTable, FilterSelect, PageHeader, Pager, SearchBox, Toolbar, initials, shortDate, useAdminList, useListParams, type Column } from '@/components/admin/AdminKit';
 
@@ -37,7 +38,7 @@ function AdminCustomers() {
         </span>
       ),
     },
-    { key: 'role', header: 'Role', cell: (c) => (c.role === 'ADMIN' ? <Badge tone="dark">Admin</Badge> : <Badge>Customer</Badge>) },
+    { key: 'role', header: 'Role', cell: (c) => <Badge tone={c.role === 'CUSTOMER' ? 'light' : 'dark'}>{ROLE_LABEL[c.role]}</Badge> },
     { key: 'orders', header: 'Orders', sort: 'orders', className: 'tabular-nums', cell: (c) => c.orders },
     { key: 'spent', header: 'Total spent', sort: 'spent', className: 'tabular-nums font-medium', cell: (c) => formatPrice(c.spentCents) },
     { key: 'last', header: 'Last order', sort: 'lastOrder', className: 'text-stone whitespace-nowrap', cell: (c) => (c.lastOrderAt ? shortDate(c.lastOrderAt) : '—') },
@@ -52,7 +53,9 @@ function AdminCustomers() {
         <FilterSelect label="Role" value={params.role} onChange={(role) => set({ role })}>
           <option value="all">All accounts</option>
           <option value="CUSTOMER">Customers</option>
+          <option value="STAFF">Staff</option>
           <option value="ADMIN">Admins</option>
+          <option value="SUPER_ADMIN">Super admins</option>
         </FilterSelect>
       </Toolbar>
       {error && <p className="mt-4 rounded-2xl bg-danger/10 px-4 py-3 text-[14px] text-danger">{error}</p>}

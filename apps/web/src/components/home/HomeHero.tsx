@@ -8,7 +8,7 @@ import { Rack, toRackEntries } from '@/components/rack/Rack';
 import { ButtonLink } from '@/components/ui/Button';
 import { SplitText } from '@/components/ui/Misc';
 
-/** Dark showroom hero: headline + the interactive rail of colourways. */
+/** Dark showroom hero: headline + the interactive rack of colourways. */
 export function HomeHero({ products }: { products: ProductListItem[] }) {
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end start'] });
@@ -32,7 +32,7 @@ export function HomeHero({ products }: { products: ProductListItem[] }) {
       <motion.div style={{ opacity: fade }} className="relative mx-auto flex max-w-[1440px] flex-col gap-6 px-5 sm:px-8 md:flex-row md:items-end md:justify-between">
         <div>
           <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="eyebrow text-white/50">
-            Autumn / Winter 2026 · The Rail
+            Autumn / Winter 2026 · The Rack
           </motion.p>
           <h1 className="mt-4 max-w-[13ch] text-[clamp(40px,6.4vw,92px)] font-semibold leading-[0.95] tracking-[-0.045em]">
             <SplitText text="Shopping doesn’t have to be a" delay={0.15} />{' '}
@@ -41,7 +41,7 @@ export function HomeHero({ products }: { products: ProductListItem[] }) {
         </div>
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, duration: 0.8, ease: [0.16, 1, 0.3, 1] }} className="max-w-sm">
           <p className="text-[15px] leading-relaxed text-white/60">
-            Browse the collection the way you would in a boutique. Brush past a shirt, pull it off the rail for a closer look, and drop it in your bag.
+            Browse the collection the way you would in a boutique. Brush past a shirt, pull it off the rack for a closer look, and drop it in your bag.
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <ButtonLink href="/shop" variant="light">

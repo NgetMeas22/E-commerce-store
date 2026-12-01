@@ -2,11 +2,14 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { useRouter } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api';
 import type { ProductListItem } from '@/lib/types';
 import { useAuth } from './AuthProvider';
 
-const STORAGE_KEY = 'rail.wishlist.v1';
+const STORAGE_KEY = 'krama.wishlist.v1';
+/** Wishlists saved before the rename are moved over once. */
+const LEGACY_KEY = 'rail.wishlist.v1';
 
 type WishlistContext = {
   ids: Set<string>;
@@ -20,7 +23,7 @@ const Ctx = createContext<WishlistContext | null>(null);
 
 const readLocal = (): string[] => {
   try {
-    const v = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    const v = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY) ?? '[]');
     return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
   } catch {
     return [];
@@ -29,12 +32,14 @@ const readLocal = (): string[] => {
 const writeLocal = (ids: string[]) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+    localStorage.removeItem(LEGACY_KEY);
   } catch {
     /* ignore */
   }
 };
 
 export function WishlistProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const { user, ready: authReady } = useAuth();
   const [products, setProducts] = useState<ProductListItem[]>([]);
   const [ready, setReady] = useState(false);
@@ -93,12 +98,13 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
               : [],
           );
         }
-        toast(saved ? `Removed ${product.name} from your wishlist` : `Saved ${product.name} to your wishlist`);
+        if (saved) toast(`Removed ${product.name} from your wishlist`);
+        else toast.success(`Saved ${product.name} to your wishlist`, { action: { label: 'View', onClick: () => router.push('/wishlist') } });
       } catch (e) {
         toast.error(errorMessage(e));
       }
     },
-    [ids, user],
+    [ids, user, router],
   );
 
   const value = useMemo(() => ({ ids, products, ready, has: (id: string) => ids.has(id), toggle }), [ids, products, ready, toggle]);

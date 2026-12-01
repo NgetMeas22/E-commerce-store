@@ -17,6 +17,8 @@ import { ConfirmDialog } from '@/components/admin/AdminKit';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Field, SelectField } from '@/components/ui/Field';
 import { Skeleton } from '@/components/ui/Misc';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { can } from '@/lib/types';
 
 const ARTS: ArtKind[] = ['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat', 'trousers', 'jeans', 'shorts', 'sneaker', 'runner', 'boot', 'tote', 'backpack', 'crossbody', 'watch', 'cap', 'beanie', 'sunglasses', 'belt'];
 type VariantRow = { color: string; colorHex: string; size: string; stock: number };
@@ -53,6 +55,7 @@ function ProductEditor({ id }: { id: string }) {
   const [needsPrice, setNeedsPrice] = useState(false);
   const [bulkStock, setBulkStock] = useState('');
   const priceRef = useRef<HTMLInputElement>(null);
+  const canEdit = can(useAuth().user, 'products:write');
 
   useEffect(() => {
     api<{ categories: Category[] }>('/categories').then((r) => {
@@ -173,7 +176,7 @@ function ProductEditor({ id }: { id: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[clamp(28px,3.4vw,44px)] font-semibold leading-none tracking-[-0.04em]">{isNew ? (aiFirst ? 'Add with AI' : 'New product') : form.name}</h1>
         <div className="flex gap-2">
-          {!isNew && (
+          {canEdit && !isNew && (
             <>
               {form.active && (
                 <ButtonLink href={`/product/${form.slug}`} variant="ghost" target="_blank">
@@ -185,14 +188,19 @@ function ProductEditor({ id }: { id: string }) {
               </Button>
             </>
           )}
-          <Button onClick={save} loading={saving}>
-            {isNew ? 'Create product' : 'Save changes'}
-          </Button>
+          {canEdit && (
+            <Button onClick={save} loading={saving}>
+              {isNew ? 'Create product' : 'Save changes'}
+            </Button>
+          )}
         </div>
       </div>
 
+      {!canEdit && (
+        <p className="mt-5 rounded-2xl bg-white/70 px-5 py-3 text-[14px] text-stone">You can view this product. Changing details, photos or prices needs an admin. Stock can be changed in Inventory.</p>
+      )}
       <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_340px]">
-        <div className="space-y-6">
+        <fieldset disabled={!canEdit} className="min-w-0 space-y-6">
           {/* Photos + AI */}
           <section className="rounded-[var(--radius-panel)] bg-white/60 p-6">
             <div className="flex items-baseline justify-between gap-3">
@@ -200,7 +208,7 @@ function ProductEditor({ id }: { id: string }) {
               <p className="text-[12px] text-stone">First photo is the main one · tag photos by colour so swatches switch them</p>
             </div>
             <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_280px]">
-              <PhotoManager photos={form.photos} onChange={(photos) => patch({ photos })} colors={colours.map(([n]) => n)} onUploaded={onUploaded} />
+              <PhotoManager photos={form.photos} onChange={(photos) => patch({ photos })} colors={colours.map(([n]) => n)} onUploaded={onUploaded} disabled={!canEdit} />
               <AiAssist assetIds={form.photos.map((p) => p.assetId)} onDraft={applyDraft} highlight={aiFirst && isNew} />
             </div>
           </section>
@@ -303,7 +311,7 @@ function ProductEditor({ id }: { id: string }) {
               </table>
             </div>
           </section>
-        </div>
+        </fieldset>
 
         <aside className="xl:sticky xl:top-28 xl:self-start">
           <div className="rounded-[var(--radius-panel)] bg-white/60 p-6">

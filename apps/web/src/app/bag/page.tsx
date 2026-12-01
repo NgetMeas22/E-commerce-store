@@ -24,7 +24,7 @@ export default function BagPage() {
         <EmptyState
           icon={<ShoppingBag className="h-8 w-8" />}
           title="Nothing here yet"
-          body="Your bag is empty. Find something you love on the rail."
+          body="Your bag is empty. Find something you love on the rack."
           action={<ButtonLink href="/shop">Browse the shop</ButtonLink>}
         />
       ) : (

@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { setDraftGeneratorForTests, type DraftInput } from '../src/modules/ai/draft.js';
+import { browser, STRONG_PASSWORD } from './helpers.js';
 
 const app = createApp();
 const shipping = { fullName: 'Photo Buyer', line1: '1 Test Street', city: 'Bangkok', postalCode: '10110', country: 'Thailand' };
@@ -42,10 +43,10 @@ async function createPhotoProduct(slug: string, images: { assetId: string; color
 }
 
 beforeAll(async () => {
-  admin = request.agent(app);
-  await admin.post('/api/auth/login').send({ email: 'admin@rail.shop', password: 'Admin123!' });
-  customer = request.agent(app);
-  await customer.post('/api/auth/register').send({ name: 'Photo Customer', email: `photo${Date.now()}@test.dev`, password: 'password123' });
+  admin = browser(app);
+  await admin.post('/api/auth/login').send({ email: 'admin@krama.shop', password: 'Admin123!' });
+  customer = browser(app);
+  await customer.post('/api/auth/register').send({ name: 'Photo Customer', email: `photo${Date.now()}@test.dev`, password: STRONG_PASSWORD });
 });
 
 afterAll(async () => {
@@ -255,19 +256,20 @@ describe('admin tables', () => {
     expect(list.status).toBe(200);
     const spent = list.body.customers.map((c: { spentCents: number }) => c.spentCents);
     expect(spent).toEqual([...spent].sort((a, b) => b - a));
-    const demo = list.body.customers.find((c: { email: string }) => c.email === 'demo@rail.shop');
+    const demo = list.body.customers.find((c: { email: string }) => c.email === 'demo@krama.shop');
     expect(demo.orders).toBeGreaterThanOrEqual(3);
     expect(demo.spentCents).toBeGreaterThan(0);
 
     const admins = await admin.get('/api/admin/customers?role=ADMIN');
-    expect(admins.body.customers.map((c: { email: string }) => c.email)).toEqual(['admin@rail.shop']);
-    const search = await admin.get('/api/admin/customers?q=demo%40rail');
+    expect(admins.body.customers.map((c: { email: string }) => c.email)).toContain('admin@krama.shop');
+    expect(admins.body.customers.every((c: { role: string }) => c.role === 'ADMIN')).toBe(true);
+    const search = await admin.get('/api/admin/customers?q=demo%40krama');
     expect(search.body.customers).toHaveLength(1);
     // LIKE wildcards in the search are treated as literal text.
     expect((await admin.get('/api/admin/customers?q=%25')).body.customers).toHaveLength(0);
 
     const profile = await admin.get(`/api/admin/customers/${demo.id}`);
-    expect(profile.body.customer.email).toBe('demo@rail.shop');
+    expect(profile.body.customer.email).toBe('demo@krama.shop');
     expect(profile.body.customer.passwordHash).toBeUndefined();
     expect(profile.body.addresses.length).toBeGreaterThan(0);
     expect(profile.body.orders.length).toBe(demo.orders);
@@ -292,5 +294,59 @@ describe('admin tables', () => {
 
     const search = await admin.get('/api/admin/inventory?q=test-photo-tee');
     expect(search.body.variants.length).toBe(2);
+  });
+});
+
+describe('dashboard analytics', () => {
+  type Bucket = { date: string; revenueCents: number; orders: number };
+
+  it('counts a new order in today’s bucket and in the totals', async () => {
+    const before = (await admin.get('/api/admin/analytics?range=7d&tz=UTC')).body;
+    const v = await prisma.productVariant.findFirstOrThrow({ where: { stock: { gte: 3 }, product: { active: true } }, include: { product: { include: { category: true } } } });
+    const order = await request(app).post('/api/orders').send({ email: 'analytics@test.dev', shipping, payment: card, items: [{ variantId: v.id, quantity: 1 }] });
+    expect(order.status).toBe(201);
+
+    const res = await admin.get('/api/admin/analytics?range=7d&tz=UTC');
+    expect(res.status).toBe(200);
+    const { kpis, series } = res.body as { kpis: Record<string, number>; series: Bucket[] };
+    expect(res.body.canSeeRevenue).toBe(true);
+    expect(series.length).toBeGreaterThanOrEqual(7);
+    expect(kpis.orders).toBe(before.kpis.orders + 1);
+    expect(kpis.revenueCents).toBe(before.kpis.revenueCents + order.body.order.totalCents);
+    expect(kpis.aovCents).toBe(Math.round(kpis.revenueCents / kpis.orders));
+    // Buckets add up to the headline numbers.
+    expect(series.reduce((s, b) => s + b.revenueCents, 0)).toBe(kpis.revenueCents);
+    expect(series.reduce((s, b) => s + b.orders, 0)).toBe(kpis.orders);
+    expect(series.find((b) => b.date === new Date().toISOString().slice(0, 10))!.orders).toBeGreaterThanOrEqual(1);
+
+    expect(Object.keys(res.body.statuses)).toEqual(['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED']);
+    expect(res.body.categories.map((c: { slug: string }) => c.slug)).toContain(v.product.category.slug);
+    expect(res.body.topProducts.length).toBeGreaterThan(0);
+    expect(res.body.recentOrders[0].number).toBe(order.body.order.number);
+  });
+
+  it('supports every range, ignores unknown time zones and validates the range', async () => {
+    const units = { '30d': 'day', '90d': 'week', '12m': 'month' } as const;
+    for (const [range, unit] of Object.entries(units)) {
+      const res = await admin.get(`/api/admin/analytics?range=${range}&tz=Asia/Phnom_Penh`);
+      expect(res.status).toBe(200);
+      expect(res.body.unit).toBe(unit);
+    }
+    expect((await admin.get('/api/admin/analytics?range=12m')).body.series.length).toBeGreaterThanOrEqual(12);
+    expect((await admin.get('/api/admin/analytics?tz=Not/AZone')).body.timeZone).toBe('UTC');
+    expect((await admin.get('/api/admin/analytics?range=1y')).status).toBe(400);
+  });
+
+  it('hides money from staff and refuses customers', async () => {
+    const staff = browser(app);
+    await staff.post('/api/auth/login').send({ email: 'staff@krama.shop', password: 'Staff1234!' });
+    const res = await staff.get('/api/admin/analytics?range=30d');
+    expect(res.status).toBe(200);
+    expect(res.body.canSeeRevenue).toBe(false);
+    expect(res.body.kpis.revenueCents).toBeNull();
+    expect(res.body.kpis.orders).toEqual(expect.any(Number));
+    expect(res.body.series.every((b: { revenueCents: number | null }) => b.revenueCents === null)).toBe(true);
+    expect(res.body.topProducts.every((p: { revenueCents: number | null }) => p.revenueCents === null)).toBe(true);
+    expect((await customer.get('/api/admin/analytics')).status).toBe(403);
   });
 });

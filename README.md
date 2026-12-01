@@ -9,7 +9,7 @@ KRAMA is a full-stack store for clothes, shoes, bags, watches and accessories. I
 
 The rest of the store (shop, product, bag, checkout, account and admin) carries the same glass-and-motion language through, with stable layouts so nothing gets harder to use.
 
-`docs/rail-motion-demo.mp4` is a 35-second screen capture of the animations. `docs/PLAN.md` has the full research and plan.
+`docs/krama-motion-demo.mp4` is a 35-second screen capture of the animations. `docs/PLAN.md` has the full research and plan.
 
 | | |
 |---|---|
@@ -23,12 +23,12 @@ The rest of the store (shop, product, bag, checkout, account and admin) carries 
 | Layer | Tech |
 |---|---|
 | Frontend | **Next.js 16** (App Router, Turbopack) · React 19 · TypeScript · **Tailwind CSS v4** · **Motion** (Framer Motion) · Lenis · lucide-react · react-hook-form + zod · sonner |
-| Backend | **Node.js · Express 5** REST API · TypeScript · zod validation · JWT in an httpOnly cookie · bcrypt · helmet · rate limiting · multer + sharp (photo processing) · Anthropic SDK (AI product drafts) |
+| Backend | **Node.js · Express 5** REST API · TypeScript · zod validation · DB-backed sessions (15-min access token + rotating refresh token) · bcrypt (cost 12) · TOTP two-factor · role permissions · audit log · helmet · CSRF origin checks · rate limiting · pino logs · multer + sharp (photo processing) · Anthropic SDK (AI product drafts) |
 | Database | **PostgreSQL** · **Prisma 7** (driver adapter `@prisma/adapter-pg`) |
-| Tests | Vitest + Supertest (40 API integration tests) · Playwright end-to-end walkthrough |
+| Tests | Vitest + Supertest (67 API integration tests) · Playwright end-to-end walkthrough |
 
 ```
-rail/
+krama/
 ├─ apps/
 │  ├─ api/                     Express REST API
 │  │  ├─ prisma/               schema.prisma · migrations/ · seed.ts (38 products, 7 categories)
@@ -42,7 +42,7 @@ rail/
 │        ├─ app/               routes (home, shop, category, product, bag, checkout, account, admin…)
 │        ├─ components/        rack/ · fitting/ · product/ · shop/ · cart/ · checkout/ · layout/ · ui/
 │        └─ lib/               API clients, types, helpers
-├─ docker-compose.yml          local Postgres (creates rail + rail_test)
+├─ docker-compose.yml          local Postgres (creates krama + krama_test)
 └─ docs/                       plan, reference frames, motion demo
 ```
 
@@ -54,7 +54,7 @@ The web app proxies `/api/*` to Express via Next rewrites. That keeps the sessio
 
 **Prerequisites:** Node.js ≥ 20.9, and either Docker or a local PostgreSQL 14+ (for example, installed with pgAdmin).
 
-Every command below works the same in Windows cmd, PowerShell, macOS and Linux. Run them from the `rail/` folder.
+Every command below works the same in Windows cmd, PowerShell, macOS and Linux. Run them from the project folder (the one with this README).
 
 ```bash
 # 1. Install everything (also generates the Prisma client)
@@ -80,7 +80,7 @@ Open http://localhost:3000. The API health check is at http://localhost:4000/api
 
 ```env
 DATABASE_URL="postgresql://postgres:<password>@localhost:5432/<your-database>?schema=public"
-TEST_DATABASE_URL="postgresql://postgres:<password>@localhost:5432/rail_test?schema=public"
+TEST_DATABASE_URL="postgresql://postgres:<password>@localhost:5432/krama_test?schema=public"
 ```
 
 URL-encode special characters in the password: `@` → `%40`, `#` → `%23`, `/` → `%2F`, `?` → `%3F`, `%` → `%25`. `TEST_DATABASE_URL` must point at a different database. `npm test` wipes it, and creates it if it doesn't exist.
@@ -89,12 +89,16 @@ URL-encode special characters in the password: `@` → `%40`, `#` → `%23`, `/`
 
 ### Demo accounts
 
-| Role | Email | Password |
-|---|---|---|
-| Customer (has past orders and an address) | `demo@rail.shop` | `Demo1234!` |
-| Admin (dashboard, products, orders) | `admin@rail.shop` | `Admin123!` |
+| Role | Email | Password | What it can do |
+|---|---|---|---|
+| Super admin | `superadmin@krama.shop` | `Owner1234!` | Everything, including changing roles. **Must set up two-factor on first sign-in** (scan the QR code with Google Authenticator, Microsoft Authenticator, 1Password, …). |
+| Admin | `admin@krama.shop` | `Admin123!` | Products and prices, orders, customers, inventory, audit log. Can't change roles. Two-factor optional. |
+| Staff | `staff@krama.shop` | `Staff1234!` | Orders and stock only. Can't change prices, products, users or roles. Sees the dashboard without revenue. |
+| Customer | `demo@krama.shop` | `Demo1234!` | Shopping and their own account (has past orders and an address). |
 
-The sign-in page has one-click buttons that fill these in.
+The sign-in page has one-click buttons that fill these in. Older databases can get the missing demo accounts without a reset: `npm run db:demo-users` (it only adds accounts that don't exist).
+
+In development, emails (verification links, password-reset links) are printed in the API terminal instead of being sent. Set `SMTP_URL` to send real email.
 
 ### Test cards (payments are simulated; no card data is stored)
 
@@ -114,8 +118,10 @@ The sign-in page has one-click buttons that fill these in.
 | `npm run build` / `npm start` | Production build / serve |
 | `npm run setup` | Apply migrations and seed |
 | `npm run db:seed` | Re-seed (wipes catalogue, users and orders) |
+| `npm run db:demo-users` | Add any missing demo accounts (one per role) without touching anything else |
+| `npm run db:demo-orders` | Add a year of demo sales history (48 demo customers, ~400 orders, all on `@demo.krama.shop`) so the dashboard has data. `npm run db:demo-orders -- --remove` deletes it again |
 | `npm run db:reset` | Drop, re-migrate and re-seed |
-| `npm test` | API integration tests against the `rail_test` database (migrates and seeds it automatically) |
+| `npm test` | API integration tests against the test database (`TEST_DATABASE_URL`) (migrates and seeds it automatically) |
 | `npm run typecheck` | TypeScript across both apps |
 | `npm run db:studio -w apps/api` | Prisma Studio |
 
@@ -132,11 +138,13 @@ The sign-in page has one-click buttons that fill these in.
 - **Wishlist:** a heart with a burst animation. Guests keep it in localStorage and it merges into the account on sign-in.
 - **Checkout:** guest checkout is the default path. Three animated steps (shipping → payment → review), saved addresses, card brand detection and formatting, and decline handling. The confirmation page draws an animated checkmark.
 
+**Alerts:** signing out asks for confirmation first and then says goodbye; adding to the bag offers *View bag*, removing offers *Undo*, saving to the wishlist offers *View*; you get a notice if your session ends on another device, and when the connection drops or comes back.
+
 **Accounts:** register and sign in (the guest bag and wishlist merge on login), profile and password changes, an order history with a status timeline and cancel-before-shipping, and address management.
 
 **Admin** (`/admin`, admin role only):
-- **Dashboard:** revenue, orders, customers, low stock with photos, and a shortcut to add a product with AI.
-- **Add with AI:** drop product photos and press *Fill in with AI*. Claude reads the photos and drafts the name, description, category, colours (with hex values), sizes, details and alt text, and tags each photo with the colour it shows. You review everything and **always set the price yourself**; AI never sets prices. Without an API key the same editor works by hand, and an uploaded photo still pre-fills its colour.
+- **Dashboard:** pick 7 days, 30 days, 90 days or 12 months. Headline tiles (revenue, orders, average order value, new customers) show the change against the previous period and a sparkline. A revenue trend chart compares this period with the last one (hover for exact values), next to the order-status mix, orders per day/week/month, sales by category, top products with photos, low stock and recent orders. Buckets follow your own time zone. Staff see the same dashboard without any money figures.
+- **Add with AI:** drop product photos, or paste them (Ctrl/Cmd+V anywhere on the page, or the *Paste image* button), then press *Fill in with AI*. Claude reads the photos and drafts the name, description, category, colours (with hex values), sizes, details and alt text, and tags each photo with the colour it shows. You review everything and **always set the price yourself**; AI never sets prices. Without an API key the same editor works by hand, and an uploaded photo still pre-fills its colour.
 - **Products:** a data table with search (name or SKU), category and stock filters, Active / Archived tabs with counts, sortable columns (name, price, stock, updated), pagination and bulk actions (activate, archive, feature, delete). The editor has drag-to-reorder photos, per-colour photo tags, a live preview, and a "set all stock to…" shortcut.
 - **Orders:** status tabs with counts, search by number, email or name, a date range, sort by date or total, inline status changes, bulk status updates and an order detail drawer. Cancelling restocks automatically.
 - **Customers:** search, a role filter, sorting by orders, total spent or last order, and a profile page with stats, addresses and order history.
@@ -155,16 +163,36 @@ Every table keeps its filters, sort and page in the URL, so views can be shared 
 | Area | Endpoints |
 |---|---|
 | Health | `GET /health` |
-| Auth | `POST /auth/register` · `POST /auth/login` · `POST /auth/logout` · `GET /auth/me` · `PATCH /auth/me` |
+| Auth | `POST /auth/register` · `POST /auth/login` (→ user, or `{ twoFactorRequired, challenge }`) · `POST /auth/login/2fa` · `POST /auth/refresh` · `POST /auth/logout` · `POST /auth/logout-all` · `GET/PATCH /auth/me` · `GET /auth/sessions` · `DELETE /auth/sessions/:id` · `POST /auth/forgot` · `POST /auth/reset` · `POST /auth/verify-email` · `POST /auth/verify-email/resend` · `GET /auth/2fa` · `POST /auth/2fa/setup` · `POST /auth/2fa/enable` · `POST /auth/2fa/disable` · `POST /auth/2fa/backup-codes` |
 | Catalog | `GET /categories` · `GET /products?q&category&min&max&sizes&colors&sort&page&limit&new&sale&featured` · `GET /products/facets` · `GET /products/:slug` · `GET /search/suggest?q` |
 | Bag | `GET /cart` · `POST /cart/items` · `PATCH /cart/items/:id` · `DELETE /cart/items/:id` · `DELETE /cart` · `POST /cart/merge` · `POST /cart/resolve` (guest pricing) |
 | Wishlist | `GET /wishlist` · `POST /wishlist` · `DELETE /wishlist/:productId` · `POST /wishlist/merge` · `POST /wishlist/resolve` |
 | Addresses | `GET/POST /addresses` · `PATCH/DELETE /addresses/:id` |
 | Orders | `POST /orders` (guest or user) · `GET /orders` · `GET /orders/:number[?token]` · `POST /orders/:number/cancel` |
-| Admin | `GET /admin/stats` · `GET /admin/products?q&category&status&stock&sort&dir&page&limit` · `POST /admin/products` · `POST /admin/products/bulk` · `GET/PATCH/DELETE /admin/products/:id` · `POST/PATCH/DELETE /admin/categories[/:id]` · `GET /admin/orders?q&status&from&to&sort&dir&page&limit` · `PATCH /admin/orders/:id` · `POST /admin/orders/bulk` · `GET /admin/customers?q&role&sort&dir&page&limit` · `GET /admin/customers/:id` · `GET /admin/inventory?q&category&stock&sort&dir&page&limit` · `PATCH /admin/inventory/:id` · `POST /admin/inventory/bulk` |
+| Admin | `GET /admin/stats` · `GET /admin/products?q&category&status&stock&sort&dir&page&limit` · `POST /admin/products` · `POST /admin/products/bulk` · `GET/PATCH/DELETE /admin/products/:id` · `POST/PATCH/DELETE /admin/categories[/:id]` · `GET /admin/orders?q&status&from&to&sort&dir&page&limit` · `PATCH /admin/orders/:id` · `POST /admin/orders/bulk` · `GET /admin/customers?q&role&sort&dir&page&limit` · `GET /admin/customers/:id` · `GET /admin/inventory?q&category&stock&sort&dir&page&limit` · `PATCH /admin/inventory/:id` · `POST /admin/inventory/bulk` · `PATCH /admin/users/:id/role` (super admin) · `GET /admin/audit?q&action&actor&entityType&entityId&from&to&page&limit` |
 | Photos & AI (admin) | `POST /admin/uploads` (multipart `files`) · `DELETE /admin/uploads/:id` · `GET /admin/ai/status` · `POST /admin/ai/product-draft` `{ assetIds, hint? }` · photos served at `GET /uploads/<file>.webp` |
 
 Errors share one shape: `{ "error": { "code", "message", "details": { "fields": { "email": "…" } } } }`. The forms map `fields` onto their inputs.
+
+---
+
+## Security
+
+**Roles and permissions.** Four roles (CUSTOMER, STAFF, ADMIN, SUPER_ADMIN) map to permissions such as `orders:manage`, `products:write`, `users:read`, `roles:manage` and `audit:view` in `apps/api/src/lib/permissions.ts`. Every admin route declares the permission it needs with `requirePermission(...)`; the web app only uses the same list to hide buttons. Only a super admin can change roles, and the last super admin can't be demoted (checked in a serializable transaction).
+
+**Sessions.** Signing in creates a row in `Session` (device, IP, user agent). The browser gets two httpOnly, SameSite=Lax cookies (Secure and `__Host-` prefixed in production): a 15-minute access token and a refresh token, stored only as a hash. Each refresh rotates the refresh token. Presenting an already-rotated token (a stolen copy) revokes the session; two tabs refreshing at the same moment are recognised as a harmless race. The access token is checked against its session on every request, so signing out, revoking a device and role changes take effect immediately. Account → Security lists devices with a revoke button and "Sign out of all devices".
+
+**Signing in.** Five wrong passwords in a row lock the account for 15 minutes, with per-IP and per-email rate limits. Unknown emails and wrong passwords get the same answer, take the same time, and the forgot-password form always says the same thing, so nobody can discover which emails have accounts. Passwords use bcrypt cost 12 (older hashes are upgraded on the next sign-in), must be at least 10 characters, and common, sequential or name-based passwords are refused; the forms show a live strength meter. Changing the password signs out every other device.
+
+**Email links.** Sign-up sends a verification link (48 hours). "Forgot password" sends a single-use reset link valid for 30 minutes; using it signs out every device. Both tokens are stored hashed. Mail goes through a `Mailer` interface: console output in development, SMTP (Resend, Postmark, any provider via `SMTP_URL`) in production.
+
+**Two-factor.** Any account can turn on TOTP two-factor (QR code + setup key, then 10 one-time backup codes). It's required for super admins: until they set it up they can use their account but not the back office. Secrets are AES-256-GCM encrypted at rest, backup codes are stored as keyed hashes, and a code can't be used twice.
+
+**Requests.** State-changing requests that carry session cookies must come from the store's own origin (CSRF check on `Origin`/`Referer`). Every endpoint validates input with zod, bodies are capped at 200 KB, unexpected errors return a generic message with a request id, and logs are structured JSON (pino) with cookies, tokens and passwords redacted.
+
+**Pages.** `apps/web/src/proxy.ts` gives every page a fresh nonce for a strict Content-Security-Policy (scripts only with the nonce, no framing, no plugins) and checks the session for `/account` and `/admin` on the server, refreshing an expired access token on the way. Admin layouts check permissions again in server components. Other headers: HSTS (production), `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `nosniff`.
+
+**Audit log.** Sign-ins (and failures, lockouts, token reuse), password and two-factor changes, role changes, product and price edits, stock changes and order status changes are recorded with who, when, IP, browser and request id. Admin → Audit log filters by area, action, person, text and date.
 
 ---
 
@@ -180,7 +208,11 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 ## Notes
 
 - **Migrations:** the initial migration (`apps/api/prisma/migrations/20261201000000_init`) was written by hand in Prisma's exact format, because the build sandbox couldn't download Prisma's engine binaries. It matches `schema.prisma`. If `prisma migrate dev` ever reports drift on your machine, run `npm run db:reset`.
-- **AI product drafts:** set `ANTHROPIC_API_KEY` in `apps/api/.env` and restart the API. Drafts use `claude-opus-5-5` (override with `AI_MODEL`) with structured outputs, so the reply always matches the product schema, and server-side refusal fallbacks are switched on. The API sends at most four photos per draft, at 960 px. It is rate-limited to 60 drafts per hour, and tests use a fake generator, never the real API.
+- **Turning on AI product drafts:**
+  1. Create a key at https://console.anthropic.com → *API keys* (it starts with `sk-ant-`; add a little credit under *Billing*).
+  2. Open `apps/api/.env` and put it between the quotes: `ANTHROPIC_API_KEY="sk-ant-..."`. The file is git-ignored, so the key is never committed.
+  3. Stop `npm run dev` (Ctrl+C) and start it again. Admin → Products → *Add with AI* now says the AI is ready.
+- **AI product drafts (details):** Drafts use `claude-opus-5-5` (override with `AI_MODEL`) with structured outputs, so the reply always matches the product schema, and server-side refusal fallbacks are switched on. The API sends at most four photos per draft, at 960 px. It is rate-limited to 60 drafts per hour, and tests use a fake generator, never the real API.
 - **Photo storage** is local disk (`apps/api/uploads`, git-ignored; change it with `UPLOAD_DIR`). `apps/api/src/lib/storage.ts` is a three-method interface, so an S3-compatible bucket can replace it for production. iPhone HEIC photos can't be decoded by the bundled image library; export them as JPG first.
 - **Payments** are simulated in `apps/api/src/modules/orders/payment.ts`. To swap in Stripe, replace `chargeCard()` with a PaymentIntent confirmation. The order flow around it stays the same.
-- **Production:** set a long random `JWT_SECRET` and `NODE_ENV=production` (that makes cookies `secure`), set `API_URL` for the web app, and run `npm run db:migrate` on deploy.
+- **Production:** set `NODE_ENV=production`, a long random `JWT_SECRET`, a `DATA_ENCRYPTION_KEY` (32 random bytes, base64) and `SMTP_URL`/`MAIL_FROM` on the API; set `API_URL` (and `NODE_ENV=production`) for the web app; serve both over HTTPS behind the same domain, and run `npm run db:migrate` on deploy. Every variable is listed in `apps/api/.env.example`.

@@ -14,7 +14,7 @@ const problems = [];
 
 const deps = ['node_modules/concurrently', 'node_modules/tsx', 'node_modules/next', 'apps/api/src/generated/prisma'];
 if (deps.some((d) => !existsSync(join(root, d)))) {
-  console.error(`\nDependencies are not installed. Run this once from the rail root:\n\n    cd "${root}"\n    npm install\n`);
+  console.error(`\nDependencies are not installed. Run this once from the project root:\n\n    cd "${root}"\n    npm install\n`);
   process.exit(1);
 }
 

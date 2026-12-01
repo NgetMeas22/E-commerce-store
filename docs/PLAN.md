@@ -60,7 +60,7 @@ The store renders original, shaded SVG product art (tees, shirts, hoodies, jacke
 ## 4. Architecture
 
 ```
-rail/
+krama/
 ├─ apps/api   Express 5 · TypeScript · Prisma 7 (pg adapter) · zod · JWT cookie auth
 └─ apps/web   Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4 · Motion
 ```

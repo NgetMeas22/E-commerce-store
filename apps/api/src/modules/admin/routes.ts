@@ -1,17 +1,22 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { Prisma, prisma } from '../../lib/prisma.js';
-import { body, id, query } from '../../lib/validate.js';
-import { badRequest, notFound } from '../../lib/http.js';
+import { body, id, idParam, query } from '../../lib/validate.js';
+import { badRequest, HttpError, notFound } from '../../lib/http.js';
 import { publicUser } from '../../lib/auth.js';
-import { requireAdmin } from '../../middleware/auth.js';
+import { audit, AUDIT_ACTIONS } from '../../lib/audit.js';
+import { can } from '../../lib/permissions.js';
+import { authUserSelect, requirePermission } from '../../middleware/auth.js';
 import { imageSelect, pickImage, productListInclude, serializeDetailProduct } from '../catalog/serialize.js';
 import { serializeOrder } from '../orders/routes.js';
 import { mediaRouter } from './media.js';
+import { analyticsRouter } from './analytics.js';
 
 export const adminRouter = Router();
-adminRouter.use(requireAdmin);
+// Everyone here is back-office staff; each route then requires its own permission.
+adminRouter.use(requirePermission('admin:access'));
 adminRouter.use(mediaRouter);
+adminRouter.use(analyticsRouter);
 
 /* ---------- Shared list helpers ---------- */
 
@@ -26,7 +31,7 @@ const pagination = (page: number, limit: number, total: number) => ({ page, limi
 /** Escape LIKE wildcards in user search text. */
 const likeTerm = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-adminRouter.get('/stats', async (_req, res) => {
+adminRouter.get('/stats', async (req, res) => {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const [revenue, orders, customers, products, lowStock, recent] = await Promise.all([
     prisma.order.aggregate({ where: { status: { not: 'CANCELLED' }, createdAt: { gte: since } }, _sum: { totalCents: true } }),
@@ -42,7 +47,7 @@ adminRouter.get('/stats', async (_req, res) => {
     prisma.order.findMany({ include: { items: true }, orderBy: { createdAt: 'desc' }, take: 6 }),
   ]);
   res.json({
-    revenue30dCents: revenue._sum.totalCents ?? 0,
+    revenue30dCents: can(req.auth!.user.role, 'reports:view') ? (revenue._sum.totalCents ?? 0) : null,
     orders30d: orders,
     customers,
     activeProducts: products,
@@ -130,7 +135,7 @@ const PRODUCT_SORTS = {
   price: (dir: Prisma.SortOrder) => [{ priceCents: dir }, { name: 'asc' as const }],
 } satisfies Record<string, (dir: Prisma.SortOrder) => Prisma.ProductOrderByWithRelationInput[]>;
 
-adminRouter.get('/products', async (req, res) => {
+adminRouter.get('/products', requirePermission('products:read'), async (req, res) => {
   const q = query(
     req,
     z.object({
@@ -214,12 +219,15 @@ adminRouter.get('/products', async (req, res) => {
   });
 });
 
-adminRouter.post('/products/bulk', async (req, res) => {
+adminRouter.post('/products/bulk', requirePermission('products:write'), async (req, res) => {
   const data = body(req, z.object({ ids, action: z.enum(['activate', 'archive', 'feature', 'unfeature', 'delete']) }));
   const where = { id: { in: data.ids } };
+  const logBulk = (detail: string) =>
+    audit(req, { action: 'product.bulk', summary: `Bulk ${data.action}: ${detail}`, entityType: 'Product', metadata: { action: data.action, ids: data.ids } });
   if (data.action !== 'delete') {
     const patch = { activate: { active: true }, archive: { active: false }, feature: { featured: true }, unfeature: { featured: false } }[data.action];
     const r = await prisma.product.updateMany({ where, data: patch });
+    await logBulk(`${r.count} product(s)`);
     return res.json({ updated: r.count });
   }
   // Products that appear in orders are archived instead of deleted, so order history stays intact.
@@ -230,16 +238,17 @@ adminRouter.post('/products/bulk', async (req, res) => {
     const deleted = await tx.product.deleteMany({ where: { id: { in: data.ids.filter((x) => !usedIds.includes(x)) } } });
     return { archived: archived.count, deleted: deleted.count };
   });
+  await logBulk(`${result.deleted} deleted, ${result.archived} archived (have orders)`);
   res.json(result);
 });
 
-adminRouter.get('/products/:id', async (req, res) => {
-  const p = await prisma.product.findUnique({ where: { id: String(req.params.id) }, include: productListInclude });
+adminRouter.get('/products/:id', requirePermission('products:read'), async (req, res) => {
+  const p = await prisma.product.findUnique({ where: { id: idParam(req.params.id) }, include: productListInclude });
   if (!p) throw notFound('Product');
   res.json({ product: { ...serializeDetailProduct(p), categoryId: p.categoryId } });
 });
 
-adminRouter.post('/products', async (req, res) => {
+adminRouter.post('/products', requirePermission('products:write'), async (req, res) => {
   const { variants, images, ...data } = body(req, productSchema);
   const p = await prisma.$transaction(async (tx) => {
     const created = await tx.product.create({
@@ -248,13 +257,20 @@ adminRouter.post('/products', async (req, res) => {
     if (images?.length) await replaceImages(tx, created.id, images, data.name);
     return tx.product.findUniqueOrThrow({ where: { id: created.id }, include: productListInclude });
   });
+  await audit(req, {
+    action: 'product.created',
+    summary: `Created ${p.name} at ${(p.priceCents / 100).toFixed(2)}`,
+    entityType: 'Product',
+    entityId: p.id,
+    metadata: { priceCents: p.priceCents, variants: p.variants.length, photos: p.images.length },
+  });
   res.status(201).json({ product: serializeDetailProduct(p) });
 });
 
-adminRouter.patch('/products/:id', async (req, res) => {
-  const pid = String(req.params.id);
+adminRouter.patch('/products/:id', requirePermission('products:write'), async (req, res) => {
+  const pid = idParam(req.params.id);
   const { variants, images, ...data } = body(req, productSchema.partial());
-  const existing = await prisma.product.findUnique({ where: { id: pid }, include: { variants: true } });
+  const existing = await prisma.product.findUnique({ where: { id: pid }, include: { variants: true, images: { orderBy: { sortOrder: 'asc' } } } });
   if (!existing) throw notFound('Product');
   const slug = data.slug ?? existing.slug;
   const p = await prisma.$transaction(async (tx) => {
@@ -275,18 +291,21 @@ adminRouter.patch('/products/:id', async (req, res) => {
     if (images) await replaceImages(tx, pid, images, data.name ?? existing.name);
     return tx.product.findUniqueOrThrow({ where: { id: pid }, include: productListInclude });
   });
+  await auditProductEdit(req, existing, data, variants, images);
   res.json({ product: serializeDetailProduct(p) });
 });
 
 /** Soft delete: products referenced by orders are archived rather than removed. */
-adminRouter.delete('/products/:id', async (req, res) => {
-  const pid = String(req.params.id);
+adminRouter.delete('/products/:id', requirePermission('products:write'), async (req, res) => {
+  const pid = idParam(req.params.id);
   const used = await prisma.orderItem.count({ where: { productId: pid } });
   if (used) {
-    await prisma.product.update({ where: { id: pid }, data: { active: false } });
+    const p = await prisma.product.update({ where: { id: pid }, data: { active: false } });
+    await audit(req, { action: 'product.deleted', summary: `Archived ${p.name} (it has orders)`, entityType: 'Product', entityId: pid, metadata: { archived: true } });
     return res.json({ archived: true });
   }
-  await prisma.product.delete({ where: { id: pid } });
+  const p = await prisma.product.delete({ where: { id: pid } });
+  await audit(req, { action: 'product.deleted', summary: `Deleted ${p.name}`, entityType: 'Product', entityId: pid });
   res.json({ deleted: true });
 });
 
@@ -299,18 +318,18 @@ const categorySchema = z.object({
   sortOrder: z.number().int().default(0),
 });
 
-adminRouter.post('/categories', async (req, res) => {
+adminRouter.post('/categories', requirePermission('products:write'), async (req, res) => {
   const category = await prisma.category.create({ data: body(req, categorySchema) });
   res.status(201).json({ category });
 });
 
-adminRouter.patch('/categories/:id', async (req, res) => {
-  const category = await prisma.category.update({ where: { id: String(req.params.id) }, data: body(req, categorySchema.partial()) });
+adminRouter.patch('/categories/:id', requirePermission('products:write'), async (req, res) => {
+  const category = await prisma.category.update({ where: { id: idParam(req.params.id) }, data: body(req, categorySchema.partial()) });
   res.json({ category });
 });
 
-adminRouter.delete('/categories/:id', async (req, res) => {
-  await prisma.category.delete({ where: { id: String(req.params.id) } });
+adminRouter.delete('/categories/:id', requirePermission('products:write'), async (req, res) => {
+  await prisma.category.delete({ where: { id: idParam(req.params.id) } });
   res.json({ deleted: true });
 });
 
@@ -320,9 +339,18 @@ const STATUSES = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED'] as con
 type Status = (typeof STATUSES)[number];
 
 /** Change an order's status; moving into CANCELLED restocks its items (only once). */
-async function setOrderStatus(orderId: string, status: Status) {
+async function setOrderStatus(req: Request, orderId: string, status: Status) {
   const order = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
   if (!order) throw notFound('Order');
+  if (order.status !== status) {
+    await audit(req, {
+      action: 'order.status_changed',
+      summary: `${order.number}: ${order.status} → ${status}${status === 'CANCELLED' ? ' (items restocked)' : ''}`,
+      entityType: 'Order',
+      entityId: order.id,
+      metadata: { from: order.status, to: status },
+    });
+  }
   return prisma.$transaction(async (tx) => {
     if (status === 'CANCELLED' && order.status !== 'CANCELLED') {
       for (const item of order.items) {
@@ -333,7 +361,7 @@ async function setOrderStatus(orderId: string, status: Status) {
   });
 }
 
-adminRouter.get('/orders', async (req, res) => {
+adminRouter.get('/orders', requirePermission('orders:read'), async (req, res) => {
   const q = query(
     req,
     z.object({
@@ -369,14 +397,14 @@ adminRouter.get('/orders', async (req, res) => {
   res.json({ orders: orders.map(serializeOrder), pagination: pagination(q.page, q.limit, total), counts });
 });
 
-adminRouter.patch('/orders/:id', async (req, res) => {
+adminRouter.patch('/orders/:id', requirePermission('orders:manage'), async (req, res) => {
   const { status } = body(req, z.object({ status: z.enum(STATUSES) }));
-  res.json({ order: serializeOrder(await setOrderStatus(String(req.params.id), status)) });
+  res.json({ order: serializeOrder(await setOrderStatus(req, idParam(req.params.id), status)) });
 });
 
-adminRouter.post('/orders/bulk', async (req, res) => {
+adminRouter.post('/orders/bulk', requirePermission('orders:manage'), async (req, res) => {
   const data = body(req, z.object({ ids, status: z.enum(STATUSES) }));
-  for (const oid of data.ids) await setOrderStatus(oid, data.status);
+  for (const oid of data.ids) await setOrderStatus(req, oid, data.status);
   res.json({ updated: data.ids.length });
 });
 
@@ -390,12 +418,12 @@ const CUSTOMER_SORTS = {
   lastOrder: '"lastOrderAt"',
 } as const;
 
-adminRouter.get('/customers', async (req, res) => {
+adminRouter.get('/customers', requirePermission('users:read'), async (req, res) => {
   const q = query(
     req,
     z.object({
       ...pageQuery,
-      role: z.enum(['all', 'CUSTOMER', 'ADMIN']).default('all'),
+      role: z.enum(['all', 'CUSTOMER', 'STAFF', 'ADMIN', 'SUPER_ADMIN']).default('all'),
       sort: z.enum(Object.keys(CUSTOMER_SORTS) as [keyof typeof CUSTOMER_SORTS, ...(keyof typeof CUSTOMER_SORTS)[]]).default('created'),
     }),
   );
@@ -426,9 +454,9 @@ adminRouter.get('/customers', async (req, res) => {
   });
 });
 
-adminRouter.get('/customers/:id', async (req, res) => {
+adminRouter.get('/customers/:id', requirePermission('users:read'), async (req, res) => {
   const user = await prisma.user.findUnique({
-    where: { id: String(req.params.id) },
+    where: { id: idParam(req.params.id) },
     include: { addresses: { orderBy: { isDefault: 'desc' } }, orders: { include: { items: true }, orderBy: { createdAt: 'desc' } } },
   });
   if (!user) throw notFound('Customer');
@@ -454,7 +482,7 @@ const INVENTORY_SORTS = {
   sku: (dir: Prisma.SortOrder) => [{ sku: dir }],
 } satisfies Record<string, (dir: Prisma.SortOrder) => Prisma.ProductVariantOrderByWithRelationInput[]>;
 
-adminRouter.get('/inventory', async (req, res) => {
+adminRouter.get('/inventory', requirePermission('products:read'), async (req, res) => {
   const q = query(
     req,
     z.object({
@@ -505,13 +533,24 @@ adminRouter.get('/inventory', async (req, res) => {
   });
 });
 
-adminRouter.patch('/inventory/:id', async (req, res) => {
+adminRouter.patch('/inventory/:id', requirePermission('inventory:write'), async (req, res) => {
   const { stock } = body(req, z.object({ stock: z.number().int().min(0).max(100000) }));
-  const v = await prisma.productVariant.update({ where: { id: String(req.params.id) }, data: { stock } });
+  const before = await prisma.productVariant.findUnique({ where: { id: idParam(req.params.id) }, include: { product: { select: { name: true } } } });
+  if (!before) throw notFound('Variant');
+  const v = await prisma.productVariant.update({ where: { id: before.id }, data: { stock } });
+  if (before.stock !== stock) {
+    await audit(req, {
+      action: 'inventory.stock_changed',
+      summary: `${before.product.name} (${before.color}, ${before.size}): stock ${before.stock} → ${stock}`,
+      entityType: 'ProductVariant',
+      entityId: v.id,
+      metadata: { sku: v.sku, from: before.stock, to: stock },
+    });
+  }
   res.json({ variant: { id: v.id, stock: v.stock } });
 });
 
-adminRouter.post('/inventory/bulk', async (req, res) => {
+adminRouter.post('/inventory/bulk', requirePermission('inventory:write'), async (req, res) => {
   const data = body(req, z.object({ ids, mode: z.enum(['set', 'add']), value: z.number().int().min(-100000).max(100000) }));
   if (data.mode === 'set' && data.value < 0) throw badRequest('Stock cannot be negative', { fields: { value: 'Stock cannot be negative' } });
   const where = { id: { in: data.ids } };
@@ -521,5 +560,133 @@ adminRouter.post('/inventory/bulk', async (req, res) => {
     await tx.productVariant.updateMany({ where: { ...where, stock: { lt: 0 } }, data: { stock: 0 } });
     return r.count;
   });
+  await audit(req, {
+    action: 'inventory.stock_changed',
+    summary: data.mode === 'set' ? `Set stock to ${data.value} for ${updated} variant(s)` : `Adjusted stock by ${data.value > 0 ? '+' : ''}${data.value} for ${updated} variant(s)`,
+    entityType: 'ProductVariant',
+    metadata: { mode: data.mode, value: data.value, ids: data.ids },
+  });
   res.json({ updated });
+});
+
+/* ---------- Audit helpers ---------- */
+
+type ProductBefore = Prisma.ProductGetPayload<{ include: { variants: true; images: true } }>;
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+/** Log what an edit changed: prices and stock get their own entries, other fields are listed by name. */
+async function auditProductEdit(
+  req: Request,
+  before: ProductBefore,
+  data: Partial<Omit<z.infer<typeof productSchema>, 'variants' | 'images'>>,
+  variants: z.infer<typeof variantSchema>[] | undefined,
+  images: z.infer<typeof imageInput>[] | undefined,
+) {
+  const price = data.priceCents ?? before.priceCents;
+  const compareAt = data.compareAtCents === undefined ? before.compareAtCents : (data.compareAtCents ?? null);
+  if (price !== before.priceCents || compareAt !== before.compareAtCents) {
+    const compareNote =
+      compareAt !== before.compareAtCents ? `, compare-at ${before.compareAtCents ? money(before.compareAtCents) : 'none'} → ${compareAt ? money(compareAt) : 'none'}` : '';
+    await audit(req, {
+      action: 'product.price_changed',
+      summary: `${before.name}: price ${money(before.priceCents)} → ${money(price)}${compareNote}`,
+      entityType: 'Product',
+      entityId: before.id,
+      metadata: { from: { priceCents: before.priceCents, compareAtCents: before.compareAtCents }, to: { priceCents: price, compareAtCents: compareAt } },
+    });
+  }
+
+  if (variants) {
+    const old = new Map(before.variants.map((v) => [`${v.color} / ${v.size}`, v.stock]));
+    const changes: { variant: string; from: number | null; to: number | null }[] = [];
+    for (const v of variants) {
+      const key = `${v.color} / ${v.size}`;
+      const prev = old.get(key);
+      if (prev !== v.stock) changes.push({ variant: key, from: prev ?? null, to: v.stock });
+      old.delete(key);
+    }
+    for (const [key, prev] of old) changes.push({ variant: key, from: prev, to: null });
+    if (changes.length) {
+      await audit(req, {
+        action: 'inventory.stock_changed',
+        summary: `${before.name}: stock changed for ${changes.length} variant(s)`,
+        entityType: 'Product',
+        entityId: before.id,
+        metadata: { changes: changes.slice(0, 60) },
+      });
+    }
+  }
+
+  const fields: string[] = (Object.keys(data) as (keyof typeof data)[]).filter(
+    (k) => k !== 'priceCents' && k !== 'compareAtCents' && JSON.stringify(data[k] ?? null) !== JSON.stringify(before[k as keyof ProductBefore] ?? null),
+  );
+  const photosBefore = JSON.stringify(before.images.map((i) => [i.assetId, i.color]));
+  if (images && JSON.stringify(images.map((i) => [i.assetId, i.color ?? null])) !== photosBefore) fields.push('photos');
+  if (fields.length) {
+    await audit(req, { action: 'product.updated', summary: `${before.name}: updated ${fields.join(', ')}`, entityType: 'Product', entityId: before.id, metadata: { fields } });
+  }
+}
+
+/* ---------- Roles ---------- */
+
+const ROLES = ['CUSTOMER', 'STAFF', 'ADMIN', 'SUPER_ADMIN'] as const;
+
+/** Only super admins change roles, and the last super admin can never be demoted. */
+adminRouter.patch('/users/:id/role', requirePermission('roles:manage'), async (req, res) => {
+  const { role } = body(req, z.object({ role: z.enum(ROLES) }));
+  const targetId = idParam(req.params.id);
+  // Serializable: two super admins demoting each other at the same moment can't both succeed.
+  const { before, after } = await prisma.$transaction(
+    async (tx) => {
+      const target = await tx.user.findUnique({ where: { id: targetId }, select: authUserSelect });
+      if (!target) throw notFound('User');
+      if (target.role === role) return { before: target, after: target };
+      if (target.role === 'SUPER_ADMIN' && (await tx.user.count({ where: { role: 'SUPER_ADMIN' } })) <= 1) {
+        throw new HttpError(409, 'This is the only super admin. Make someone else a super admin first.', 'LAST_SUPER_ADMIN');
+      }
+      return { before: target, after: await tx.user.update({ where: { id: targetId }, data: { role }, select: authUserSelect }) };
+    },
+    { isolationLevel: 'Serializable' },
+  );
+  if (before.role !== after.role) {
+    await audit(req, {
+      action: 'user.role_changed',
+      summary: `${after.email}: ${before.role} → ${after.role}`,
+      entityType: 'User',
+      entityId: after.id,
+      metadata: { from: before.role, to: after.role },
+    });
+  }
+  res.json({ user: publicUser(after) });
+});
+
+/* ---------- Audit log ---------- */
+
+adminRouter.get('/audit', requirePermission('audit:view'), async (req, res) => {
+  const q = query(
+    req,
+    z.object({
+      ...pageQuery,
+      limit: z.coerce.number().int().min(5).max(200).default(50),
+      action: z.string().trim().max(60).optional(),
+      actor: z.string().trim().max(160).optional(),
+      entityType: z.string().trim().max(40).optional(),
+      entityId: id.optional(),
+      from: z.coerce.date().optional(),
+      to: z.coerce.date().optional(),
+    }),
+  );
+  const where: Prisma.AuditLogWhereInput = {};
+  // "auth" matches every auth.* action; a full name matches exactly.
+  if (q.action) where.action = q.action.includes('.') ? q.action : { startsWith: `${q.action}.` };
+  if (q.actor) where.actorEmail = { contains: q.actor, mode: 'insensitive' };
+  if (q.q) where.summary = { contains: q.q, mode: 'insensitive' };
+  if (q.entityType) where.entityType = q.entityType;
+  if (q.entityId) where.entityId = q.entityId;
+  if (q.from || q.to) where.createdAt = { gte: q.from, lte: q.to ? new Date(q.to.getTime() + 86399999) : undefined };
+  const [total, entries] = await Promise.all([
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({ where, orderBy: { createdAt: q.dir }, skip: (q.page - 1) * q.limit, take: q.limit }),
+  ]);
+  res.json({ entries, pagination: pagination(q.page, q.limit, total), actions: AUDIT_ACTIONS });
 });

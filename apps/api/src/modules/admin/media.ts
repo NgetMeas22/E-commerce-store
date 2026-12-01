@@ -3,12 +3,12 @@ import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
-import { body, id } from '../../lib/validate.js';
+import { body, id, idParam } from '../../lib/validate.js';
 import { badRequest, HttpError, notFound } from '../../lib/http.js';
 import { processImage, readForAnalysis, storageNamesFor } from '../../lib/images.js';
 import { nearestColorName } from '../../lib/colors.js';
 import { storage } from '../../lib/storage.js';
-import { userId } from '../../middleware/auth.js';
+import { requirePermission, userId } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { aiAvailable, generateDraft, SIZE_SYSTEMS } from '../ai/draft.js';
 
@@ -34,7 +34,10 @@ export function serializeAsset(a: { id: string; url: string; width: number; heig
 }
 
 /** Upload product photos (multipart field "files"). Each is decoded, stripped of metadata and stored as WebP sizes. */
-mediaRouter.post('/uploads', upload.array('files', config.uploads.maxFiles), async (req, res) => {
+// Mounted without a path inside the admin router, so each route states its own permission.
+const canEditProducts = requirePermission('products:write');
+
+mediaRouter.post('/uploads', canEditProducts, upload.array('files', config.uploads.maxFiles), async (req, res) => {
   const files = (req.files as Express.Multer.File[] | undefined) ?? [];
   if (!files.length) throw badRequest('Choose at least one image to upload');
   const assets = [];
@@ -50,8 +53,8 @@ mediaRouter.post('/uploads', upload.array('files', config.uploads.maxFiles), asy
 });
 
 /** Remove an upload that was never attached to a product (e.g. removed from the editor before saving). */
-mediaRouter.delete('/uploads/:id', async (req, res) => {
-  const asset = await prisma.mediaAsset.findUnique({ where: { id: String(req.params.id) }, include: { _count: { select: { images: true } } } });
+mediaRouter.delete('/uploads/:id', canEditProducts, async (req, res) => {
+  const asset = await prisma.mediaAsset.findUnique({ where: { id: idParam(req.params.id) }, include: { _count: { select: { images: true } } } });
   if (!asset) throw notFound('Upload');
   if (asset._count.images > 0) return res.json({ kept: true });
   await prisma.mediaAsset.delete({ where: { id: asset.id } });
@@ -69,14 +72,14 @@ const aiLimiter = rateLimit({
   message: { error: { code: 'RATE_LIMITED', message: 'Too many AI drafts this hour. Try again later.' } },
 });
 
-mediaRouter.get('/ai/status', (_req, res) => {
+mediaRouter.get('/ai/status', canEditProducts, (_req, res) => {
   res.json({ enabled: aiAvailable(), model: config.ai.model });
 });
 
 const HEX = /^#?([0-9a-f]{6})$/i;
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 100);
 
-mediaRouter.post('/ai/product-draft', aiLimiter, async (req, res) => {
+mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, res) => {
   if (!aiAvailable()) {
     throw new HttpError(503, 'AI auto-fill is off. Add ANTHROPIC_API_KEY to apps/api/.env and restart the API.', 'AI_DISABLED');
   }

@@ -10,11 +10,15 @@ import { StatusPill } from '@/components/account/StatusPill';
 import { ProductThumb } from '@/components/product/ProductMedia';
 import { Badge, EmptyState, Skeleton } from '@/components/ui/Misc';
 import { initials, shortDate } from '@/components/admin/AdminKit';
+import { RoleControl } from '@/components/admin/RoleControl';
+import { useAuth } from '@/components/providers/AuthProvider';
+import { can, ROLE_LABEL } from '@/lib/types';
 
 export default function AdminCustomerPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [data, setData] = useState<AdminCustomerDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const canChangeRoles = can(useAuth().user, 'roles:manage');
 
   useEffect(() => {
     api<AdminCustomerDetail>(`/admin/customers/${id}`).then(setData).catch((e) => setError(errorMessage(e)));
@@ -33,12 +37,18 @@ export default function AdminCustomerPage({ params }: { params: Promise<{ id: st
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-sand text-xl font-semibold">{initials(customer.name)}</span>
         <div>
           <h1 className="flex items-center gap-3 text-[clamp(28px,3.4vw,44px)] font-semibold leading-none tracking-[-0.04em]">
-            {customer.name} {customer.role === 'ADMIN' && <Badge tone="dark">Admin</Badge>}
+            {customer.name} {customer.role !== 'CUSTOMER' && !canChangeRoles && <Badge tone="dark">{ROLE_LABEL[customer.role]}</Badge>}
           </h1>
           <a href={`mailto:${customer.email}`} className="mt-1 inline-flex items-center gap-1.5 text-[14px] text-stone hover:text-ink">
             <Mail className="h-3.5 w-3.5" /> {customer.email}
           </a>
         </div>
+        {canChangeRoles && (
+          <div className="ml-auto flex items-center gap-2 text-[13px] text-stone">
+            Role
+            <RoleControl userId={customer.id} role={customer.role} onChanged={(u) => setData((d) => (d ? { ...d, customer: u } : d))} />
+          </div>
+        )}
       </div>
 
       <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">

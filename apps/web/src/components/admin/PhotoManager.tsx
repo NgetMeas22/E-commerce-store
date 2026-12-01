@@ -1,9 +1,9 @@
 'use client';
 
 import Image from 'next/image';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Reorder, useDragControls } from 'motion/react';
-import { GripVertical, ImagePlus, Star, X } from 'lucide-react';
+import { ClipboardPaste, GripVertical, ImagePlus, Star, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, uploadFiles, errorMessage } from '@/lib/api';
 import { uploadLoader } from '@/lib/media';
@@ -26,17 +26,20 @@ const MAX_PHOTOS = 12;
 /**
  * Upload, order and colour-tag product photos. Drag the grip (or use "Make main") to reorder;
  * the first photo is the main one. Uploads run one file at a time so each tile shows its own progress.
+ * Photos can also be pasted (Ctrl/Cmd+V anywhere on the page, or the Paste button).
  */
 export function PhotoManager({
   photos,
   onChange,
   colors,
   onUploaded,
+  disabled,
 }: {
   photos: EditorPhoto[];
   onChange: (next: EditorPhoto[]) => void;
   colors: string[];
   onUploaded?: (assets: UploadedAsset[]) => void;
+  disabled?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(0);
@@ -78,6 +81,38 @@ export function PhotoManager({
     if (uploaded.length) onUploaded?.(uploaded);
   };
 
+  // Paste anywhere on the page: screenshots, or images copied from a website or Photos.
+  const addRef = useRef(addFiles);
+  addRef.current = addFiles;
+  useEffect(() => {
+    if (disabled) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+      if (!images.length) return; // plain text pastes into fields as usual
+      e.preventDefault();
+      toast.info(images.length === 1 ? 'Pasted image, uploading…' : `Pasted ${images.length} images, uploading…`);
+      addRef.current(images.map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `pasted-${Date.now()}-${i}.${f.type.split('/')[1] ?? 'png'}`, { type: f.type }))));
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [disabled]);
+
+  /** The Paste button: reads the clipboard directly (the browser asks for permission the first time). */
+  const pasteFromClipboard = async () => {
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) files.push(new File([await item.getType(type)], `pasted-${Date.now()}-${files.length}.${type.split('/')[1]}`, { type }));
+      }
+      if (!files.length) return toast.error('There’s no image on your clipboard. Copy an image first, then paste.');
+      addFiles(files);
+    } catch {
+      toast.error('Your browser blocked clipboard access. Click on the page and press Ctrl+V (Cmd+V on Mac) instead.');
+    }
+  };
+
   const remove = (photo: EditorPhoto) => {
     onChange(photos.filter((p) => p.assetId !== photo.assetId));
     // Clean up the stored file if no saved product uses it (the API keeps it otherwise).
@@ -103,11 +138,16 @@ export function PhotoManager({
         )}
       >
         <ImagePlus className="h-6 w-6 text-stone" />
-        <p className="text-[14px] font-medium">Drop product photos here</p>
+        <p className="text-[14px] font-medium">Drop product photos here, or paste with Ctrl+V</p>
         <p className="text-[12px] text-stone">JPG, PNG, WebP or AVIF · up to 12 MB each · a plain or transparent background looks best</p>
-        <button type="button" onClick={() => input.current?.click()} className="mt-1 h-9 rounded-full bg-ink px-4 text-[13px] font-medium text-paper hover:bg-black">
-          Choose photos
-        </button>
+        <div className="mt-1 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={() => input.current?.click()} className="h-9 rounded-full bg-ink px-4 text-[13px] font-medium text-paper hover:bg-black disabled:opacity-40">
+            Choose photos
+          </button>
+          <button type="button" onClick={pasteFromClipboard} className="flex h-9 items-center gap-1.5 rounded-full border border-ink/15 bg-white/70 px-4 text-[13px] font-medium hover:bg-white disabled:opacity-40">
+            <ClipboardPaste className="h-4 w-4" /> Paste image
+          </button>
+        </div>
         <input
           ref={input}
           type="file"

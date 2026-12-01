@@ -10,7 +10,9 @@ import { ProductArt } from '@/components/product/ProductArt';
 import { uploadThumb } from '@/lib/media';
 import { useAuth } from './AuthProvider';
 
-const STORAGE_KEY = 'rail.bag.v1';
+const STORAGE_KEY = 'krama.bag.v1';
+/** Bags saved before the rename are moved over once. */
+const LEGACY_KEY = 'rail.bag.v1';
 type GuestLine = { variantId: string; quantity: number };
 
 const EMPTY: Bag = {
@@ -44,7 +46,7 @@ const Ctx = createContext<BagContext | null>(null);
 
 const readLocal = (): GuestLine[] => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.filter((l) => l && typeof l.variantId === 'string' && l.quantity > 0) : [];
   } catch {
@@ -54,6 +56,7 @@ const readLocal = (): GuestLine[] => {
 const writeLocal = (lines: GuestLine[]) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(lines));
+    localStorage.removeItem(LEGACY_KEY);
   } catch {
     /* storage unavailable (private mode) – bag still works for this session */
   }
@@ -166,7 +169,11 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
           }
           launch(opts.from, opts.art, opts.color, opts.image);
           setBump((b) => b + 1);
-          if (!opts.silent) toast.success(opts.productName ? `${opts.productName} added to your bag` : 'Added to your bag');
+          if (!opts.silent) {
+            toast.success(opts.productName ? `${opts.productName} added to your bag` : 'Added to your bag', {
+              action: { label: 'View bag', onClick: () => setOpen(true) },
+            });
+          }
           return true;
         } catch (e) {
           toast.error(errorMessage(e));
@@ -209,12 +216,16 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
           writeLocal(next);
           setBag(next.length ? await api<Bag>('/cart/resolve', { method: 'POST', body: { items: next } }) : EMPTY);
         }
+        toast(`Removed ${item.product.name} from your bag`, {
+          description: `${item.variant.color} · ${item.variant.size}`,
+          action: { label: 'Undo', onClick: () => void add(item.variant.id, item.quantity, { silent: true }) },
+        });
       } catch (e) {
         toast.error(errorMessage(e));
         reload();
       }
     },
-    [user, reload],
+    [user, reload, add],
   );
 
   const clearLocal = useCallback(() => {

@@ -2,17 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
+import { browser, signedIn as register, STRONG_PASSWORD, uniqueEmail } from './helpers.js';
 
 const app = createApp();
 const shipping = { fullName: 'Test Buyer', line1: '1 Test Street', city: 'Bangkok', postalCode: '10110', country: 'Thailand' };
 const card = { number: '4242 4242 4242 4242', expiry: '12/30', cvc: '123', name: 'Test Buyer' };
 
-async function signedIn(email = `u${Date.now()}${Math.random().toString(36).slice(2, 6)}@test.dev`) {
-  const agent = request.agent(app);
-  const res = await agent.post('/api/auth/register').send({ name: 'Test User', email, password: 'password123' });
-  expect(res.status).toBe(201);
-  return agent;
-}
+const signedIn = (email = uniqueEmail()) => register(app, email);
 
 async function inStockVariant(minStock = 3) {
   return prisma.productVariant.findFirstOrThrow({ where: { stock: { gte: minStock } }, include: { product: true } });
@@ -79,9 +75,9 @@ describe('auth', () => {
   });
 
   it('rejects duplicate emails and bad credentials with clear messages', async () => {
-    const dup = await request(app).post('/api/auth/register').send({ name: 'X Y', email: 'demo@rail.shop', password: 'password123' });
+    const dup = await request(app).post('/api/auth/register').send({ name: 'X Y', email: 'demo@krama.shop', password: STRONG_PASSWORD });
     expect(dup.status).toBe(409);
-    const bad = await request(app).post('/api/auth/login').send({ email: 'demo@rail.shop', password: 'wrong-pass' });
+    const bad = await request(app).post('/api/auth/login').send({ email: 'demo@krama.shop', password: 'wrong-pass' });
     expect(bad.status).toBe(401);
     expect(bad.body.error.message).toMatch(/incorrect/);
     const invalid = await request(app).post('/api/auth/register').send({ name: 'X', email: 'not-an-email', password: '1' });
@@ -90,9 +86,10 @@ describe('auth', () => {
   });
 
   it('logs in the seeded demo user', async () => {
-    const res = await request(app).post('/api/auth/login').send({ email: 'demo@rail.shop', password: 'Demo1234!' });
+    const res = await request(app).post('/api/auth/login').send({ email: 'demo@krama.shop', password: 'Demo1234!' });
     expect(res.status).toBe(200);
-    expect(res.headers['set-cookie']?.[0]).toMatch(/rail_session=.*HttpOnly/);
+    expect(res.headers['set-cookie']?.join(';')).toMatch(/krama_at=.*HttpOnly/);
+    expect(res.headers['set-cookie']?.join(';')).toMatch(/krama_rt=.*HttpOnly/);
   });
 
   it('protects private routes', async () => {
@@ -210,8 +207,8 @@ describe('checkout & orders', () => {
 describe('admin', () => {
   let admin: ReturnType<typeof request.agent>;
   beforeAll(async () => {
-    admin = request.agent(app);
-    await admin.post('/api/auth/login').send({ email: 'admin@rail.shop', password: 'Admin123!' });
+    admin = browser(app);
+    await admin.post('/api/auth/login').send({ email: 'admin@krama.shop', password: 'Admin123!' });
   });
 
   it('is forbidden for customers', async () => {

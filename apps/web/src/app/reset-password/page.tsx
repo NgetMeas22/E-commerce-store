@@ -1,0 +1,85 @@
+'use client';
+
+import Link from 'next/link';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { CheckCircle2, LockKeyhole, TriangleAlert } from 'lucide-react';
+import { api, ApiError, errorMessage } from '@/lib/api';
+import { passwordProblem } from '@/lib/password';
+import { AuthCard } from '@/components/account/AuthCard';
+import { PasswordStrength } from '@/components/account/PasswordStrength';
+import { Button, ButtonLink } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Field';
+
+export default function ResetPasswordPage() {
+  return (
+    <Suspense>
+      <ResetPassword />
+    </Suspense>
+  );
+}
+
+function ResetPassword() {
+  const token = useSearchParams().get('token') ?? '';
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [errors, setErrors] = useState<{ password?: string; confirm?: string; form?: string }>({});
+  const [state, setState] = useState<'form' | 'done' | 'invalid'>(token ? 'form' : 'invalid');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const problem = passwordProblem(password) ?? (password ? null : 'Choose a new password');
+    if (problem) return setErrors({ password: problem });
+    if (password !== confirm) return setErrors({ confirm: 'Passwords don’t match' });
+    setBusy(true);
+    setErrors({});
+    try {
+      await api('/auth/reset', { method: 'POST', body: { token, password } });
+      setState('done');
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'TOKEN_INVALID') setState('invalid');
+      else if (err instanceof ApiError && err.fields.password) setErrors({ password: err.fields.password });
+      else setErrors({ form: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (state === 'done') {
+    return (
+      <AuthCard icon={<CheckCircle2 className="h-6 w-6 text-sage-deep" />} title="Password changed" intro="For your security we signed you out everywhere. Sign in with your new password.">
+        <ButtonLink href="/login" size="lg" className="w-full">
+          Sign in
+        </ButtonLink>
+      </AuthCard>
+    );
+  }
+  if (state === 'invalid') {
+    return (
+      <AuthCard icon={<TriangleAlert className="h-6 w-6 text-danger" />} title="Link expired" intro="This reset link is invalid, was already used, or is more than 30 minutes old.">
+        <ButtonLink href="/forgot-password" size="lg" className="w-full">
+          Send a new link
+        </ButtonLink>
+      </AuthCard>
+    );
+  }
+  return (
+    <AuthCard icon={<LockKeyhole className="h-6 w-6 text-sage-deep" />} title="Choose a new password">
+      <form onSubmit={submit} noValidate className="space-y-3">
+        <Field label="New password" type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
+        <PasswordStrength password={password} />
+        <Field label="Confirm new password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={errors.confirm} />
+        {errors.form && <p role="alert" className="rounded-2xl bg-danger/10 px-4 py-3 text-[13px] text-danger">{errors.form}</p>}
+        <Button type="submit" size="lg" className="w-full" loading={busy}>
+          Save new password
+        </Button>
+      </form>
+      <p className="mt-6 text-center text-[13px] text-stone">
+        <Link href="/login" className="underline-offset-2 hover:text-ink hover:underline">
+          Back to sign in
+        </Link>
+      </p>
+    </AuthCard>
+  );
+}

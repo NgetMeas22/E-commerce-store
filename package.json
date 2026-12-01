@@ -1,5 +1,5 @@
 {
-  "name": "rail",
+  "name": "krama",
   "private": true,
   "workspaces": [
     "apps/*"
@@ -11,7 +11,9 @@
     "start": "concurrently -n api,web -c blue,magenta \"npm run start -w apps/api\" \"npm run start -w apps/web\"",
     "db:up": "docker compose up -d",
     "db:migrate": "npm run db:deploy -w apps/api",
-    "db:seed": "npm run db:seed -w apps/api",
+    "db:seed": "npm run db:seed -w apps/api --",
+    "db:demo-users": "npm run db:demo-users -w apps/api",
+    "db:demo-orders": "npm run db:demo-orders -w apps/api --",
     "db:reset": "npm run db:reset -w apps/api",
     "presetup": "node scripts/preflight.mjs",
     "setup": "npm run db:migrate && npm run db:seed",

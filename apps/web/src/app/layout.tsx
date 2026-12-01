@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
 import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
 import './globals.css';
@@ -13,19 +14,21 @@ import { BagDrawer } from '@/components/cart/BagDrawer';
 
 export const metadata: Metadata = {
   title: { default: 'KRAMA — Shopping that doesn’t feel like a grid', template: '%s · KRAMA' },
-  description: 'Clothes, shoes, bags, watches and accessories — browsed on a rail, tried on in a fitting room.',
+  description: 'Clothes, shoes, bags, watches and accessories — browsed on a rack, tried on in a fitting room.',
 };
 
 export const viewport: Viewport = { themeColor: '#f5f2ec', width: 'device-width', initialScale: 1 };
 
 // Runs before paint: skip the intro loader for returning visitors in this session.
-const introScript = `try{if(sessionStorage.getItem('rail.intro'))document.documentElement.classList.add('intro-seen')}catch(e){}`;
+const introScript = `try{if(sessionStorage.getItem('krama.intro'))document.documentElement.classList.add('intro-seen')}catch(e){}`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Set by src/proxy.ts. The CSP only runs inline scripts that carry this request's nonce.
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: introScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: introScript }} />
       </head>
       <body>
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-paper">

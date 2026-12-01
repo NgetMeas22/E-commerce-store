@@ -9,14 +9,9 @@ export function notFoundHandler(req: Request, res: Response) {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
-  }
-  if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    if (err.code === 'P2002') return res.status(409).json({ error: { code: 'CONFLICT', message: 'That record already exists' } });
-    if (err.code === 'P2025') return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
-    if (err.code === 'P2003') return res.status(409).json({ error: { code: 'CONFLICT', message: 'Record is still referenced elsewhere' } });
   }
   if (err instanceof multer.MulterError) {
     const messages: Partial<Record<multer.ErrorCode, [number, string]>> = {
@@ -27,9 +22,18 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     const [status, message] = messages[err.code] ?? [400, 'That upload could not be processed'];
     return res.status(status).json({ error: { code: 'UPLOAD_INVALID', message } });
   }
-  if (err && typeof err === 'object' && 'type' in err && (err as { type: string }).type === 'entity.parse.failed') {
-    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Malformed JSON body' } });
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2002') return res.status(409).json({ error: { code: 'CONFLICT', message: 'That record already exists' } });
+    if (err.code === 'P2025') return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found' } });
+    if (err.code === 'P2003') return res.status(409).json({ error: { code: 'CONFLICT', message: 'Record is still referenced elsewhere' } });
+    // P2034: a serializable transaction lost a race. Safe to retry.
+    if (err.code === 'P2034') return res.status(409).json({ error: { code: 'CONFLICT', message: 'Someone else changed this at the same time. Try again.' } });
   }
-  if (!config.isTest) console.error(err);
-  res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong on our side' } });
+  const type = err && typeof err === 'object' && 'type' in err ? (err as { type: string }).type : null;
+  if (type === 'entity.parse.failed') return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Malformed JSON body' } });
+  if (type === 'entity.too.large') return res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large' } });
+
+  // Unexpected: log the details (with the request id), tell the client nothing about internals.
+  req.log.error({ err }, 'Unhandled error');
+  res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong on our side', requestId: String(req.id) } });
 }

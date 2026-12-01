@@ -6,8 +6,9 @@
  */
 import 'dotenv/config';
 import crypto from 'node:crypto';
-import bcrypt from 'bcryptjs';
 import { prisma } from '../src/lib/prisma.js';
+import { DEMO_EMAILS, DEMO_USERS, ensureDemoUsers } from './demo-users.js';
+import { addDemoOrders, DEMO_DOMAIN } from './demo-orders.js';
 
 // Deterministic PRNG so stock/ratings are stable between seeds.
 let seed = 20261201;
@@ -128,10 +129,8 @@ const categories: { slug: string; name: string; tagline: string; products: Def[]
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
-const DEMO_EMAILS = ['admin@rail.shop', 'demo@rail.shop'];
-
 async function main() {
-  const realUsers = await prisma.user.count({ where: { email: { notIn: DEMO_EMAILS } } });
+  const realUsers = await prisma.user.count({ where: { email: { notIn: DEMO_EMAILS }, NOT: { email: { endsWith: DEMO_DOMAIN } } } });
   if (realUsers > 0 && !process.argv.includes('--force')) {
     console.error(
       `Refusing to seed: this database has ${realUsers} account(s) besides the demo users, and seeding wipes all users, orders and products.\n` +
@@ -143,6 +142,7 @@ async function main() {
   console.log('Seeding KRAMA…');
   // Sequential deletes: the pg adapter warns when a batched transaction queues queries on one client.
   await prisma.$transaction(async (tx) => {
+    await tx.auditLog.deleteMany();
     await tx.orderItem.deleteMany();
     await tx.order.deleteMany();
     await tx.cartItem.deleteMany();
@@ -198,14 +198,10 @@ async function main() {
     }
   }
 
-  const admin = await prisma.user.create({
-    data: { email: 'admin@rail.shop', name: 'Krama Admin', role: 'ADMIN', passwordHash: await bcrypt.hash('Admin123!', 11) },
-  });
-  const demo = await prisma.user.create({
+  await ensureDemoUsers(prisma);
+  const demo = await prisma.user.update({
+    where: { email: 'demo@krama.shop' },
     data: {
-      email: 'demo@rail.shop',
-      name: 'Alex Morgan',
-      passwordHash: await bcrypt.hash('Demo1234!', 11),
       addresses: {
         create: { fullName: 'Alex Morgan', line1: '24 Wattana Lane', city: 'Bangkok', region: 'Bangkok', postalCode: '10110', country: 'Thailand', phone: '+66 81 234 5678', isDefault: true },
       },
@@ -223,7 +219,7 @@ async function main() {
     const tax = Math.round(subtotal * 0.07);
     await prisma.order.create({
       data: {
-        number: `RL-${(100000 + i * 7919).toString(36).toUpperCase().padStart(7, '0')}`,
+        number: `KR-${(100000 + i * 7919).toString(36).toUpperCase().padStart(7, '0')}`,
         userId: demo.id,
         email: demo.email,
         status: statuses[i]!,
@@ -259,8 +255,12 @@ async function main() {
     });
   }
 
+  // A year of sales history for the dashboard (the test suite skips it to stay fast).
+  const history = process.argv.includes('--no-demo-orders') ? null : await addDemoOrders(prisma);
+  if (history) console.log(`Added ${history.orders} demo orders from ${history.customers} demo customers`);
+
   const count = await prisma.product.count();
-  console.log(`Seeded ${categories.length} categories, ${count} products, users: ${admin.email}, ${demo.email}`);
+  console.log(`Seeded ${categories.length} categories, ${count} products, users: ${DEMO_USERS.map((u) => u.email).join(', ')}`);
 }
 
 main()

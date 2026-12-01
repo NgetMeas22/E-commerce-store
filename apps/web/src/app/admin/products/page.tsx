@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { Archive, Eye, Plus, Sparkles, Star, Trash2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, errorMessage } from '@/lib/api';
-import type { Category } from '@/lib/types';
+import { can, type Category } from '@/lib/types';
+import { useAuth } from '@/components/providers/AuthProvider';
 import type { AdminProductList, AdminProductRow } from '@/lib/admin-types';
 import { formatPrice, pluralize } from '@/lib/utils';
 import { ProductThumb } from '@/components/product/ProductMedia';
@@ -36,6 +37,7 @@ function AdminProducts() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [busy, setBusy] = useState<BulkAction | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const canEdit = can(useAuth().user, 'products:write');
 
   useEffect(() => {
     api<{ categories: Category[] }>('/categories').then((r) => setCategories(r.categories)).catch(() => undefined);
@@ -122,6 +124,7 @@ function AdminProducts() {
         title="Products"
         description="Everything in your catalogue. Add real photos and let AI write the listing for you."
         actions={
+          canEdit && (
           <>
             <ButtonLink href="/admin/products/new" variant="outline">
               <Plus className="h-4 w-4" /> New product
@@ -130,6 +133,7 @@ function AdminProducts() {
               <Sparkles className="h-4 w-4" /> Add with AI
             </ButtonLink>
           </>
+          )
         }
       />
 
@@ -170,8 +174,8 @@ function AdminProducts() {
         sort={params.sort}
         dir={params.dir}
         onSort={(sort, dir) => set({ sort, dir })}
-        selected={selected}
-        onSelect={setSelected}
+        selected={canEdit ? selected : undefined}
+        onSelect={canEdit ? setSelected : undefined}
         onRowClick={(p) => router.push(`/admin/products/${p.id}`)}
         empty={
           params.q || params.category || params.stock !== 'all' ? (

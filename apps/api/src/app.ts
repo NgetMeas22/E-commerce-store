@@ -1,10 +1,12 @@
-import express from 'express';
+import express, { type Request } from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
+import { pinoHttp } from 'pino-http';
 import { config } from './config.js';
-import { attachSession } from './middleware/auth.js';
+import { logger, redactUrl } from './lib/logger.js';
+import { attachSession, requireFreshAccess } from './middleware/auth.js';
+import { originCheck, permissionsPolicy, requestId } from './middleware/security.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { authRouter } from './modules/auth/routes.js';
 import { catalogRouter } from './modules/catalog/routes.js';
@@ -18,16 +20,45 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(helmet());
+
+  // Structured request logs with a request id (also returned as X-Request-Id). No cookies, bodies or tokens are logged.
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: (req, res) => {
+        const id = requestId(req as Request);
+        res.setHeader('X-Request-Id', id);
+        return id;
+      },
+      serializers: {
+        req: (req) => ({ id: req.id, method: req.method, url: redactUrl(req.url ?? '') }),
+        res: (res) => ({ statusCode: res.statusCode }),
+      },
+      customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info'),
+      autoLogging: { ignore: (req) => !!req.url?.startsWith(config.uploads.publicPath) || req.url === '/api/health' },
+    }),
+  );
+
+  app.use(
+    helmet({
+      // The API only serves JSON and images: nothing may run, embed it or be framed.
+      contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"] } },
+      frameguard: { action: 'deny' },
+      hsts: config.isProd ? { maxAge: 63072000, includeSubDomains: true, preload: true } : false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    }),
+  );
+  app.use(permissionsPolicy);
   // Product photos. File names are random and never reused, so they can be cached forever.
   app.use(config.uploads.publicPath, express.static(config.uploads.dir, { index: false, immutable: true, maxAge: '365d' }));
-  app.use(cors({ origin: config.webOrigin, credentials: true }));
+  app.use(cors({ origin: [...config.allowedOrigins], credentials: true }));
   app.use(express.json({ limit: '200kb' }));
   app.use(cookieParser());
-  if (!config.isTest) app.use(morgan(config.isProd ? 'combined' : 'dev'));
+  app.use(originCheck);
   app.use(attachSession);
 
   const api = express.Router();
+  api.use(requireFreshAccess);
   api.get('/health', (_req, res) => res.json({ ok: true }));
   api.use('/auth', authRouter);
   api.use('/', catalogRouter);

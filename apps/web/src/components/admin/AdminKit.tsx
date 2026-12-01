@@ -375,43 +375,7 @@ export function BulkBar({ count, onClear, children }: { count: number; onClear: 
   );
 }
 
-export function ConfirmDialog({
-  open,
-  title,
-  body,
-  confirmLabel,
-  tone = 'primary',
-  loading,
-  onConfirm,
-  onClose,
-  children,
-}: {
-  open: boolean;
-  title: string;
-  body?: string;
-  confirmLabel: string;
-  tone?: 'primary' | 'danger';
-  loading?: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-  children?: React.ReactNode;
-}) {
-  return (
-    <Modal open={open} onClose={onClose} label={title} className="max-w-md p-7">
-      <h3 className="text-xl font-semibold tracking-tight">{title}</h3>
-      {body && <p className="mt-2 text-[14px] text-stone">{body}</p>}
-      {children}
-      <div className="mt-6 flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant={tone} className="flex-1" onClick={onConfirm} loading={loading}>
-          {confirmLabel}
-        </Button>
-      </div>
-    </Modal>
-  );
-}
+export { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 export const initials = (name: string) =>
   name

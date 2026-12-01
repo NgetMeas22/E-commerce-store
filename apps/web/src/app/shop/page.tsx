@@ -18,7 +18,7 @@ export default async function ShopPage({ searchParams }: Props) {
   return (
     <ShopView
       title={q ? `Results for “${q}”` : sp.new === 'true' ? 'New arrivals' : sp.sale === 'true' ? 'On sale' : 'Shop all'}
-      subtitle={q ? null : 'Everything on the rail — clothes, shoes, bags, watches and the small things that finish an outfit.'}
+      subtitle={q ? null : 'Everything at KRAMA — clothes, shoes, bags, watches and the small things that finish an outfit.'}
       categories={categories}
       products={products}
       pagination={pagination}

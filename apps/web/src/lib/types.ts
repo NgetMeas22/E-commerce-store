@@ -49,7 +49,40 @@ export type Pagination = { page: number; limit: number; total: number; pages: nu
 
 export type Facets = { colors: Color[]; sizes: string[]; price: { min: number; max: number } };
 
-export type User = { id: string; email: string; name: string; role: 'CUSTOMER' | 'ADMIN'; createdAt: string };
+export type Role = 'CUSTOMER' | 'STAFF' | 'ADMIN' | 'SUPER_ADMIN';
+
+/** Mirrors apps/api/src/lib/permissions.ts. The API is the authority; the web app only uses these to hide UI. */
+export type Permission =
+  | 'admin:access'
+  | 'reports:view'
+  | 'products:read'
+  | 'products:write'
+  | 'inventory:write'
+  | 'orders:read'
+  | 'orders:manage'
+  | 'users:read'
+  | 'users:manage'
+  | 'roles:manage'
+  | 'settings:manage'
+  | 'audit:view';
+
+export type User = {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  createdAt: string;
+  emailVerified: boolean;
+  twoFactorEnabled: boolean;
+  twoFactorRequired: boolean;
+  /** A super admin who hasn't set up two-factor yet: the back office stays closed until they do. */
+  twoFactorSetupRequired: boolean;
+  permissions: Permission[];
+};
+
+export const can = (user: Pick<User, 'permissions'> | null | undefined, permission: Permission) => !!user?.permissions.includes(permission);
+
+export const ROLE_LABEL: Record<Role, string> = { CUSTOMER: 'Customer', STAFF: 'Staff', ADMIN: 'Admin', SUPER_ADMIN: 'Super admin' };
 
 export type Totals = {
   subtotalCents: number;

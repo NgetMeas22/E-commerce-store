@@ -15,7 +15,7 @@ export function Footer() {
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^\S+@\S+\.\S+$/.test(email)) return toast.error('Enter a valid email address');
-    toast.success('You’re on the list. See you on the rail.');
+    toast.success('You’re on the list. See you at KRAMA.');
     setEmail('');
   };
 
