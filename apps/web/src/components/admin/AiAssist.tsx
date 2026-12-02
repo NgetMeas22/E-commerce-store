@@ -20,6 +20,8 @@ const EASE = [0.16, 1, 0.3, 1] as const;
 
 type Phase = 'idle' | 'busy' | 'finishing' | 'done';
 type Preview = { url: string; blurDataUrl: string | null } | null | undefined;
+/** `auto`: started by an upload or a missing field, so it only fills what's still empty. `manual`: the button, fills everything. */
+export type DraftMode = 'auto' | 'manual';
 
 /**
  * "Fill in with AI": sends the first photos to the API, which asks the configured model to draft the listing.
@@ -30,12 +32,23 @@ export function AiAssist({
   preview,
   onDraft,
   highlight,
+  trigger = 0,
+  onStatus,
+  autoFill,
+  onAutoFillChange,
 }: {
   assetIds: string[];
   /** First photo, shown under the scanning animation while the AI reads it. */
   preview?: Preview;
-  onDraft: (draft: ProductDraft) => void;
+  onDraft: (draft: ProductDraft, mode: DraftMode) => void;
   highlight?: boolean;
+  /** Change this number to start an automatic draft (e.g. right after photos upload). */
+  trigger?: number;
+  /** Reports whether AI is configured, so the page can offer it. */
+  onStatus?: (enabled: boolean) => void;
+  /** "Auto-fill when photos are added" switch. */
+  autoFill?: boolean;
+  onAutoFillChange?: (on: boolean) => void;
 }) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [provider, setProvider] = useState<'gemini' | 'anthropic' | null>(null);
@@ -52,8 +65,13 @@ export function AiAssist({
       .then((r) => {
         setEnabled(r.enabled);
         setProvider(r.provider);
+        onStatus?.(r.enabled);
       })
-      .catch(() => setEnabled(false));
+      .catch(() => {
+        setEnabled(false);
+        onStatus?.(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const clearTimers = () => {
@@ -62,7 +80,17 @@ export function AiAssist({
   };
   useEffect(() => clearTimers, []);
 
-  const run = async () => {
+  // Automatic drafts: run once per trigger, when AI is on, photos exist and nothing is running.
+  const runRef = useRef<(mode: DraftMode) => void>(() => undefined);
+  const lastTrigger = useRef(trigger);
+  useEffect(() => {
+    if (!trigger || trigger === lastTrigger.current || !enabled || !assetIds.length) return;
+    lastTrigger.current = trigger;
+    if (phase === 'busy' || phase === 'finishing') return;
+    runRef.current('auto');
+  }, [trigger, enabled, assetIds.length, phase]);
+
+  const run = async (mode: DraftMode = 'manual') => {
     const before = result ? 'done' : 'idle';
     clearTimers();
     setPhase('busy');
@@ -73,18 +101,19 @@ export function AiAssist({
     try {
       const { draft } = await api<{ draft: ProductDraft }>('/admin/ai/product-draft', { method: 'POST', body: { assetIds: assetIds.slice(0, 4), hint: hint.trim() || undefined } });
       clearTimers();
-      onDraft(draft);
+      onDraft(draft, mode);
       setResult(draft);
       setStep(STEPS.length);
       setPhase('finishing');
       timers.current.push(setTimeout(() => setPhase('done'), 750));
-      toast.success(draft.similar.length ? 'Draft ready. It looks like something you already sell, so check the match.' : 'Draft filled in. Review it, then set your price and stock.');
+      toast.success(draft.similar.length ? 'Draft ready. It may match a product you sell, so check it.' : 'Draft ready. Check it, then set the price.');
     } catch (e) {
       clearTimers();
       setPhase(before);
       toast.error(errorMessage(e));
     }
   };
+  runRef.current = run;
 
   const busy = phase === 'busy' || phase === 'finishing';
   const muted = dark ? 'text-paper/70' : 'text-stone';
@@ -124,9 +153,8 @@ export function AiAssist({
 
       {enabled === false ? (
         <p className={cn('relative mt-2 text-[13px] leading-relaxed', muted)}>
-          AI auto-fill is off. Add a Google Gemini key as <code className="rounded bg-black/10 px-1">GEMINI_API_KEY</code> (or a Claude key as{' '}
-          <code className="rounded bg-black/10 px-1">ANTHROPIC_API_KEY</code>) to <code className="rounded bg-black/10 px-1">apps/api/.env</code> and restart the API.
-          Until then, uploading a photo still pre-fills its colour.
+          AI is off. Add <code className="rounded bg-black/10 px-1">GEMINI_API_KEY</code> to <code className="rounded bg-black/10 px-1">apps/api/.env</code> and restart the API.
+          Photos still pre-fill their colour.
         </p>
       ) : (
         <div className="relative">
@@ -143,7 +171,7 @@ export function AiAssist({
                       exit={{ opacity: 0, height: 0 }}
                       className={cn('overflow-hidden pt-3 text-[12px] leading-relaxed', muted)}
                     >
-                      Taking longer than usual. When the AI service is busy it switches to a backup model, which can take up to a minute.
+                      Taking a little longer. The AI service is busy, so it's trying a backup model.
                     </motion.p>
                   )}
                 </AnimatePresence>
@@ -153,20 +181,18 @@ export function AiAssist({
                 {phase === 'done' && result ? (
                   <FilledSummary draft={result} dark={dark} />
                 ) : (
-                  <p className={cn('mt-2 text-[13px] leading-relaxed', muted)}>
-                    Upload photos, then let AI write the name, description, category, colours, sizes and details. You review everything and set the price.
-                  </p>
+                  <p className={cn('mt-2 text-[13px] leading-relaxed', muted)}>Add a photo. AI writes the listing, you set the price.</p>
                 )}
                 <HintBox value={hint} onChange={setHint} dark={dark} />
                 {phase === 'done' && result ? (
-                  <Button onClick={run} disabled={!assetIds.length} variant={dark ? 'light' : 'outline'} className="group mt-3 w-full">
+                  <Button onClick={() => run('manual')} disabled={!assetIds.length} variant={dark ? 'light' : 'outline'} className="group mt-3 w-full">
                     <RotateCcw className="h-4 w-4 transition-transform duration-500 group-hover:-rotate-180" />
                     Regenerate
                   </Button>
                 ) : (
                   <button
                     type="button"
-                    onClick={run}
+                    onClick={() => run('manual')}
                     disabled={!assetIds.length || enabled === null}
                     className={cn(
                       'group relative mt-3 flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-full text-sm font-medium tracking-[-0.01em] transition-[transform,box-shadow,background-color] duration-300 ease-[var(--ease-out-expo)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
@@ -182,8 +208,22 @@ export function AiAssist({
                       )}
                     />
                     <Sparkles className="relative h-4 w-4 transition-transform duration-300 group-hover:rotate-12 group-hover:scale-110" />
-                    <span className="relative">{!assetIds.length ? 'Upload a photo first' : 'Fill in with AI'}</span>
+                    <span className="relative">{!assetIds.length ? 'Add a photo first' : 'Fill in with AI'}</span>
                   </button>
+                )}
+                {onAutoFillChange && (
+                  <label className={cn('mt-3 flex cursor-pointer items-center justify-between gap-3 text-[12px]', muted)}>
+                    Auto-fill when photos are added
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!!autoFill}
+                      onClick={() => onAutoFillChange(!autoFill)}
+                      className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', autoFill ? 'bg-sage' : dark ? 'bg-white/20' : 'bg-ink/15')}
+                    >
+                      <motion.span layout className={cn('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow', autoFill ? 'right-0.5' : 'left-0.5')} transition={{ type: 'spring', stiffness: 600, damping: 32 }} />
+                    </button>
+                  </label>
                 )}
               </motion.div>
             )}
@@ -227,7 +267,7 @@ function HintBox({ value, onChange, dark }: { value: string; onChange: (v: strin
       value={value}
       onChange={(e) => onChange(e.target.value)}
       maxLength={300}
-      placeholder="Anything it should know? e.g. 100% linen, made in Cambodia"
+      placeholder="Notes for AI (optional), e.g. 100% linen"
       aria-label="Notes for the AI"
       className={cn(
         'mt-3 block w-full resize-none rounded-[18px] px-4 py-2.5 text-[13px] leading-snug outline-none transition-[background,box-shadow] duration-300',

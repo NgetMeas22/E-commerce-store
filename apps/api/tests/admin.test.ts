@@ -179,15 +179,58 @@ describe('AI product drafts', () => {
     expect(received!.images).toHaveLength(2);
     expect(received!.hint).toBe('autumn drop');
     expect(received!.categories.map((c) => c.slug)).toContain('outerwear');
+    // The model learns the store's voice and colour names from its own saved listings.
+    expect(received!.examples!.length).toBeGreaterThan(0);
+    expect(received!.examples!.every((e) => e.description.length <= 200)).toBe(true);
+    expect(received!.palette!.map((c) => c.name)).toContain('Navy');
 
     const outerwear = await prisma.category.findFirstOrThrow({ where: { slug: 'outerwear' } });
     const { draft } = res.body;
-    expect(draft).toMatchObject({ name: 'Cobalt Overshirt', slug: 'cobalt-overshirt', categoryId: outerwear.id, art: 'jacket', sizes: ['XS', 'S', 'M', 'L', 'XL'] });
+    // Names say what the item is; the colour lives in the colours list.
+    expect(draft).toMatchObject({ name: 'Overshirt', slug: 'overshirt', categoryId: outerwear.id, art: 'jacket', sizes: ['XS', 'S', 'M', 'L', 'XL'] });
     // Duplicate names are dropped, hexes are normalised, unknown image colours become untagged.
     expect(draft.colors).toEqual([{ name: 'Cobalt', hex: '#2F5BD3' }, { name: 'Ecru', hex: expect.stringMatching(/^#[0-9A-F]{6}$/) }]);
     expect(draft.images).toEqual([{ assetId: a.id, color: 'Cobalt', alt: 'Front view' }, { assetId: b.id, color: null, alt: 'Back view' }]);
     expect(draft).not.toHaveProperty('priceCents');
     expect((await admin.get('/api/admin/ai/status')).body.enabled).toBe(true);
+  });
+
+  it('keeps drafts short and reuses the store colour names', async () => {
+    setDraftGeneratorForTests(async () => ({
+      name: 'Navy blue Oxford Shirt',
+      description:
+        'This is a wonderfully versatile button-down shirt crafted from durable cotton oxford cloth with a classic button-down collar and a single chest pocket that works for the office and the weekend alike. It is a wardrobe staple. You will love it.',
+      categorySlug: 'tops', art: 'shirt', material: '  Cotton   oxford  ',
+      details: ['Button-down collar.', '- Single chest pocket', 'Button-down collar', 'Curved hem', 'Box pleat at the back', 'Locker loop'],
+      sizeSystem: 'apparel',
+      colors: [{ name: 'navy blue', hex: '#1F2A44' }],
+      images: [{ index: 0, color: 'navy blue', alt: 'Front view of the shirt' }],
+      notes: '',
+    }));
+    const a = await uploadOne(await png('#1F2A44'));
+    const res = await admin.post('/api/admin/ai/product-draft').send({ assetIds: [a.id] });
+    expect(res.status).toBe(200);
+    const { draft } = res.body;
+    expect(draft.name).toBe('Oxford Shirt');
+    expect(draft.colors).toEqual([{ name: 'Navy', hex: '#1F2A44' }]);
+    expect(draft.images[0].color).toBe('Navy');
+    expect(draft.description.length).toBeLessThanOrEqual(180);
+    expect(draft.description).toMatch(/^This is a wonderfully versatile button-down shirt/);
+    expect(draft.description).not.toMatch(/You will love it/);
+    expect(draft.material).toBe('Cotton oxford');
+    expect(draft.details).toEqual(['Button-down collar', 'Single chest pocket', 'Curved hem', 'Box pleat at the back']);
+  });
+
+  it('explains missing product fields in plain words', async () => {
+    const tops = await prisma.category.findFirstOrThrow({ where: { slug: 'tops' } });
+    const res = await admin.post('/api/admin/products').send({
+      name: 'test', slug: 'test-plain-errors', description: 'short', priceCents: 1000, categoryId: tops.id, art: 'tee',
+      variants: [{ color: 'Navy', colorHex: '#243A5E', size: '', stock: 1 }],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).not.toMatch(/Too small|expected string/);
+    expect(res.body.error.details.fields.description).toBe('Write a short description (at least 10 characters)');
+    expect(res.body.error.details.fields['variants.0.size']).toBe('Size is required (row 1)');
   });
 
   it('validates the photo list', async () => {

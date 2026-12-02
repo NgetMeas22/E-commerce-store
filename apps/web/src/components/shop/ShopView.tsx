@@ -31,14 +31,22 @@ export function ShopView({ title, subtitle, activeCategory, categories, products
     const out: { key: string; label: string; remove: () => void }[] = [];
     if (s.q) out.push({ key: 'q', label: `“${s.q}”`, remove: () => s.update({ q: null }) });
     s.sizes.forEach((v) => out.push({ key: `s-${v}`, label: `Size ${v}`, remove: () => s.toggleIn('sizes', v) }));
-    s.colors.forEach((v) => out.push({ key: `c-${v}`, label: v, remove: () => s.toggleIn('colors', v) }));
+    // A whole colour family picked in the filter shows as one chip ("Blue"), single shades as their own.
+    const covered = new Set<string>();
+    for (const f of facets.colorFamilies ?? []) {
+      if (f.colors.length > 1 && f.colors.every((c) => s.colors.includes(c))) {
+        f.colors.forEach((c) => covered.add(c));
+        out.push({ key: `cf-${f.key}`, label: f.label, remove: () => s.update({ colors: s.colors.filter((c) => !f.colors.includes(c)) }) });
+      }
+    }
+    s.colors.filter((v) => !covered.has(v)).forEach((v) => out.push({ key: `c-${v}`, label: v, remove: () => s.toggleIn('colors', v) }));
     const pr = PRICE_RANGES.find((r) => r.key === s.price);
     if (pr) out.push({ key: 'price', label: pr.label, remove: () => s.update({ price: null }) });
     if (s.isNew) out.push({ key: 'new', label: 'New arrivals', remove: () => s.update({ new: null }) });
     if (s.sale) out.push({ key: 'sale', label: 'On sale', remove: () => s.update({ sale: null }) });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.params]);
+  }, [s.params, facets]);
   const filterCount = chips.filter((c) => c.key !== 'q').length;
   const clearAll = () => s.update({ q: null, sizes: null, colors: null, price: null, new: null, sale: null });
   const canShowMore = products.length < pagination.total;

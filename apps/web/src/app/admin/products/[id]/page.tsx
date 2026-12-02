@@ -13,7 +13,7 @@ import { cn, formatPrice } from '@/lib/utils';
 import type { ArtKind } from '@/components/product/ProductArt';
 import { ProductMedia } from '@/components/product/ProductMedia';
 import { PhotoManager, type EditorPhoto } from '@/components/admin/PhotoManager';
-import { AiAssist, AiGlow, PriceGuideHint, SimilarProductCard } from '@/components/admin/AiAssist';
+import { AiAssist, AiGlow, PriceGuideHint, SimilarProductCard, type DraftMode } from '@/components/admin/AiAssist';
 import { getLenis } from '@/components/providers/SmoothScroll';
 import { ConfirmDialog } from '@/components/admin/AdminKit';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -77,6 +77,23 @@ function ProductEditor({ id }: { id: string }) {
   const [priceGuide, setPriceGuide] = useState<PriceGuide | null>(null);
   const [priceToken, setPriceToken] = useState(0);
   const [slugFix, setSlugFix] = useState<string | null>(null);
+  // AI auto-fill: drafts start by themselves when photos are added (switchable, remembered per browser).
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiTrigger, setAiTrigger] = useState(0);
+  const [autoFill, setAutoFill] = useState(true);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('krama.aiAutoFill') === 'off') setAutoFill(false);
+    } catch {}
+  }, []);
+  const changeAutoFill = (on: boolean) => {
+    setAutoFill(on);
+    try {
+      localStorage.setItem('krama.aiAutoFill', on ? 'on' : 'off');
+    } catch {}
+  };
 
   useEffect(() => {
     api<{ categories: Category[] }>('/categories').then((r) => {
@@ -107,13 +124,17 @@ function ProductEditor({ id }: { id: string }) {
   const [previewName, previewHex] = colours[preview % Math.max(1, colours.length)] ?? ['', '#ccc'];
   const previewImages: ProductImage[] = form.photos.map((p, i) => ({ id: `${p.assetId}-${i}`, url: p.url, alt: p.alt, color: p.color, width: null, height: null, blurDataUrl: p.blurDataUrl, transparent: p.transparent, assetId: p.assetId }));
 
-  /** Without AI, a new product's placeholder colour is replaced by the colour read from the first photo. */
+  /**
+   * New product: the placeholder colour becomes the colour read from the first photo, and (when AI is on)
+   * the AI drafts the listing straight away, so the owner doesn't have to press anything.
+   */
   const onUploaded = (assets: UploadedAsset[]) => {
     setForm((f) => {
       if (!f || !isNew || f.variants.length !== 1 || f.variants[0]!.color !== PLACEHOLDER_VARIANT.color || f.variants[0]!.colorHex !== PLACEHOLDER_VARIANT.colorHex) return f;
       const c = assets[0]!.suggestedColor;
       return { ...f, variants: [{ ...f.variants[0]!, color: c.name, colorHex: c.hex }] };
     });
+    if (isNew && autoFill && aiEnabled && !aiToken) setAiTrigger(Date.now());
   };
 
   const glow = (key: string) => (aiFilled.has(key) ? aiToken : 0);
@@ -124,14 +145,23 @@ function ProductEditor({ id }: { id: string }) {
       return rest;
     });
 
-  const applyDraft = (d: ProductDraft) => {
-    const filled = new Set<string>(['art', 'variants']);
-    if (d.name) filled.add('name');
-    if (isNew || !form.slug) filled.add('slug');
-    if (d.description) filled.add('description');
+  /**
+   * Apply an AI draft. The button (manual) replaces everything; an automatic draft only fills what is still
+   * empty, so nothing the owner typed is overwritten.
+   */
+  const applyDraft = (d: ProductDraft, mode: DraftMode = 'manual') => {
+    const auto = mode === 'auto';
+    const keep = (current: string) => auto && current.trim().length > 0;
+    const keepName = keep(form.name);
+    const keepVariants = auto && !(form.variants.length === 1 && form.variants[0]!.stock === PLACEHOLDER_VARIANT.stock && form.variants[0]!.size === PLACEHOLDER_VARIANT.size);
+    const filled = new Set<string>(['art']);
+    if (!keepVariants) filled.add('variants');
+    if (d.name && !keepName) filled.add('name');
+    if (!keepName && (isNew || !form.slug)) filled.add('slug');
+    if (d.description && !keep(form.description)) filled.add('description');
     if (d.categoryId) filled.add('categoryId');
-    if (d.material) filled.add('material');
-    if (d.details.length) filled.add('details');
+    if (d.material && !keep(form.material)) filled.add('material');
+    if (d.details.length && !keep(form.details)) filled.add('details');
     setAiFilled(filled);
     setAiToken(Date.now());
     setSimilar(isNew ? d.similar.filter((s) => s.id !== id) : []);
@@ -143,14 +173,14 @@ function ProductEditor({ id }: { id: string }) {
       const stockOf = (color: string, size: string) => f.variants.find((v) => v.color === color && v.size === size)?.stock ?? 0;
       return {
         ...f,
-        name: d.name || f.name,
-        slug: isNew || !f.slug ? d.slug : f.slug,
-        description: d.description || f.description,
+        name: filled.has('name') ? d.name : f.name,
+        slug: filled.has('slug') ? d.slug : f.slug,
+        description: filled.has('description') ? d.description : f.description,
         categoryId: d.categoryId ?? f.categoryId,
         art: d.art,
-        material: d.material || f.material,
-        details: d.details.length ? d.details.join('\n') : f.details,
-        variants: d.colors.flatMap((c) => d.sizes.map((size) => ({ color: c.name, colorHex: c.hex, size, stock: stockOf(c.name, size) }))),
+        material: filled.has('material') ? d.material : f.material,
+        details: filled.has('details') ? d.details.join('\n') : f.details,
+        variants: keepVariants ? f.variants : d.colors.flatMap((c) => d.sizes.map((size) => ({ color: c.name, colorHex: c.hex, size, stock: stockOf(c.name, size) }))),
         photos: f.photos.map((p) => {
           const tag = d.images.find((i) => i.assetId === p.assetId);
           return tag ? { ...p, color: tag.color, alt: tag.alt } : p;
@@ -160,11 +190,34 @@ function ProductEditor({ id }: { id: string }) {
     setPreview(0);
     if (!form.price) {
       setNeedsPrice(true);
-      setTimeout(() => priceRef.current?.focus(), 50);
+      // Don't yank the page away from the photos after an automatic draft; the Pricing card is highlighted instead.
+      if (!auto) setTimeout(() => priceRef.current?.focus(), 50);
     }
   };
 
+  /** Plain-language checks before saving, shown on the fields themselves. */
+  const check = (): Record<string, string> => {
+    const e: Record<string, string> = {};
+    if (form.name.trim().length < 2) e.name = 'Give the product a name';
+    if (form.description.trim().length < 10) e.description = 'Write a short description (at least 10 characters)';
+    if (!form.price.trim() || Number.isNaN(Number(form.price)) || Number(form.price) < 0) e.priceCents = 'Set a price';
+    if (!form.categoryId) e.categoryId = 'Pick a category';
+    if (!form.variants.length) e.variants = 'Add at least one colour and size';
+    else if (form.variants.some((v) => !v.color.trim() || !v.size.trim())) e.variants = 'Every row needs a colour and a size';
+    return e;
+  };
+
   const save = async () => {
+    const problems = check();
+    if (Object.keys(problems).length) {
+      setErrors(problems);
+      if (problems.priceCents) setNeedsPrice(true);
+      const first = Object.keys(problems)[0]!;
+      revealField(first === 'name' ? nameRef.current : first === 'description' ? descRef.current : first === 'priceCents' ? priceRef.current : null);
+      const canAi = aiEnabled && form.photos.length > 0 && (problems.name || problems.description);
+      toast.error(Object.values(problems)[0]!, canAi ? { action: { label: 'Fill with AI', onClick: () => setAiTrigger(Date.now()) } } : undefined);
+      return;
+    }
     setSaving(true);
     setErrors({});
     const body = {
@@ -174,13 +227,6 @@ function ProductEditor({ id }: { id: string }) {
       variants: form.variants.map((v) => ({ ...v, stock: Number(v.stock) })),
       images: form.photos.map((p) => ({ assetId: p.assetId, color: p.color, alt: p.alt })),
     };
-    if (!form.price || Number.isNaN(body.priceCents)) {
-      setSaving(false);
-      setErrors({ priceCents: 'Set a price' });
-      setNeedsPrice(true);
-      priceRef.current?.focus();
-      return;
-    }
     try {
       if (isNew) {
         const r = await api<{ product: ProductDetail }>('/admin/products', { method: 'POST', body });
@@ -303,11 +349,20 @@ function ProductEditor({ id }: { id: string }) {
           <section className={panel}>
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="text-lg font-semibold tracking-tight">Photos</h2>
-              <p className="text-[12px] text-stone">First photo is the main one · tag photos by colour so swatches switch them</p>
+              <p className="text-[12px] text-stone">First photo is the cover</p>
             </div>
-            <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_280px]">
+            <div className="mt-4 grid items-start gap-4 lg:grid-cols-[1fr_280px]">
               <PhotoManager photos={form.photos} onChange={(photos) => patch({ photos })} colors={colours.map(([n]) => n)} onUploaded={onUploaded} disabled={!canEdit} />
-              <AiAssist assetIds={form.photos.map((p) => p.assetId)} preview={form.photos[0]} onDraft={applyDraft} highlight={aiFirst && isNew} />
+              <AiAssist
+                assetIds={form.photos.map((p) => p.assetId)}
+                preview={form.photos[0]}
+                onDraft={applyDraft}
+                highlight={aiFirst && isNew}
+                trigger={aiTrigger}
+                onStatus={setAiEnabled}
+                autoFill={autoFill}
+                onAutoFillChange={isNew ? changeAutoFill : undefined}
+              />
             </div>
           </section>
 
@@ -316,11 +371,13 @@ function ProductEditor({ id }: { id: string }) {
             <h2 className="text-lg font-semibold tracking-tight sm:col-span-2">Details</h2>
             <AiGlow token={glow('name')}>
               <Field
+                ref={nameRef}
                 label="Name"
                 value={form.name}
                 onChange={(e) => {
                   patch({ name: e.target.value, slug: isNew ? slugify(e.target.value) : form.slug });
                   if (isNew) setSlugFix(null);
+                  clearError('name');
                 }}
                 error={errors.name}
               />
@@ -369,15 +426,30 @@ function ProductEditor({ id }: { id: string }) {
             <div className="sm:col-span-2">
               <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="desc">Description</label>
               <AiGlow token={glow('description')} delay={0.24}>
-                <textarea id="desc" rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} className={cn(textarea, 'block')} />
+                <textarea
+                  ref={descRef}
+                  id="desc"
+                  rows={3}
+                  value={form.description}
+                  placeholder="One short sentence: what it is and why it's good"
+                  aria-invalid={!!errors.description || undefined}
+                  onChange={(e) => {
+                    set('description', e.target.value);
+                    clearError('description');
+                  }}
+                  className={cn(textarea, 'block placeholder:text-stone/60', errors.description && 'border-danger/60')}
+                />
               </AiGlow>
-              {errors.description && <p className="px-4 pt-1 text-[12px] text-danger">{errors.description}</p>}
+              <div className="flex justify-between gap-3 px-4 pt-1 text-[12px]">
+                <span className="text-danger">{errors.description}</span>
+                <span className={cn('tabular-nums', form.description.length > 180 ? 'text-amber-700' : 'text-stone/70')}>{form.description.trim().length} / 180</span>
+              </div>
             </div>
             <AiGlow token={glow('material')} delay={0.3} className="self-end">
               <Field label="Material" value={form.material} onChange={(e) => set('material', e.target.value)} />
             </AiGlow>
             <div>
-              <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="details">Details (one per line)</label>
+              <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="details">Details (one per line, 3 is plenty)</label>
               <AiGlow token={glow('details')} delay={0.36}>
                 <textarea id="details" rows={3} value={form.details} onChange={(e) => set('details', e.target.value)} className={cn(textarea, 'block p-3 text-[14px]')} />
               </AiGlow>
@@ -396,7 +468,7 @@ function ProductEditor({ id }: { id: string }) {
           <section className={cn(panel, 'grid gap-3 sm:grid-cols-2', needsPrice && !form.price && 'ring-2 ring-sage')}>
             <div className="sm:col-span-2">
               <h2 className="text-lg font-semibold tracking-tight">Pricing</h2>
-              <p className="text-[12px] text-stone">{needsPrice && !form.price ? 'AI filled in the listing. Set your price to finish.' : 'Set by you. AI never sets prices.'}</p>
+              <p className="text-[12px] text-stone">{needsPrice && !form.price ? 'Last step: set your price.' : 'Always set by you, never by AI.'}</p>
             </div>
             {priceGuide && canEdit && (
               <PriceGuideHint
@@ -410,7 +482,17 @@ function ProductEditor({ id }: { id: string }) {
               />
             )}
             <AiGlow token={priceToken}>
-              <Field ref={priceRef} label="Price (USD)" inputMode="decimal" value={form.price} onChange={(e) => set('price', e.target.value)} error={errors.priceCents} />
+              <Field
+                ref={priceRef}
+                label="Price (USD)"
+                inputMode="decimal"
+                value={form.price}
+                onChange={(e) => {
+                  set('price', e.target.value);
+                  clearError('priceCents');
+                }}
+                error={errors.priceCents}
+              />
             </AiGlow>
             <Field label="Compare-at price (optional)" inputMode="decimal" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} hint="Shows the item as on sale" />
           </section>

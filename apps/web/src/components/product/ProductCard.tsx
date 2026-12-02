@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Plus } from 'lucide-react';
 import type { ProductListItem } from '@/lib/types';
@@ -34,6 +34,13 @@ export function ProductCard({
   const firstInStock =
     product.colors.find((c) => preferColors.includes(c.name) && c.inStock) ?? product.colors.find((c) => c.inStock) ?? product.colors[0];
   const [color, setColor] = useState(firstInStock?.name ?? '');
+  // Cards stay mounted while filters change, so follow the colour filter when it changes ("Blue" → show the Navy one).
+  const preferKey = preferColors.join('|');
+  useEffect(() => {
+    const hit = product.colors.find((c) => preferColors.includes(c.name) && c.inStock);
+    if (hit) setColor(hit.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferKey, product.id]);
   const [hover, setHover] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
   const artRef = useRef<HTMLDivElement>(null);

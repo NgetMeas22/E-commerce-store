@@ -47,7 +47,16 @@ export type Category = { id: string; slug: string; name: string; tagline: string
 
 export type Pagination = { page: number; limit: number; total: number; pages: number };
 
-export type Facets = { colors: Color[]; sizes: string[]; price: { min: number; max: number } };
+export type ColorFamily = { key: string; label: string; hex: string; colors: string[] };
+export type Facets = {
+  colors: Color[];
+  sizes: string[];
+  price: { min: number; max: number };
+  /** Colours grouped into families (Blue = Navy, Indigo, Cobalt…). */
+  colorFamilies?: ColorFamily[];
+  /** Sizes grouped by what they measure (Clothing, Waist, Shoes, One size). */
+  sizeGroups?: { label: string; sizes: string[] }[];
+};
 
 export type Role = 'CUSTOMER' | 'STAFF' | 'ADMIN' | 'SUPER_ADMIN';
 

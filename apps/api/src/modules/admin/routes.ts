@@ -84,12 +84,12 @@ const imageInput = z.object({
 });
 
 const productSchema = z.object({
-  name: z.string().trim().min(2).max(120),
+  name: z.string().trim().min(2, 'Give the product a name').max(120),
   slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lowercase letters, numbers and dashes').max(120),
-  description: z.string().trim().min(10).max(4000),
-  priceCents: z.number().int().min(0),
+  description: z.string().trim().min(10, 'Write a short description (at least 10 characters)').max(4000),
+  priceCents: z.number({ error: 'Set a price' }).int().min(0, 'Price can’t be negative'),
   compareAtCents: z.number().int().min(0).nullable().optional(),
-  categoryId: z.string().min(1),
+  categoryId: z.string().min(1, 'Pick a category'),
   art: z.string().min(1).max(40),
   material: z.string().max(200).nullable().optional(),
   details: z.array(z.string().max(200)).max(20).default([]),

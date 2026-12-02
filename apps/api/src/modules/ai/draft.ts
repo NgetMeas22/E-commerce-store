@@ -25,24 +25,28 @@ export type DraftInput = {
   hint?: string;
   /** Products already in the store, so the model can say when the photos look like one of them. */
   existingProducts?: { name: string; categorySlug: string }[];
+  /** A few saved listings from this store: the model copies their voice and length (owner edits to past drafts included). */
+  examples?: { name: string; categorySlug: string; description: string; material: string | null; details: string[] }[];
+  /** Colour names the store already uses, so new products reuse them and the shop's colour filter stays tidy. */
+  palette?: { name: string; hex: string }[];
 };
 
 function draftSchema(categorySlugs: string[]) {
   return z.object({
-    name: z.string().describe('Short product name, 1-3 words, no brand, e.g. "Linen Shirt"'),
-    description: z.string().describe('One or two sentences in the store voice'),
+    name: z.string().describe('1-3 words naming what the item is. No colour, no brand. e.g. "Oxford Shirt"'),
+    description: z.string().describe('ONE plain sentence, 8-22 words: what it is, the key material or detail, how it wears'),
     categorySlug: categorySlugs.length ? z.enum(categorySlugs as [string, ...string[]]) : z.string(),
     art: z.enum(ART_KINDS).describe('Closest illustration kind, used when a photo is unavailable'),
-    material: z.string().describe('Best guess at the material; empty string if you cannot tell'),
-    details: z.array(z.string()).describe('3-4 short product facts, each under 40 characters'),
+    material: z.string().describe('1-3 words, e.g. "Cotton oxford"; empty string if you cannot tell'),
+    details: z.array(z.string()).describe('Exactly 3 short facts, 2-5 words each, no full stops, e.g. "Button-down collar"'),
     sizeSystem: z.enum(Object.keys(SIZE_SYSTEMS) as [keyof typeof SIZE_SYSTEMS, ...(keyof typeof SIZE_SYSTEMS)[]]),
     colors: z
-      .array(z.object({ name: z.string().describe('Store-friendly colour name, e.g. "Sand"'), hex: z.string().describe('#RRGGBB of the product itself, not the background') }))
+      .array(z.object({ name: z.string().describe('Reuse a store colour name when the shade matches, else a simple common name, e.g. "Navy"'), hex: z.string().describe('#RRGGBB of the product itself, not the background') }))
       .describe('One entry per distinct colourway visible across the photos'),
     images: z
-      .array(z.object({ index: z.number().int(), color: z.string().describe('Name from colors that this photo shows'), alt: z.string().describe('Concise alt text') }))
+      .array(z.object({ index: z.number().int(), color: z.string().describe('Name from colors that this photo shows'), alt: z.string().describe('Short alt text, under 10 words') }))
       .describe('One entry per photo, in the order given'),
-    notes: z.string().describe('Anything the uploader should double-check (guesses, unclear details); empty string if none'),
+    notes: z.string().describe('At most one short sentence the owner should double-check; empty string if none'),
   });
 }
 
@@ -50,20 +54,26 @@ export type RawDraft = z.infer<ReturnType<typeof draftSchema>>;
 export type DraftGenerator = (input: DraftInput) => Promise<RawDraft>;
 
 const SYSTEM = `You write product listings for KRAMA, a calm, premium clothing and accessories store.
-You receive photos of one product that a shop owner just uploaded. Fill in the listing so the owner only has to review it and set a price.
+You get photos of ONE product a shop owner just uploaded. Fill in the listing so the owner only reviews it and sets a price.
 
-Voice: plain and specific, no hype, no emoji, no superlatives. Examples of KRAMA descriptions:
-- "The tee everything else is built around. Mid-weight organic cotton with a clean crew neck that keeps its shape wash after wash."
-- "A compact sling for phone, keys and wallet. Wear it across the body or on the shoulder."
+KEEP IT SHORT AND EASY TO SCAN
+- name: 1-3 words naming what the item is. No colour, no brand. ("Oxford Shirt", "Chelsea Boot", "Canvas Tote")
+- description: ONE sentence, 8-22 words. What it is, the key material or detail, how it wears.
+- material: 1-3 words ("Cotton oxford", "Suede", "Recycled nylon"). Empty if you can't tell.
+- details: exactly 3 facts, 2-5 words each, no full stops ("Button-down collar", "Single chest pocket", "Curved hem").
+- notes: at most one short sentence to double-check. Empty if nothing.
 
-Rules:
-- Describe only what the photos show or what is a safe inference. Put any guess the owner should verify (material, fit, measurements) in notes.
-- Never invent prices, brand names, certifications or care claims.
-- If several photos show the same product in different colours, list each colourway once and tag each photo with its colour.
-- Colour hex values must describe the product, not the background or lighting.
-- If the photos are not of a sellable product, still return your best attempt and explain the problem in notes.
-- Name the product by what it is, not its colour ("Oxford Shirt", not "Navy Oxford Shirt"); colours go in colors.
-- You get a list of products already in the store. If the photos look like one of them (the same item, perhaps in a new colour), use that product's exact name and say so in notes, e.g. "Looks like the existing Oxford Shirt in a new colour."`;
+BE ACCURATE
+- Look closely before writing: collar and neckline, closures, pockets, cuffs, hem, seams, sole, hardware, texture.
+- Use the precise item word: oxford vs poplin shirt, crew vs v-neck, hoodie vs sweatshirt, chino vs trouser, chelsea vs desert boot, tote vs shopper.
+- Describe only what the photos show or a safe inference. Guesses about fabric, fit or measurements go in notes.
+- Never invent prices, certifications, care claims or brand names. If a third-party logo or brand is visible, don't name it; write "Visible brand logo: check you can sell it." in notes.
+- Colours describe the product, not the background, shadows or lighting. Reuse a name from the store's colour list when the shade matches; otherwise use a simple common name (Navy, Olive, Stone, Ecru). Hex must be the product's real colour.
+- One colours entry per distinct colourway across the photos; tag every photo with its colour.
+- sizeSystem: tops, knitwear, outerwear, joggers -> apparel; jeans, chinos, tailored trousers -> waist; shoes -> shoes; bags, watches, hats, sunglasses, belts -> one-size.
+- If the photos match a product already in the store (the same item, maybe a new colour), use that product's exact name and write "Looks like the existing <name> in a new colour." in notes.
+- Match the voice and length of the store's example listings. No hype, no emoji, no superlatives or filler ("perfect", "ultimate", "elevate", "must-have", "effortless", "timeless", "staple", "versatile").
+- If the photos are not of a sellable product, still return your best attempt and explain the problem in notes.`;
 
 /** Existing catalogue, grouped by category and capped, for the duplicate check. */
 const catalogLines = (existing: NonNullable<DraftInput['existingProducts']>) => {
@@ -72,12 +82,19 @@ const catalogLines = (existing: NonNullable<DraftInput['existingProducts']>) => 
   return [...byCategory].map(([slug, names]) => `  ${slug}: ${names.join(', ')}`).join('\n');
 };
 
-const instructions = ({ images, categories, hint, existingProducts }: DraftInput) =>
+const exampleLines = (examples: NonNullable<DraftInput['examples']>) =>
+  examples
+    .map((e) => `  - ${e.name} (${e.categorySlug}): "${e.description}" | material: ${e.material || '-'} | details: ${e.details.slice(0, 3).join('; ')}`)
+    .join('\n');
+
+export const instructions = ({ images, categories, hint, existingProducts, examples, palette }: DraftInput) =>
   `Categories (use one slug): ${categories.map((c) => `${c.slug} (${c.name})`).join(', ')}\n` +
   `Number of photos: ${images.length} (indexes 0-${images.length - 1})\n` +
+  (examples?.length ? `Saved listings from this store (copy this voice and length):\n${exampleLines(examples)}\n` : '') +
+  (palette?.length ? `Store colour names: ${palette.map((c) => `${c.name} ${c.hex}`).join(', ')}\n` : '') +
   (existingProducts?.length ? `Products already in the store:\n${catalogLines(existingProducts)}\n` : '') +
-  (hint ? `Note from the uploader: ${hint}\n` : '') +
-  'Write the listing.';
+  (hint ? `Note from the uploader (trust it over your guesses): ${hint}\n` : '') +
+  'Write the listing. Keep it short.';
 
 const keyRejected = () => new HttpError(503, `The AI key was rejected. Check ${config.ai.keyVar} in apps/api/.env.`, 'AI_AUTH');
 const busy = () => new HttpError(429, 'The AI is busy right now. Try again in a minute.', 'AI_RATE_LIMITED');

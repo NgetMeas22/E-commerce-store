@@ -191,6 +191,42 @@ export async function catalogNamesForPrompt(max = 80) {
   return rows.map((r) => ({ name: r.name, categorySlug: r.category.slug }));
 }
 
+/**
+ * A few of the store's own saved listings, used as style examples for AI drafts. Recently saved products come
+ * first, so the owner's edits to earlier drafts teach the next ones. One per category, short ones only.
+ */
+export async function styleExamples(max = 4) {
+  const rows = await prisma.product.findMany({
+    where: { active: true },
+    select: { name: true, description: true, material: true, details: true, category: { select: { slug: true } } },
+    orderBy: { updatedAt: 'desc' },
+    take: 60,
+  });
+  const seen = new Set<string>();
+  const picked: { name: string; categorySlug: string; description: string; material: string | null; details: string[] }[] = [];
+  for (const r of rows) {
+    if (seen.has(r.category.slug) || r.description.length > 200 || r.description.length < 20 || r.details.length < 2) continue;
+    seen.add(r.category.slug);
+    picked.push({ name: r.name, categorySlug: r.category.slug, description: r.description, material: r.material, details: r.details });
+    if (picked.length >= max) break;
+  }
+  return picked;
+}
+
+/** Colour names the store already uses (most used first), so drafts reuse them. */
+export async function storePalette(max = 48) {
+  const rows = await prisma.productVariant.groupBy({
+    by: ['color', 'colorHex'],
+    where: { product: { active: true } },
+    _count: { _all: true },
+    orderBy: { _count: { color: 'desc' } },
+    take: 400,
+  });
+  const byName = new Map<string, { name: string; hex: string }>();
+  for (const r of rows) if (!byName.has(r.color.toLowerCase())) byName.set(r.color.toLowerCase(), { name: r.color, hex: r.colorHex });
+  return [...byName.values()].slice(0, max);
+}
+
 /* ---------- Price guide ---------- */
 
 export type PriceGuide = { categoryId: string; categoryName: string; minCents: number; maxCents: number; medianCents: number; count: number };

@@ -11,7 +11,8 @@ import { storage } from '../../lib/storage.js';
 import { requirePermission, userId } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { aiAvailable, generateDraft, SIZE_SYSTEMS } from '../ai/draft.js';
-import { catalogNamesForPrompt, findSimilarProducts, freeSlug, priceGuideFor, slugCandidates } from './catalog-tools.js';
+import { catalogNamesForPrompt, findSimilarProducts, freeSlug, priceGuideFor, slugCandidates, storePalette, styleExamples } from './catalog-tools.js';
+import { clip, shortDescription, shortDetails, snapColourName, stripLeadingColour } from '../ai/tidy.js';
 
 export const mediaRouter = Router();
 
@@ -87,9 +88,11 @@ mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, re
   const assets = await prisma.mediaAsset.findMany({ where: { id: { in: data.assetIds } } });
   const ordered = data.assetIds.map((aid) => assets.find((a) => a.id === aid)).filter((a) => !!a);
   if (ordered.length !== data.assetIds.length) throw badRequest('One of the photos no longer exists. Upload it again.');
-  const [categories, existingProducts] = await Promise.all([
+  const [categories, existingProducts, examples, palette] = await Promise.all([
     prisma.category.findMany({ orderBy: { sortOrder: 'asc' }, select: { id: true, slug: true, name: true } }),
     catalogNamesForPrompt(),
+    styleExamples(),
+    storePalette(),
   ]);
 
   const raw = await generateDraft({
@@ -97,20 +100,28 @@ mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, re
     categories,
     hint: data.hint,
     existingProducts,
+    examples,
+    palette,
   });
 
-  // Normalise: valid hexes, unique colour names, image tags that point at a known colour.
+  // Normalise: valid hexes, the store's spelling of known colours, unique names, image tags that point at a known colour.
   const colors: { name: string; hex: string }[] = [];
+  const finalName = new Map<string, string>();
   for (const c of raw.colors.slice(0, 8)) {
-    const name = c.name.trim().slice(0, 40) || nearestColorName(ordered[0]!.dominantHex);
+    const name = snapColourName(c.name.slice(0, 40), palette) || nearestColorName(ordered[0]!.dominantHex);
     const m = HEX.exec(c.hex.trim());
     const hex = m ? `#${m[1]!.toUpperCase()}` : ordered[0]!.dominantHex;
+    finalName.set(c.name.trim().toLowerCase(), name);
     if (!colors.some((x) => x.name.toLowerCase() === name.toLowerCase())) colors.push({ name, hex });
   }
   if (!colors.length) colors.push({ name: nearestColorName(ordered[0]!.dominantHex), hex: ordered[0]!.dominantHex });
-  const colorNamed = (n: string) => colors.find((c) => c.name.toLowerCase() === n.trim().toLowerCase())?.name ?? null;
+  const colorNamed = (n: string) => {
+    const mapped = finalName.get(n.trim().toLowerCase()) ?? n.trim();
+    return colors.find((c) => c.name.toLowerCase() === mapped.toLowerCase())?.name ?? null;
+  };
 
-  const name = raw.name.trim().slice(0, 120) || 'New product';
+  // Short, scannable text whatever the model returned.
+  const name = clip(stripLeadingColour(raw.name, [...colors.map((c) => c.name), ...raw.colors.map((c) => c.name)]), 60) || 'New product';
   const categoryId = categories.find((c) => c.slug === raw.categorySlug)?.id ?? categories[0]?.id ?? null;
   // A slug no product uses yet (so "Create product" can't collide), plus look-alikes and the category's price range.
   const [slug, similar, priceGuide] = await Promise.all([
@@ -123,18 +134,18 @@ mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, re
     draft: {
       name,
       slug,
-      description: raw.description.trim().slice(0, 4000),
+      description: shortDescription(raw.description),
       categoryId,
       art: raw.art,
-      material: raw.material.trim().slice(0, 200),
-      details: raw.details.map((d) => d.trim().slice(0, 200)).filter(Boolean).slice(0, 8),
+      material: clip(raw.material, 40),
+      details: shortDetails(raw.details),
       colors,
       sizes: [...SIZE_SYSTEMS[raw.sizeSystem]],
       images: ordered.map((a, i) => {
         const tag = raw.images.find((x) => x.index === i);
-        return { assetId: a.id, color: tag ? colorNamed(tag.color) : null, alt: tag?.alt.trim().slice(0, 200) || null };
+        return { assetId: a.id, color: tag ? colorNamed(tag.color) : null, alt: tag ? clip(tag.alt, 120) || null : null };
       }),
-      notes: raw.notes.trim(),
+      notes: clip(raw.notes, 200),
       /** Existing products that look like this one (same category first). */
       similar: similar.map(({ score: _score, ...s }) => s),
       /** Price range of similar items in the store. A guide only: the owner always sets the price. */

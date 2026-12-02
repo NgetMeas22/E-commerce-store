@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma, type Prisma } from '../../lib/prisma.js';
 import { csv, query } from '../../lib/validate.js';
 import { notFound } from '../../lib/http.js';
+import { COLOR_FAMILIES, colorFamily } from '../../lib/colors.js';
 import { productListInclude, serializeDetailProduct, serializeListProduct, sortSizes } from './serialize.js';
 
 export const catalogRouter = Router();
@@ -99,17 +100,46 @@ catalogRouter.get('/products/facets', async (req, res) => {
   const q = query(req, z.object({ category: z.string().optional(), q: z.string().optional() }));
   const where = buildWhere({ ...q, sort: 'featured', page: 1, limit: 1 });
   const [variants, price] = await Promise.all([
-    prisma.productVariant.findMany({ where: { product: where }, select: { color: true, colorHex: true, size: true } }),
+    prisma.productVariant.findMany({ where: { product: where }, select: { color: true, colorHex: true, size: true, product: { select: { art: true } } } }),
     prisma.product.aggregate({ where, _min: { priceCents: true }, _max: { priceCents: true } }),
   ]);
   const colors = new Map<string, string>();
   for (const v of variants) colors.set(v.color, v.colorHex);
+  const colorList = [...colors.entries()].map(([name, hex]) => ({ name, hex })).sort((a, b) => a.name.localeCompare(b.name));
+
+  // Sizes grouped by what they measure, so "36" the waist and "39" the shoe don't sit in one long row.
+  const groupOf = (size: string, art: string) => {
+    if (/one size/i.test(size)) return 'One size';
+    if (SHOE_ARTS.has(art)) return 'Shoes (EU)';
+    if (/^\d+$/.test(size)) return 'Waist';
+    return 'Clothing';
+  };
+  const bySystem = new Map<string, Set<string>>();
+  for (const v of variants) {
+    const g = groupOf(v.size, v.product.art);
+    bySystem.set(g, (bySystem.get(g) ?? new Set()).add(v.size));
+  }
+  const sizeGroups = SIZE_GROUP_ORDER.filter((g) => bySystem.has(g)).map((label) => ({ label, sizes: sortSizes([...bySystem.get(label)!]) }));
+
+  // Colours grouped into families (Blue = Navy, Indigo, Cobalt, Sky…) for a short, scannable filter.
+  const families = new Map<string, string[]>();
+  for (const c of colorList) {
+    const key = colorFamily(c.name, c.hex);
+    families.set(key, [...(families.get(key) ?? []), c.name]);
+  }
+  const colorFamilies = COLOR_FAMILIES.filter((f) => families.has(f.key)).map((f) => ({ ...f, colors: families.get(f.key)! }));
+
   res.json({
-    colors: [...colors.entries()].map(([name, hex]) => ({ name, hex })).sort((a, b) => a.name.localeCompare(b.name)),
+    colors: colorList,
+    colorFamilies,
     sizes: sortSizes(variants.map((v) => v.size)),
+    sizeGroups,
     price: { min: price._min.priceCents ?? 0, max: price._max.priceCents ?? 0 },
   });
 });
+
+const SHOE_ARTS = new Set(['sneaker', 'runner', 'boot']);
+const SIZE_GROUP_ORDER = ['Clothing', 'Waist', 'Shoes (EU)', 'One size'];
 
 catalogRouter.get('/products/:slug', async (req, res) => {
   const product = await prisma.product.findUnique({ where: { slug: String(req.params.slug) }, include: productListInclude });
