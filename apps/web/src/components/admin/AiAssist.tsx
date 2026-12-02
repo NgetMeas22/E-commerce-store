@@ -22,6 +22,7 @@ type Phase = 'idle' | 'busy' | 'finishing' | 'done';
 type Preview = { url: string; blurDataUrl: string | null } | null | undefined;
 /** `auto`: started by an upload or a missing field, so it only fills what's still empty. `manual`: the button, fills everything. */
 export type DraftMode = 'auto' | 'manual';
+export type AiStatus = { enabled: boolean; cutout?: { enabled: boolean; ready: boolean; model: string | null } };
 
 /**
  * "Fill in with AI": sends the first photos to the API, which asks the configured model to draft the listing.
@@ -44,8 +45,8 @@ export function AiAssist({
   highlight?: boolean;
   /** Change this number to start an automatic draft (e.g. right after photos upload). */
   trigger?: number;
-  /** Reports whether AI is configured, so the page can offer it. */
-  onStatus?: (enabled: boolean) => void;
+  /** Reports what's configured (AI drafts, background removal), so the page can offer it. */
+  onStatus?: (status: AiStatus) => void;
   /** "Auto-fill when photos are added" switch. */
   autoFill?: boolean;
   onAutoFillChange?: (on: boolean) => void;
@@ -61,15 +62,15 @@ export function AiAssist({
   const dark = !!highlight;
 
   useEffect(() => {
-    api<{ enabled: boolean; provider: 'gemini' | 'anthropic' | null }>('/admin/ai/status')
+    api<AiStatus & { provider: 'gemini' | 'anthropic' | null }>('/admin/ai/status')
       .then((r) => {
         setEnabled(r.enabled);
         setProvider(r.provider);
-        onStatus?.(r.enabled);
+        onStatus?.(r);
       })
       .catch(() => {
         setEnabled(false);
-        onStatus?.(false);
+        onStatus?.({ enabled: false });
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

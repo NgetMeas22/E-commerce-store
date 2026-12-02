@@ -75,4 +75,14 @@ export const config = {
   },
   /** AI product drafts: Claude (ANTHROPIC_API_KEY) or Gemini (GEMINI_API_KEY); off when neither is set. */
   ai: resolveAiConfig(process.env),
+  /**
+   * Background removal for product photos. Runs an open-source segmentation model on this server
+   * (no API key, nothing leaves the machine). The model file is downloaded once into `models/`.
+   */
+  cutout: {
+    enabled: process.env.BG_REMOVAL !== 'off',
+    /** isnet-general-use (~180 MB, best edges) or u2netp (~5 MB, faster, softer edges). */
+    model: process.env.BG_MODEL === 'u2netp' ? ('u2netp' as const) : ('isnet-general-use' as const),
+    dir: path.resolve(apiRoot, process.env.MODEL_DIR ?? 'models'),
+  },
 } as const;

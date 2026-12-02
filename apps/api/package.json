@@ -17,7 +17,8 @@
     "db:demo-orders": "tsx prisma/manage-demo-orders.ts",
     "db:studio": "prisma studio",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "models": "tsx scripts/download-models.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",
@@ -34,6 +35,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.2",
+    "onnxruntime-node": "^1.31.1",
     "otplib": "^13.6.0",
     "pg": "^8.23.1",
     "pino": "^10.4.0",

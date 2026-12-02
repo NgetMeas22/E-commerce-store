@@ -41,6 +41,30 @@ export function ProductMedia({
   const photo = image === undefined ? pickImage(product.images, color) : image;
   const label = title ?? (color ? `${product.name} in ${color}` : product.name);
   if (!photo) return <ProductArt kind={product.art} color={hex} shadow={shadow} title={title} className={className} />;
+  if (photo.transparent) {
+    // Cut-out: floats like the drawn art, a little inset, with the same soft floor shadow.
+    return (
+      <span className={cn('relative block h-full w-full', className)}>
+        {shadow !== false && (
+          <span aria-hidden className="pointer-events-none absolute inset-x-[20%] bottom-[1%] h-[4%] rounded-[50%] bg-[radial-gradient(closest-side,rgba(40,32,22,.2),rgba(40,32,22,0))]" />
+        )}
+        <span className="absolute inset-x-[4%] bottom-[5%] top-[2%] block">
+          <Image
+            src={photo.url}
+            alt={photo.alt ?? label}
+            fill
+            sizes={sizes}
+            loader={uploadLoader}
+            preload={priority}
+            placeholder={photo.blurDataUrl ? 'blur' : 'empty'}
+            blurDataURL={photo.blurDataUrl ?? undefined}
+            className="object-contain drop-shadow-[0_14px_14px_rgba(40,30,20,.16)]"
+            draggable={false}
+          />
+        </span>
+      </span>
+    );
+  }
   return (
     <span className={cn('relative block h-full w-full', className)}>
       <Image
@@ -81,8 +105,9 @@ export function ProductThumb({
   className?: string;
 }) {
   const photo = typeof src === 'string' ? { url: src, blurDataUrl: null } : src;
+  const cut = !!src && typeof src === 'object' && src.transparent;
   return (
-    <span className={cn('relative block shrink-0 overflow-hidden rounded-xl bg-paper-deep', !photo && 'p-1', className)}>
+    <span className={cn('relative block shrink-0 overflow-hidden rounded-xl bg-paper-deep', (!photo || cut) && 'p-1', className)}>
       {photo ? (
         <Image
           src={photo.url}
@@ -92,7 +117,7 @@ export function ProductThumb({
           loader={uploadLoader}
           placeholder={photo.blurDataUrl ? 'blur' : 'empty'}
           blurDataURL={photo.blurDataUrl ?? undefined}
-          className="object-cover"
+          className={cut ? 'object-contain p-1' : 'object-cover'}
         />
       ) : (
         <ProductArt kind={art} color={hex} shadow={false} />

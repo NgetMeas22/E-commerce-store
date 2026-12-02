@@ -2,8 +2,8 @@
 
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
-import { Reorder, useDragControls } from 'motion/react';
-import { ClipboardPaste, GripVertical, ImagePlus, Star, X } from 'lucide-react';
+import { Reorder, motion, useDragControls } from 'motion/react';
+import { ClipboardPaste, GripVertical, ImagePlus, Star, Undo2, Wand2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, uploadFiles, errorMessage } from '@/lib/api';
 import { uploadLoader } from '@/lib/media';
@@ -18,6 +18,10 @@ export type EditorPhoto = {
   transparent: boolean;
   color: string | null;
   alt: string | null;
+  /** The upload this cut-out was made from (this session only), so "Original" can switch back. */
+  original?: { assetId: string; url: string; blurDataUrl: string | null } | null;
+  /** Background removal running for this photo. */
+  working?: boolean;
 };
 
 const MAX_BYTES = 12 * 1024 * 1024;
@@ -34,18 +38,74 @@ export function PhotoManager({
   colors,
   onUploaded,
   disabled,
+  cutout = false,
 }: {
   photos: EditorPhoto[];
   onChange: (next: EditorPhoto[]) => void;
   colors: string[];
   onUploaded?: (assets: UploadedAsset[]) => void;
   disabled?: boolean;
+  /** Background removal is available on the server. */
+  cutout?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const latest = useRef(photos);
   latest.current = photos;
+  // "Remove backgrounds automatically", remembered per browser.
+  const [autoCutout, setAutoCutout] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('krama.autoCutout') === 'off') setAutoCutout(false);
+    } catch {}
+  }, []);
+  const changeAutoCutout = (on: boolean) => {
+    setAutoCutout(on);
+    try {
+      localStorage.setItem('krama.autoCutout', on ? 'on' : 'off');
+    } catch {}
+  };
+
+  /** Update one photo by its current asset id, against the latest list (uploads and cut-outs finish out of order). */
+  const patchPhoto = (assetId: string, patch: Partial<EditorPhoto>) => {
+    latest.current = latest.current.map((p) => (p.assetId === assetId ? { ...p, ...patch } : p));
+    onChange(latest.current);
+  };
+
+  /** Make a cut-out: the server returns a new transparent asset; the original is kept for "Original". */
+  const removeBackground = async (assetId: string, quiet = false) => {
+    const photo = latest.current.find((p) => p.assetId === assetId);
+    if (!photo || photo.transparent || photo.working) return;
+    patchPhoto(assetId, { working: true });
+    try {
+      const r = await api<{ asset: UploadedAsset; unchanged?: boolean }>(`/admin/uploads/${assetId}/cutout`, { method: 'POST' });
+      const a = r.asset;
+      patchPhoto(assetId, {
+        assetId: a.id,
+        url: a.url,
+        blurDataUrl: a.blurDataUrl,
+        transparent: a.transparent,
+        working: false,
+        original: r.unchanged ? photo.original : { assetId: photo.assetId, url: photo.url, blurDataUrl: photo.blurDataUrl },
+      });
+    } catch (e) {
+      patchPhoto(assetId, { working: false });
+      if (!quiet || !(e instanceof Error && /couldn.t find/i.test(e.message))) toast.error(errorMessage(e));
+    }
+  };
+
+  /** Back to the uploaded photo; the cut-out file is cleaned up (the API keeps it if a saved product uses it). */
+  const restoreOriginal = (photo: EditorPhoto) => {
+    if (!photo.original) return;
+    const cut = photo.assetId;
+    patchPhoto(cut, { ...photo.original, transparent: false, original: null });
+    api(`/admin/uploads/${cut}`, { method: 'DELETE' }).catch(() => undefined);
+  };
+
+  const removeAll = async () => {
+    for (const p of latest.current.filter((x) => !x.transparent && !x.working)) await removeBackground(p.assetId);
+  };
 
   const addFiles = async (list: FileList | File[]) => {
     const files = [...list].filter((f) => {
@@ -79,6 +139,8 @@ export function PhotoManager({
       }
     }
     if (uploaded.length) onUploaded?.(uploaded);
+    // New photos become cut-outs straight away (photos that are already transparent are left alone).
+    if (cutout && autoCutout) for (const a of uploaded) if (!a.transparent) await removeBackground(a.id, true);
   };
 
   // Paste anywhere on the page: screenshots, or images copied from a website or Photos.
@@ -115,9 +177,11 @@ export function PhotoManager({
 
   const remove = (photo: EditorPhoto) => {
     onChange(photos.filter((p) => p.assetId !== photo.assetId));
-    // Clean up the stored file if no saved product uses it (the API keeps it otherwise).
-    api(`/admin/uploads/${photo.assetId}`, { method: 'DELETE' }).catch(() => undefined);
+    // Clean up the stored files if no saved product uses them (the API keeps them otherwise).
+    for (const id of [photo.assetId, photo.original?.assetId]) if (id) api(`/admin/uploads/${id}`, { method: 'DELETE' }).catch(() => undefined);
   };
+  const withBackground = photos.filter((p) => !p.transparent && !p.working).length;
+  const working = photos.filter((p) => p.working).length;
 
   return (
     <div>
@@ -138,8 +202,8 @@ export function PhotoManager({
         )}
       >
         <ImagePlus className="h-6 w-6 text-stone" />
-        <p className="text-[14px] font-medium">Drop product photos here, or paste with Ctrl+V</p>
-        <p className="text-[12px] text-stone">JPG, PNG, WebP or AVIF · up to 12 MB each · a plain or transparent background looks best</p>
+        <p className="text-[14px] font-medium">Drop photos here, or paste with Ctrl+V</p>
+        <p className="text-[12px] text-stone">JPG, PNG, WebP or AVIF · up to 12 MB{cutout ? ' · backgrounds are removed for you' : ''}</p>
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           <button type="button" onClick={() => input.current?.click()} className="h-9 rounded-full bg-ink px-4 text-[13px] font-medium text-paper hover:bg-black disabled:opacity-40">
             Choose photos
@@ -161,10 +225,49 @@ export function PhotoManager({
         />
       </div>
 
+      {cutout && !disabled && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[12px] text-stone">
+          <label className="flex cursor-pointer items-center gap-2">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoCutout}
+              onClick={() => changeAutoCutout(!autoCutout)}
+              className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', autoCutout ? 'bg-sage' : 'bg-ink/15')}
+            >
+              <span className={cn('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-300', autoCutout ? 'left-[18px]' : 'left-0.5')} />
+            </button>
+            Remove backgrounds automatically
+          </label>
+          {withBackground > 0 && (
+            <button
+              type="button"
+              onClick={removeAll}
+              disabled={working > 0}
+              className="group flex h-8 items-center gap-1.5 rounded-full bg-ink px-3 font-medium text-paper transition hover:-translate-y-0.5 hover:bg-black disabled:opacity-50"
+            >
+              <Wand2 className="h-3.5 w-3.5 transition-transform group-hover:-rotate-12" />
+              {withBackground === 1 ? 'Remove background' : `Remove all ${withBackground} backgrounds`}
+            </button>
+          )}
+        </div>
+      )}
+
       {(photos.length > 0 || pending > 0) && (
         <Reorder.Group axis="x" values={photos} onReorder={onChange} className="no-scrollbar -mx-1 mt-3 flex gap-3 overflow-x-auto px-1 pb-2 pt-1" aria-label="Product photos">
           {photos.map((p, i) => (
-            <PhotoTile key={p.assetId} photo={p} main={i === 0} colors={colors} onChange={(patch) => onChange(photos.map((x) => (x.assetId === p.assetId ? { ...x, ...patch } : x)))} onRemove={() => remove(p)} onMakeMain={() => onChange([p, ...photos.filter((x) => x !== p)])} />
+            <PhotoTile
+              key={p.assetId}
+              photo={p}
+              main={i === 0}
+              colors={colors}
+              cutout={cutout && !disabled}
+              onChange={(patch) => onChange(photos.map((x) => (x.assetId === p.assetId ? { ...x, ...patch } : x)))}
+              onRemove={() => remove(p)}
+              onMakeMain={() => onChange([p, ...photos.filter((x) => x !== p)])}
+              onCutout={() => removeBackground(p.assetId)}
+              onOriginal={() => restoreOriginal(p)}
+            />
           ))}
           {Array.from({ length: pending }).map((_, i) => (
             <li key={`pending-${i}`} className="flex aspect-[4/5] w-36 shrink-0 flex-col items-center justify-center gap-2 rounded-2xl bg-white/60 text-[12px] text-stone">
@@ -178,25 +281,34 @@ export function PhotoManager({
   );
 }
 
+/** Light checkerboard: shows that a cut-out's background is see-through. */
+const CHECKER = 'bg-[length:14px_14px] [background-image:conic-gradient(rgba(0,0,0,.045)_90deg,transparent_90deg_180deg,rgba(0,0,0,.045)_180deg_270deg,transparent_270deg)]';
+
 function PhotoTile({
   photo,
   main,
   colors,
+  cutout,
   onChange,
   onRemove,
   onMakeMain,
+  onCutout,
+  onOriginal,
 }: {
   photo: EditorPhoto;
   main: boolean;
   colors: string[];
+  cutout: boolean;
   onChange: (patch: Partial<EditorPhoto>) => void;
   onRemove: () => void;
   onMakeMain: () => void;
+  onCutout: () => void;
+  onOriginal: () => void;
 }) {
   const controls = useDragControls();
   return (
-    <Reorder.Item value={photo} dragListener={false} dragControls={controls} className="relative w-36 shrink-0 list-none" whileDrag={{ scale: 1.04, zIndex: 10 }}>
-      <div className={cn('relative aspect-[4/5] overflow-hidden rounded-2xl bg-paper-deep', main && 'ring-2 ring-ink ring-offset-2 ring-offset-paper')}>
+    <Reorder.Item value={photo} dragListener={false} dragControls={controls} className="group/tile relative w-36 shrink-0 list-none" whileDrag={{ scale: 1.04, zIndex: 10 }}>
+      <div className={cn('relative aspect-[4/5] overflow-hidden rounded-2xl bg-paper-deep', photo.transparent && CHECKER, main && 'ring-2 ring-ink ring-offset-2 ring-offset-paper')}>
         <Image
           src={photo.url}
           alt={photo.alt ?? ''}
@@ -205,9 +317,23 @@ function PhotoTile({
           loader={uploadLoader}
           placeholder={photo.blurDataUrl ? 'blur' : 'empty'}
           blurDataURL={photo.blurDataUrl ?? undefined}
-          className={photo.transparent ? 'object-contain p-2' : 'object-cover'}
+          className={cn(photo.transparent ? 'object-contain p-3 drop-shadow-[0_10px_10px_rgba(40,30,20,.22)]' : 'object-cover', 'transition-transform duration-500 group-hover/tile:scale-[1.04]')}
           draggable={false}
         />
+        {/* Background removal in progress: a scan line sweeps the photo */}
+        {photo.working && (
+          <span className="absolute inset-0 flex items-end justify-center bg-white/35 pb-9 backdrop-blur-[1px]">
+            <motion.span
+              aria-hidden
+              className="absolute inset-x-0 h-16 -translate-y-1/2 bg-[linear-gradient(180deg,transparent,rgba(125,140,110,.35)_45%,rgba(255,255,255,.95)_50%,rgba(125,140,110,.35)_55%,transparent)]"
+              animate={{ top: ['0%', '100%'] }}
+              transition={{ duration: 1.2, repeat: Infinity, repeatType: 'reverse', ease: 'easeInOut' }}
+            />
+            <span className="relative flex items-center gap-1.5 rounded-full bg-ink/80 px-2.5 py-1 text-[10px] font-semibold text-paper">
+              <Spinner className="h-3 w-3" /> Removing background
+            </span>
+          </span>
+        )}
         <button
           type="button"
           onPointerDown={(e) => controls.start(e)}
@@ -226,7 +352,33 @@ function PhotoTile({
             <Star className="h-3 w-3" /> Make main
           </button>
         )}
-        {photo.transparent && <span className="glass absolute bottom-1.5 right-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold">Cut-out</span>}
+        {!photo.working &&
+          (photo.transparent ? (
+            photo.original ? (
+              <button
+                type="button"
+                onClick={onOriginal}
+                title="Use the photo with its background"
+                className="glass absolute bottom-1.5 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white"
+              >
+                <Undo2 className="h-3 w-3" /> Original
+              </button>
+            ) : (
+              <span className="glass absolute bottom-1.5 right-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold">Cut-out</span>
+            )
+          ) : (
+            cutout && (
+              <button
+                type="button"
+                onClick={onCutout}
+                title="Remove the background"
+                aria-label="Remove background"
+                className="absolute bottom-1.5 right-1.5 flex h-7 items-center gap-1 rounded-full bg-ink px-2 text-[10px] font-semibold text-paper shadow-[0_6px_14px_-6px_rgba(0,0,0,.5)] transition hover:-translate-y-0.5 hover:bg-black"
+              >
+                <Wand2 className="h-3 w-3" /> Remove BG
+              </button>
+            )
+          ))}
       </div>
       <select
         aria-label="Colour shown in this photo"

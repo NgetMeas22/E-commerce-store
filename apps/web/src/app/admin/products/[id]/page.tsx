@@ -79,6 +79,7 @@ function ProductEditor({ id }: { id: string }) {
   const [slugFix, setSlugFix] = useState<string | null>(null);
   // AI auto-fill: drafts start by themselves when photos are added (switchable, remembered per browser).
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [cutoutEnabled, setCutoutEnabled] = useState(false);
   const [aiTrigger, setAiTrigger] = useState(0);
   const [autoFill, setAutoFill] = useState(true);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -182,7 +183,8 @@ function ProductEditor({ id }: { id: string }) {
         details: filled.has('details') ? d.details.join('\n') : f.details,
         variants: keepVariants ? f.variants : d.colors.flatMap((c) => d.sizes.map((size) => ({ color: c.name, colorHex: c.hex, size, stock: stockOf(c.name, size) }))),
         photos: f.photos.map((p) => {
-          const tag = d.images.find((i) => i.assetId === p.assetId);
+          // The draft may have read the photo before its background was removed: match the original too.
+          const tag = d.images.find((i) => i.assetId === p.assetId || i.assetId === p.original?.assetId);
           return tag ? { ...p, color: tag.color, alt: tag.alt } : p;
         }),
       };
@@ -204,6 +206,7 @@ function ProductEditor({ id }: { id: string }) {
     if (!form.categoryId) e.categoryId = 'Pick a category';
     if (!form.variants.length) e.variants = 'Add at least one colour and size';
     else if (form.variants.some((v) => !v.color.trim() || !v.size.trim())) e.variants = 'Every row needs a colour and a size';
+    if (form.photos.some((p) => p.working)) e.photos = 'Wait a moment: backgrounds are still being removed';
     return e;
   };
 
@@ -227,13 +230,20 @@ function ProductEditor({ id }: { id: string }) {
       variants: form.variants.map((v) => ({ ...v, stock: Number(v.stock) })),
       images: form.photos.map((p) => ({ assetId: p.assetId, color: p.color, alt: p.alt })),
     };
+    // Originals of cut-outs aren't needed once the cut-outs are saved (the API keeps any file a product still uses).
+    const cleanUpOriginals = () => {
+      for (const p of form.photos) if (p.original) api(`/admin/uploads/${p.original.assetId}`, { method: 'DELETE' }).catch(() => undefined);
+      setForm((f) => (f ? { ...f, photos: f.photos.map((p) => (p.original ? { ...p, original: null } : p)) } : f));
+    };
     try {
       if (isNew) {
         const r = await api<{ product: ProductDetail }>('/admin/products', { method: 'POST', body });
+        cleanUpOriginals();
         toast.success('Product created');
         router.replace(`/admin/products/${r.product.id}`);
       } else {
         await api(`/admin/products/${id}`, { method: 'PATCH', body });
+        cleanUpOriginals();
         toast.success('Product saved');
       }
     } catch (e) {
@@ -352,14 +362,17 @@ function ProductEditor({ id }: { id: string }) {
               <p className="text-[12px] text-stone">First photo is the cover</p>
             </div>
             <div className="mt-4 grid items-start gap-4 lg:grid-cols-[1fr_280px]">
-              <PhotoManager photos={form.photos} onChange={(photos) => patch({ photos })} colors={colours.map(([n]) => n)} onUploaded={onUploaded} disabled={!canEdit} />
+              <PhotoManager photos={form.photos} onChange={(photos) => patch({ photos })} colors={colours.map(([n]) => n)} onUploaded={onUploaded} disabled={!canEdit} cutout={cutoutEnabled} />
               <AiAssist
                 assetIds={form.photos.map((p) => p.assetId)}
                 preview={form.photos[0]}
                 onDraft={applyDraft}
                 highlight={aiFirst && isNew}
                 trigger={aiTrigger}
-                onStatus={setAiEnabled}
+                onStatus={(s) => {
+                  setAiEnabled(s.enabled);
+                  setCutoutEnabled(!!s.cutout?.enabled);
+                }}
                 autoFill={autoFill}
                 onAutoFillChange={isNew ? changeAutoFill : undefined}
               />

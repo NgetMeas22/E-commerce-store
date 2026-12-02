@@ -11,6 +11,7 @@ import { storage } from '../../lib/storage.js';
 import { requirePermission, userId } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { aiAvailable, generateDraft, SIZE_SYSTEMS } from '../ai/draft.js';
+import { cutoutAvailable, cutoutStatus, removeBackground } from '../../lib/cutout.js';
 import { catalogNamesForPrompt, findSimilarProducts, freeSlug, priceGuideFor, slugCandidates, storePalette, styleExamples } from './catalog-tools.js';
 import { clip, shortDescription, shortDetails, snapColourName, stripLeadingColour } from '../ai/tidy.js';
 
@@ -64,6 +65,40 @@ mediaRouter.delete('/uploads/:id', canEditProducts, async (req, res) => {
   res.json({ deleted: true });
 });
 
+/* ---------- Background removal ---------- */
+
+const cutoutLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: config.isTest ? 1000 : 200,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many background removals this hour. Try again later.' } },
+});
+
+/**
+ * Make a cut-out of an upload: a new transparent asset, so the original stays available ("Use original").
+ * Photos that are already transparent come back unchanged.
+ */
+mediaRouter.post('/uploads/:id/cutout', canEditProducts, cutoutLimiter, async (req, res) => {
+  if (!cutoutAvailable()) throw new HttpError(503, 'Background removal is turned off (BG_REMOVAL=off in apps/api/.env).', 'CUTOUT_DISABLED');
+  const source = await prisma.mediaAsset.findUnique({ where: { id: idParam(req.params.id) } });
+  if (!source) throw notFound('Upload');
+  if (source.transparent) return res.json({ asset: serializeAsset(source), sourceId: source.id, unchanged: true });
+
+  let png: Buffer;
+  try {
+    png = await removeBackground(await storage.get(`${source.key}.webp`));
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    req.log.error({ err: e }, 'Background removal failed');
+    throw new HttpError(503, 'Background removal isn’t ready yet (the model may still be downloading). Try again in a minute.', 'CUTOUT_UNAVAILABLE');
+  }
+  const img = await processImage(png);
+  const name = source.originalName?.replace(/\.[a-z0-9]+$/i, '') ?? 'photo';
+  const asset = await prisma.mediaAsset.create({ data: { ...img, originalName: `${name}-cutout.png`.slice(0, 200), uploadedById: userId(req) } });
+  res.status(201).json({ asset: serializeAsset(asset), sourceId: source.id });
+});
+
 /* ---------- AI product drafts ---------- */
 
 const aiLimiter = rateLimit({
@@ -74,8 +109,14 @@ const aiLimiter = rateLimit({
   message: { error: { code: 'RATE_LIMITED', message: 'Too many AI drafts this hour. Try again later.' } },
 });
 
-mediaRouter.get('/ai/status', canEditProducts, (_req, res) => {
-  res.json({ enabled: aiAvailable(), provider: config.ai.provider, model: config.ai.model });
+mediaRouter.get('/ai/status', canEditProducts, async (_req, res) => {
+  res.json({
+    enabled: aiAvailable(),
+    provider: config.ai.provider,
+    model: config.ai.model,
+    /** Background removal: `ready` is false while the model is still downloading (first run only). */
+    cutout: { enabled: cutoutAvailable(), ...(await cutoutStatus()) },
+  });
 });
 
 const HEX = /^#?([0-9a-f]{6})$/i;

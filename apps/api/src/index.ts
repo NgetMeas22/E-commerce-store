@@ -2,10 +2,14 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { prisma } from './lib/prisma.js';
 import { logger } from './lib/logger.js';
+import { prepareCutout } from './lib/cutout.js';
 
 if (config.ai.misplacedKey) {
   logger.warn('ANTHROPIC_API_KEY holds a Google Gemini key. It works (Gemini is used), but rename the variable to GEMINI_API_KEY in apps/api/.env.');
 }
+
+// Fetch the background-removal model in the background if it isn't on disk yet (one time, ~180 MB).
+prepareCutout();
 
 const app = createApp();
 const server = app.listen(config.port, () => {

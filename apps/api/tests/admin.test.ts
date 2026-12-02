@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { setDraftGeneratorForTests, type DraftInput } from '../src/modules/ai/draft.js';
+import { setSegmenterForTests } from '../src/lib/cutout.js';
 import { browser, STRONG_PASSWORD } from './helpers.js';
 
 const app = createApp();
@@ -64,6 +65,60 @@ describe('admin permissions', () => {
     }
     const upload = await customer.post('/api/admin/uploads').attach('files', await png('#000000'), 'x.png');
     expect(upload.status).toBe(403);
+  });
+});
+
+describe('background removal', () => {
+  /** Fake model: everything cobalt-ish is product, the rest is backdrop (soft 50% edge ring for the blend maths). */
+  const fakeSegmenter = async (rgb: Buffer, w: number, h: number) => {
+    const mask = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) mask[i] = rgb[i * 3 + 2]! > 150 && rgb[i * 3]! < 120 ? 255 : 0;
+    return mask;
+  };
+  afterAll(() => setSegmenterForTests(null));
+
+  it('turns a photo on a white backdrop into a cropped, transparent cut-out', async () => {
+    setSegmenterForTests(fakeSegmenter);
+    const garment = await sharp({ create: { width: 40, height: 50, channels: 3, background: '#2F5BD3' } }).png().toBuffer();
+    const photo = await sharp({ create: { width: 200, height: 160, channels: 3, background: '#FFFFFF' } })
+      .composite([{ input: garment, left: 80, top: 55 }])
+      .png()
+      .toBuffer();
+    const source = await uploadOne(photo, 'shirt.png');
+    expect(source.transparent).toBe(false);
+
+    const res = await admin.post(`/api/admin/uploads/${source.id}/cutout`);
+    expect(res.status).toBe(201);
+    expect(res.body.sourceId).toBe(source.id);
+    const { asset } = res.body;
+    expect(asset.id).not.toBe(source.id);
+    expect(asset.transparent).toBe(true);
+    // Cropped to the garment (40×50) plus 4% padding on each side.
+    expect(asset).toMatchObject({ width: 44, height: 54 });
+    expect(asset.suggestedColor.name).toBe('Cobalt');
+    // The original is kept, so the editor can switch back.
+    expect(await prisma.mediaAsset.findUnique({ where: { id: source.id } })).not.toBeNull();
+
+    // Already transparent: returned as it is.
+    const again = await admin.post(`/api/admin/uploads/${asset.id}/cutout`);
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ unchanged: true, asset: { id: asset.id } });
+  });
+
+  it('says so when it cannot find a product', async () => {
+    setSegmenterForTests(async (_rgb, w, h) => new Uint8Array(w * h));
+    const source = await uploadOne(await png('#FFFFFF', 120, 120));
+    const res = await admin.post(`/api/admin/uploads/${source.id}/cutout`);
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('CUTOUT_EMPTY');
+  });
+
+  it('is only for people who can edit products', async () => {
+    setSegmenterForTests(fakeSegmenter);
+    const source = await uploadOne(await png('#2F5BD3'));
+    expect((await customer.post(`/api/admin/uploads/${source.id}/cutout`)).status).toBe(403);
+    expect((await request(app).post(`/api/admin/uploads/${source.id}/cutout`)).status).toBe(401);
+    expect((await admin.get('/api/admin/ai/status')).body.cutout).toMatchObject({ enabled: true, ready: true });
   });
 });
 
