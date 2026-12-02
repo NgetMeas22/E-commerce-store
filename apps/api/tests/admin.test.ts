@@ -194,6 +194,163 @@ describe('AI product drafts', () => {
     expect((await admin.post('/api/admin/ai/product-draft').send({ assetIds: [] })).status).toBe(400);
     expect((await admin.post('/api/admin/ai/product-draft').send({ assetIds: ['nope'] })).status).toBe(400);
   });
+
+  const fakeDraft = (name: string, categorySlug: string, colors: { name: string; hex: string }[]) => ({
+    name, description: 'A drafted product for the duplicate checks.', categorySlug, art: 'shirt' as const, material: '', details: ['Button-down collar'],
+    sizeSystem: 'apparel' as const, colors, images: [{ index: 0, color: colors[0]!.name, alt: 'Front' }], notes: '',
+  });
+
+  it('gives the draft a free slug, spots the existing product and adds a price guide', async () => {
+    let received: DraftInput | null = null;
+    setDraftGeneratorForTests(async (input) => {
+      received = input;
+      return fakeDraft('Oxford Shirt', 'tops', [{ name: 'Navy', hex: '#1F2A44' }]);
+    });
+    const photo = await uploadOne(await png('#1F2A44'));
+    const res = await admin.post('/api/admin/ai/product-draft').send({ assetIds: [photo.id] });
+    expect(res.status).toBe(200);
+    const { draft } = res.body;
+
+    // "oxford-shirt" is taken by the seeded product, so the colour is added to the slug.
+    expect(draft.slug).toBe('oxford-shirt-navy');
+    expect(received!.existingProducts).toContainEqual({ name: 'Oxford Shirt', categorySlug: 'tops' });
+
+    expect(draft.similar[0]).toMatchObject({ name: 'Oxford Shirt', slug: 'oxford-shirt', sameCategory: true, newColors: [{ name: 'Navy', hex: '#1F2A44' }] });
+    expect(draft.similar[0].colors.map((c: { name: string }) => c.name)).toEqual(expect.arrayContaining(['Sky Blue', 'White', 'Pink']));
+    expect(draft.similar[0]).not.toHaveProperty('score');
+    // Other shirts aren't flagged just for sharing the word "shirt".
+    expect(draft.similar.map((s: { name: string }) => s.name)).not.toContain('Linen Shirt');
+
+    const tops = await prisma.category.findFirstOrThrow({ where: { slug: 'tops' } });
+    const prices = (await prisma.product.findMany({ where: { categoryId: tops.id, active: true }, select: { priceCents: true } })).map((p) => p.priceCents);
+    expect(draft.priceGuide).toMatchObject({ categoryId: tops.id, categoryName: tops.name, count: prices.length, minCents: Math.min(...prices), maxCents: Math.max(...prices) });
+    expect(draft.priceGuide.medianCents).toBeGreaterThanOrEqual(Math.min(...prices));
+    expect(draft.priceGuide.medianCents).toBeLessThanOrEqual(Math.max(...prices));
+    expect(draft).not.toHaveProperty('priceCents');
+  });
+
+  it('numbers the slug when the name and name + colour are both taken', async () => {
+    const tops = await prisma.category.findFirstOrThrow({ where: { slug: 'tops' } });
+    for (const slug of ['test-photo-dup', 'test-photo-dup-navy']) {
+      const res = await admin.post('/api/admin/products').send({
+        name: 'Test Photo Dup', slug, description: 'A product that blocks a slug.', priceCents: 3000, categoryId: tops.id, art: 'shirt',
+        variants: [{ color: 'White', colorHex: '#FFFFFF', size: 'M', stock: 1 }],
+      });
+      expect(res.status).toBe(201);
+    }
+    setDraftGeneratorForTests(async () => fakeDraft('Test Photo Dup', 'tops', [{ name: 'Navy', hex: '#1F2A44' }]));
+    const photo = await uploadOne(await png('#1F2A44'));
+    const { draft } = (await admin.post('/api/admin/ai/product-draft').send({ assetIds: [photo.id] })).body;
+    expect(draft.slug).toBe('test-photo-dup-2');
+    expect(draft.similar.map((s: { slug: string }) => s.slug)).toEqual(expect.arrayContaining(['test-photo-dup', 'test-photo-dup-navy']));
+  });
+});
+
+describe('duplicate-safe product saves', () => {
+  it('refuses a slug another product uses and suggests a free one', async () => {
+    const tops = await prisma.category.findFirstOrThrow({ where: { slug: 'tops' } });
+    const product = {
+      name: 'Oxford Shirt', slug: 'oxford-shirt', description: 'Same name as the seeded shirt.', priceCents: 6800, categoryId: tops.id, art: 'shirt',
+      variants: [{ color: 'Navy', colorHex: '#1F2A44', size: 'M', stock: 3 }],
+    };
+    const res = await admin.post('/api/admin/products').send(product);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('SLUG_TAKEN');
+    expect(res.body.error.message).toContain('Oxford Shirt');
+    expect(res.body.error.details.fields.slug).toBe('Another product already uses this URL');
+    expect(res.body.error.details.suggestion).toBe('oxford-shirt-2');
+    expect(await prisma.product.count({ where: { slug: 'oxford-shirt' } })).toBe(1);
+
+    // Renaming onto a taken slug is refused too; keeping your own slug is fine.
+    const dup = await prisma.product.findUniqueOrThrow({ where: { slug: 'test-photo-dup' } });
+    const patch = await admin.patch(`/api/admin/products/${dup.id}`).send({ slug: 'oxford-shirt' });
+    expect(patch.status).toBe(409);
+    expect(patch.body.error.details.fields.slug).toBeDefined();
+    expect((await admin.patch(`/api/admin/products/${dup.id}`).send({ slug: 'test-photo-dup', name: 'Test Photo Dup' })).status).toBe(200);
+  });
+
+  it('rejects the same colour and size twice', async () => {
+    const tops = await prisma.category.findFirstOrThrow({ where: { slug: 'tops' } });
+    const res = await admin.post('/api/admin/products').send({
+      name: 'Test Photo Twice', slug: 'test-photo-twice', description: 'Two identical variant rows.', priceCents: 3000, categoryId: tops.id, art: 'tee',
+      variants: [{ color: 'Navy', colorHex: '#1F2A44', size: 'M', stock: 1 }, { color: 'navy', colorHex: '#1F2A44', size: 'M', stock: 2 }],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.fields.variants).toContain('listed twice');
+  });
+
+  it('keeps SKUs unique when a new product reuses a renamed product’s old slug', async () => {
+    const first = await createPhotoProduct('test-photo-sku', []);
+    expect((await admin.patch(`/api/admin/products/${first.id}`).send({ slug: 'test-photo-sku-old' })).status).toBe(200);
+    const second = await createPhotoProduct('test-photo-sku', []);
+    const skus = await prisma.productVariant.findMany({ where: { productId: { in: [first.id, second.id] } }, select: { sku: true } });
+    expect(new Set(skus.map((s) => s.sku)).size).toBe(4);
+    expect(skus.map((s) => s.sku)).toContain('TEST-PHOTO-SKU-COBALT-M-2');
+  });
+
+  it('explains other duplicate values by field instead of a vague error', async () => {
+    const res = await admin.post('/api/admin/categories').send({ name: 'Tops again', slug: 'tops' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toBe('Another item already uses this URL');
+    expect(res.body.error.details.fields.slug).toBeDefined();
+    expect(JSON.stringify(res.body)).not.toMatch(/prisma|constraint|Category_slug/i);
+  });
+});
+
+describe('adding colourways to an existing product', () => {
+  it('adds new colours across existing sizes with stock 0 and appends tagged photos', async () => {
+    const blue = await uploadOne(await png('#2F5BD3'));
+    const tops = await prisma.category.findFirstOrThrow({ where: { slug: 'tops' } });
+    const created = await admin.post('/api/admin/products').send({
+      name: 'Test Photo Colorway', slug: 'test-photo-colorway', description: 'Gets new colours from an AI draft.', priceCents: 5200, categoryId: tops.id, art: 'shirt',
+      variants: [{ color: 'Cobalt', colorHex: '#2F5BD3', size: 'M', stock: 5 }, { color: 'Cobalt', colorHex: '#2F5BD3', size: 'L', stock: 4 }],
+      images: [{ assetId: blue.id, color: 'Cobalt' }],
+    });
+    const pid = created.body.product.id as string;
+    const navy = await uploadOne(await png('#1F2A44'));
+    const red = await uploadOne(await png('#B83A30'));
+
+    const res = await admin.post(`/api/admin/products/${pid}/colorways`).send({
+      assetIds: [navy.id, red.id],
+      colors: [{ name: 'Navy', hex: '#1f2a44' }, { name: 'cobalt', hex: '#2F5BD3' }, { name: 'Red', hex: '#B83A30' }],
+      imageColors: ['Navy', 'Red'],
+      alts: ['Navy front', null],
+    });
+    expect(res.status).toBe(201);
+    // "cobalt" matches the existing Cobalt (case-insensitive), so only Navy and Red are new.
+    expect(res.body.added).toEqual({ colors: ['Navy', 'Red'], variants: 4, photos: 2 });
+    const variants = res.body.product.variants as { color: string; colorHex: string; size: string; stock: number }[];
+    expect(variants).toHaveLength(6);
+    expect(variants.filter((v) => v.color === 'Navy').map((v) => [v.size, v.stock, v.colorHex])).toEqual([['M', 0, '#1F2A44'], ['L', 0, '#1F2A44']]);
+    expect(variants.filter((v) => v.color === 'Cobalt').map((v) => v.stock)).toEqual([5, 4]);
+    // Existing photo stays first; new ones are appended and tagged.
+    const images = res.body.product.images as { url: string; color: string; alt: string }[];
+    expect(images.map((i) => [i.url, i.color])).toEqual([[blue.url, 'Cobalt'], [navy.url, 'Navy'], [red.url, 'Red']]);
+    expect(images[1]!.alt).toBe('Navy front');
+    expect(images[2]!.alt).toBe('Test Photo Colorway in Red');
+
+    const log = await prisma.auditLog.findFirst({ where: { entityId: pid, action: 'product.updated' }, orderBy: { createdAt: 'desc' } });
+    expect(log?.summary).toContain('added Navy, Red');
+
+    // Sending the same photos again adds nothing new.
+    const again = await admin.post(`/api/admin/products/${pid}/colorways`).send({ assetIds: [navy.id], colors: [{ name: 'Navy', hex: '#1F2A44' }] });
+    expect(again.body.added).toEqual({ colors: [], variants: 0, photos: 0 });
+  });
+
+  it('needs products:write and real photos', async () => {
+    const product = await prisma.product.findUniqueOrThrow({ where: { slug: 'test-photo-colorway' } });
+    const photo = await uploadOne(await png('#3F7A4F'));
+    const payload = { assetIds: [photo.id], colors: [{ name: 'Green', hex: '#3F7A4F' }] };
+    const staff = browser(app);
+    await staff.post('/api/auth/login').send({ email: 'staff@krama.shop', password: 'Staff1234!' });
+    expect((await staff.post(`/api/admin/products/${product.id}/colorways`).send(payload)).status).toBe(403);
+    expect((await customer.post(`/api/admin/products/${product.id}/colorways`).send(payload)).status).toBe(403);
+    expect((await request(app).post(`/api/admin/products/${product.id}/colorways`).send(payload)).status).toBe(401);
+    expect((await admin.post(`/api/admin/products/${product.id}/colorways`).send({ ...payload, assetIds: ['missing-asset'] })).status).toBe(400);
+    expect((await admin.post(`/api/admin/products/${product.id}/colorways`).send({ ...payload, colors: [] })).status).toBe(400);
+    expect((await admin.post('/api/admin/products/nope/colorways').send(payload)).status).toBe(404);
+    expect(await prisma.productVariant.count({ where: { productId: product.id, color: 'Green' } })).toBe(0);
+  });
 });
 
 describe('admin tables', () => {

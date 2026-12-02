@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
@@ -72,6 +72,41 @@ export function Drawer({
             {footer && <footer className="border-t border-ink/5 px-6 pb-6 pt-4">{footer}</footer>}
           </motion.aside>
         </div>
+      )}
+    </AnimatePresence>,
+    document.body,
+  );
+}
+
+/**
+ * Full-screen stage (Rack spotlight): no card, the content owns the whole viewport.
+ * Locks page scroll, closes on Escape, and moves focus into the stage while open.
+ */
+export function Stage({ open, onClose, children, className, label }: { open: boolean; onClose: () => void; children: React.ReactNode; className?: string; label: string }) {
+  const mounted = useMounted();
+  useScrollLock(open);
+  useEscape(open, onClose);
+  // Stable callback: runs once when the stage mounts (an inline arrow would steal focus on every render).
+  const focusOnMount = useCallback((el: HTMLDivElement | null) => el?.focus({ preventScroll: true }), []);
+  if (!mounted) return null;
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          data-lenis-prevent
+          role="dialog"
+          aria-modal="true"
+          aria-label={label}
+          tabIndex={-1}
+          ref={focusOnMount}
+          className={cn('fixed inset-0 z-[85] overflow-hidden outline-none', className)}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.3 } }}
+          transition={{ duration: 0.35 }}
+        >
+          {children}
+        </motion.div>
       )}
     </AnimatePresence>,
     document.body,

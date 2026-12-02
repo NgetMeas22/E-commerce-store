@@ -12,6 +12,7 @@ import { Badge, Price, Rating } from '@/components/ui/Misc';
 import { Swatches } from '@/components/ui/Selectors';
 import { ProductMedia } from './ProductMedia';
 import { WishlistButton } from './WishlistButton';
+import { Tilt } from '@/components/ui/Tilt';
 
 /**
  * Grid card. One card per product with all colour swatches (hovering a swatch previews it),
@@ -65,7 +66,8 @@ export function ProductCard({
         setTrayOpen(false);
       }}
     >
-      <div className="relative aspect-[4/5] overflow-hidden rounded-[var(--radius-card)] bg-paper-deep transition-colors duration-500 group-hover:bg-sand">
+      <Tilt max={5} className="rounded-[var(--radius-card)]">
+      <div className="relative aspect-[4/5] overflow-hidden rounded-[var(--radius-card)] bg-paper-deep shadow-[0_0_0_rgba(0,0,0,0)] transition-[background-color,box-shadow] duration-500 group-hover:bg-sand group-hover:shadow-[0_30px_50px_-28px_rgba(40,30,20,.45)]">
         {/* Whole-card link (synchronised hit area) */}
         <Link href={`/product/${product.slug}?color=${encodeURIComponent(color)}`} className="absolute inset-0 z-10" aria-label={`${product.name}, ${color}`} />
 
@@ -163,6 +165,7 @@ export function ProductCard({
           </>
         )}
       </div>
+      </Tilt>
 
       <div className="mt-3.5 flex items-start justify-between gap-3 px-1">
         <div className="min-w-0">

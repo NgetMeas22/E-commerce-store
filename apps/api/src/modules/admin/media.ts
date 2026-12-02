@@ -11,6 +11,7 @@ import { storage } from '../../lib/storage.js';
 import { requirePermission, userId } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { aiAvailable, generateDraft, SIZE_SYSTEMS } from '../ai/draft.js';
+import { catalogNamesForPrompt, findSimilarProducts, freeSlug, priceGuideFor, slugCandidates } from './catalog-tools.js';
 
 export const mediaRouter = Router();
 
@@ -73,26 +74,29 @@ const aiLimiter = rateLimit({
 });
 
 mediaRouter.get('/ai/status', canEditProducts, (_req, res) => {
-  res.json({ enabled: aiAvailable(), model: config.ai.model });
+  res.json({ enabled: aiAvailable(), provider: config.ai.provider, model: config.ai.model });
 });
 
 const HEX = /^#?([0-9a-f]{6})$/i;
-const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '').slice(0, 100);
 
 mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, res) => {
   if (!aiAvailable()) {
-    throw new HttpError(503, 'AI auto-fill is off. Add ANTHROPIC_API_KEY to apps/api/.env and restart the API.', 'AI_DISABLED');
+    throw new HttpError(503, 'AI auto-fill is off. Add GEMINI_API_KEY (or ANTHROPIC_API_KEY) to apps/api/.env and restart the API.', 'AI_DISABLED');
   }
   const data = body(req, z.object({ assetIds: z.array(id).min(1, 'Upload at least one photo').max(4), hint: z.string().trim().max(300).optional() }));
   const assets = await prisma.mediaAsset.findMany({ where: { id: { in: data.assetIds } } });
   const ordered = data.assetIds.map((aid) => assets.find((a) => a.id === aid)).filter((a) => !!a);
   if (ordered.length !== data.assetIds.length) throw badRequest('One of the photos no longer exists. Upload it again.');
-  const categories = await prisma.category.findMany({ orderBy: { sortOrder: 'asc' }, select: { id: true, slug: true, name: true } });
+  const [categories, existingProducts] = await Promise.all([
+    prisma.category.findMany({ orderBy: { sortOrder: 'asc' }, select: { id: true, slug: true, name: true } }),
+    catalogNamesForPrompt(),
+  ]);
 
   const raw = await generateDraft({
     images: await Promise.all(ordered.map(async (a) => ({ data: await readForAnalysis(a.key), mediaType: 'image/webp' as const }))),
     categories,
     hint: data.hint,
+    existingProducts,
   });
 
   // Normalise: valid hexes, unique colour names, image tags that point at a known colour.
@@ -106,12 +110,21 @@ mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, re
   if (!colors.length) colors.push({ name: nearestColorName(ordered[0]!.dominantHex), hex: ordered[0]!.dominantHex });
   const colorNamed = (n: string) => colors.find((c) => c.name.toLowerCase() === n.trim().toLowerCase())?.name ?? null;
 
+  const name = raw.name.trim().slice(0, 120) || 'New product';
+  const categoryId = categories.find((c) => c.slug === raw.categorySlug)?.id ?? categories[0]?.id ?? null;
+  // A slug no product uses yet (so "Create product" can't collide), plus look-alikes and the category's price range.
+  const [slug, similar, priceGuide] = await Promise.all([
+    freeSlug(slugCandidates(name, colors[0]?.name)),
+    findSimilarProducts({ name, categoryId, colors }),
+    priceGuideFor(categoryId),
+  ]);
+
   res.json({
     draft: {
-      name: raw.name.trim().slice(0, 120),
-      slug: slugify(raw.name),
+      name,
+      slug,
       description: raw.description.trim().slice(0, 4000),
-      categoryId: categories.find((c) => c.slug === raw.categorySlug)?.id ?? categories[0]?.id ?? null,
+      categoryId,
       art: raw.art,
       material: raw.material.trim().slice(0, 200),
       details: raw.details.map((d) => d.trim().slice(0, 200)).filter(Boolean).slice(0, 8),
@@ -122,6 +135,10 @@ mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, re
         return { assetId: a.id, color: tag ? colorNamed(tag.color) : null, alt: tag?.alt.trim().slice(0, 200) || null };
       }),
       notes: raw.notes.trim(),
+      /** Existing products that look like this one (same category first). */
+      similar: similar.map(({ score: _score, ...s }) => s),
+      /** Price range of similar items in the store. A guide only: the owner always sets the price. */
+      priceGuide,
     },
   });
 });

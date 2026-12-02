@@ -3,16 +3,18 @@
 import { Suspense, use, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Eye, Plus, Trash2 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowLeft, Eye, Plus, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import type { Category, ProductDetail, ProductImage } from '@/lib/types';
-import type { ProductDraft, UploadedAsset } from '@/lib/admin-types';
+import type { PriceGuide, ProductDraft, SimilarProduct, UploadedAsset } from '@/lib/admin-types';
 import { cn, formatPrice } from '@/lib/utils';
 import type { ArtKind } from '@/components/product/ProductArt';
 import { ProductMedia } from '@/components/product/ProductMedia';
 import { PhotoManager, type EditorPhoto } from '@/components/admin/PhotoManager';
-import { AiAssist } from '@/components/admin/AiAssist';
+import { AiAssist, AiGlow, PriceGuideHint, SimilarProductCard } from '@/components/admin/AiAssist';
+import { getLenis } from '@/components/providers/SmoothScroll';
 import { ConfirmDialog } from '@/components/admin/AdminKit';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Field, SelectField } from '@/components/ui/Field';
@@ -30,7 +32,18 @@ type Form = {
 const PLACEHOLDER_VARIANT: VariantRow = { color: 'Black', colorHex: '#1C1C1E', size: 'M', stock: 10 };
 const EMPTY: Form = { name: '', slug: '', description: '', price: '', compareAt: '', categoryId: '', art: 'tee', material: '', details: '', featured: false, isNew: true, active: true, variants: [PLACEHOLDER_VARIANT], photos: [] };
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-const textarea = 'w-full rounded-2xl border border-ink/10 bg-white/70 p-4 text-[15px] outline-none focus:border-ink/50';
+const textarea = 'w-full rounded-2xl border border-ink/10 bg-white/70 p-4 text-[15px] outline-none transition-[border-color,box-shadow] duration-200 hover:border-ink/25 focus:border-ink/50 focus:shadow-[0_0_0_4px_rgba(18,18,18,0.06)]';
+/** Panels lift a touch on hover. */
+const panel = 'rounded-[var(--radius-panel)] bg-white/60 p-6 transition-shadow duration-500 hover:shadow-[0_18px_44px_-30px_rgba(30,26,20,.35)]';
+
+/** Smoothly bring a field into view (through Lenis when it's running) and focus it. */
+function revealField(el: HTMLElement | null) {
+  if (!el) return;
+  const lenis = getLenis();
+  if (lenis) lenis.scrollTo(el, { offset: -Math.round(window.innerHeight / 3) });
+  else el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.focus({ preventScroll: true });
+}
 
 export default function ProductEditorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -55,7 +68,15 @@ function ProductEditor({ id }: { id: string }) {
   const [needsPrice, setNeedsPrice] = useState(false);
   const [bulkStock, setBulkStock] = useState('');
   const priceRef = useRef<HTMLInputElement>(null);
+  const slugRef = useRef<HTMLInputElement>(null);
   const canEdit = can(useAuth().user, 'products:write');
+  // Last AI draft: which fields it filled (they glow briefly), look-alike products and the category's price range.
+  const [aiToken, setAiToken] = useState(0);
+  const [aiFilled, setAiFilled] = useState<Set<string>>(new Set());
+  const [similar, setSimilar] = useState<SimilarProduct[]>([]);
+  const [priceGuide, setPriceGuide] = useState<PriceGuide | null>(null);
+  const [priceToken, setPriceToken] = useState(0);
+  const [slugFix, setSlugFix] = useState<string | null>(null);
 
   useEffect(() => {
     api<{ categories: Category[] }>('/categories').then((r) => {
@@ -95,7 +116,28 @@ function ProductEditor({ id }: { id: string }) {
     });
   };
 
+  const glow = (key: string) => (aiFilled.has(key) ? aiToken : 0);
+  const clearError = (key: string) =>
+    setErrors((e) => {
+      if (!(key in e)) return e;
+      const { [key]: _gone, ...rest } = e;
+      return rest;
+    });
+
   const applyDraft = (d: ProductDraft) => {
+    const filled = new Set<string>(['art', 'variants']);
+    if (d.name) filled.add('name');
+    if (isNew || !form.slug) filled.add('slug');
+    if (d.description) filled.add('description');
+    if (d.categoryId) filled.add('categoryId');
+    if (d.material) filled.add('material');
+    if (d.details.length) filled.add('details');
+    setAiFilled(filled);
+    setAiToken(Date.now());
+    setSimilar(isNew ? d.similar.filter((s) => s.id !== id) : []);
+    setPriceGuide(d.priceGuide);
+    setSlugFix(null);
+    setErrors({});
     setForm((f) => {
       if (!f) return f;
       const stockOf = (color: string, size: string) => f.variants.find((v) => v.color === color && v.size === size)?.stock ?? 0;
@@ -149,11 +191,53 @@ function ProductEditor({ id }: { id: string }) {
         toast.success('Product saved');
       }
     } catch (e) {
-      if (e instanceof ApiError) setErrors(e.fields);
+      if (e instanceof ApiError) {
+        setErrors(e.fields);
+        if (e.fields.slug) {
+          const s = e.details.suggestion;
+          setSlugFix(typeof s === 'string' && s !== form.slug ? s : null);
+          revealField(slugRef.current);
+        }
+      }
       toast.error(errorMessage(e));
     } finally {
       setSaving(false);
     }
+  };
+
+  /** Duplicate found: add this upload's colours and photos to the existing product, then open it. */
+  const addToExisting = async (match: SimilarProduct) => {
+    if (!form.photos.length) {
+      toast.error('Add a photo first');
+      return;
+    }
+    try {
+      const r = await api<{ product: ProductDetail; added: { colors: string[]; variants: number; photos: number } }>(`/admin/products/${match.id}/colorways`, {
+        method: 'POST',
+        body: {
+          assetIds: form.photos.map((p) => p.assetId),
+          colors: colours.filter(([name]) => name.trim()).map(([name, hex]) => ({ name: name.trim(), hex })),
+          imageColors: form.photos.map((p) => p.color),
+          alts: form.photos.map((p) => p.alt),
+        },
+      });
+      const { colors, photos } = r.added;
+      toast.success(
+        colors.length
+          ? `Added ${colors.join(', ')} to ${match.name}. Set stock for the new sizes.`
+          : `Added ${photos} photo${photos === 1 ? '' : 's'} to ${match.name}`,
+      );
+      router.push(`/admin/products/${match.id}`);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const applySuggestedSlug = () => {
+    if (!slugFix) return;
+    set('slug', slugFix);
+    setSlugFix(null);
+    clearError('slug');
   };
 
   const remove = async () => {
@@ -199,40 +283,104 @@ function ProductEditor({ id }: { id: string }) {
       {!canEdit && (
         <p className="mt-5 rounded-2xl bg-white/70 px-5 py-3 text-[14px] text-stone">You can view this product. Changing details, photos or prices needs an admin. Stock can be changed in Inventory.</p>
       )}
+
+      <AnimatePresence>
+        {canEdit && similar.length > 0 && (
+          <SimilarProductCard
+            key={aiToken}
+            className="mt-6"
+            matches={similar}
+            colors={colours.map(([name, hex]) => ({ name, hex }))}
+            onAddToExisting={addToExisting}
+            onDismiss={() => setSimilar([])}
+          />
+        )}
+      </AnimatePresence>
+
       <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_340px]">
         <fieldset disabled={!canEdit} className="min-w-0 space-y-6">
           {/* Photos + AI */}
-          <section className="rounded-[var(--radius-panel)] bg-white/60 p-6">
+          <section className={panel}>
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="text-lg font-semibold tracking-tight">Photos</h2>
               <p className="text-[12px] text-stone">First photo is the main one · tag photos by colour so swatches switch them</p>
             </div>
             <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_280px]">
               <PhotoManager photos={form.photos} onChange={(photos) => patch({ photos })} colors={colours.map(([n]) => n)} onUploaded={onUploaded} disabled={!canEdit} />
-              <AiAssist assetIds={form.photos.map((p) => p.assetId)} onDraft={applyDraft} highlight={aiFirst && isNew} />
+              <AiAssist assetIds={form.photos.map((p) => p.assetId)} preview={form.photos[0]} onDraft={applyDraft} highlight={aiFirst && isNew} />
             </div>
           </section>
 
           {/* Details */}
-          <section className="grid gap-3 rounded-[var(--radius-panel)] bg-white/60 p-6 sm:grid-cols-2">
+          <section className={cn(panel, 'grid gap-3 sm:grid-cols-2')}>
             <h2 className="text-lg font-semibold tracking-tight sm:col-span-2">Details</h2>
-            <Field label="Name" value={form.name} onChange={(e) => patch({ name: e.target.value, slug: isNew ? slugify(e.target.value) : form.slug })} error={errors.name} />
-            <Field label="URL slug" value={form.slug} onChange={(e) => set('slug', e.target.value)} error={errors.slug} />
-            <SelectField label="Category" value={form.categoryId} onChange={(e) => set('categoryId', e.target.value)} error={errors.categoryId}>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </SelectField>
-            <SelectField label="Fallback illustration (shown when there are no photos)" value={form.art} onChange={(e) => set('art', e.target.value)}>
-              {ARTS.map((a) => <option key={a}>{a}</option>)}
-            </SelectField>
+            <AiGlow token={glow('name')}>
+              <Field
+                label="Name"
+                value={form.name}
+                onChange={(e) => {
+                  patch({ name: e.target.value, slug: isNew ? slugify(e.target.value) : form.slug });
+                  if (isNew) setSlugFix(null);
+                }}
+                error={errors.name}
+              />
+            </AiGlow>
+            <div>
+              <AiGlow token={glow('slug')} delay={0.06}>
+                <Field
+                  ref={slugRef}
+                  label="URL slug"
+                  value={form.slug}
+                  onChange={(e) => {
+                    set('slug', e.target.value);
+                    setSlugFix(null);
+                  }}
+                  error={errors.slug}
+                />
+              </AiGlow>
+              <AnimatePresence>
+                {slugFix && (
+                  <motion.button
+                    type="button"
+                    onClick={applySuggestedSlug}
+                    initial={{ opacity: 0, y: -4, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                    className="group ml-3 mt-2 inline-flex max-w-[calc(100%-12px)] items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-paper shadow-[0_6px_16px_-8px_rgba(0,0,0,.5)] transition hover:-translate-y-0.5"
+                  >
+                    <Wand2 className="h-3.5 w-3.5 shrink-0 transition-transform duration-300 group-hover:-rotate-12" />
+                    <span className="truncate">
+                      Use <code className="font-mono">{slugFix}</code>
+                    </span>
+                  </motion.button>
+                )}
+              </AnimatePresence>
+            </div>
+            <AiGlow token={glow('categoryId')} delay={0.12}>
+              <SelectField label="Category" value={form.categoryId} onChange={(e) => set('categoryId', e.target.value)} error={errors.categoryId}>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </SelectField>
+            </AiGlow>
+            <AiGlow token={glow('art')} delay={0.18}>
+              <SelectField label="Fallback illustration (shown when there are no photos)" value={form.art} onChange={(e) => set('art', e.target.value)}>
+                {ARTS.map((a) => <option key={a}>{a}</option>)}
+              </SelectField>
+            </AiGlow>
             <div className="sm:col-span-2">
               <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="desc">Description</label>
-              <textarea id="desc" rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} className={textarea} />
+              <AiGlow token={glow('description')} delay={0.24}>
+                <textarea id="desc" rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} className={cn(textarea, 'block')} />
+              </AiGlow>
               {errors.description && <p className="px-4 pt-1 text-[12px] text-danger">{errors.description}</p>}
             </div>
-            <Field label="Material" value={form.material} onChange={(e) => set('material', e.target.value)} />
+            <AiGlow token={glow('material')} delay={0.3} className="self-end">
+              <Field label="Material" value={form.material} onChange={(e) => set('material', e.target.value)} />
+            </AiGlow>
             <div>
               <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="details">Details (one per line)</label>
-              <textarea id="details" rows={3} value={form.details} onChange={(e) => set('details', e.target.value)} className={cn(textarea, 'p-3 text-[14px]')} />
+              <AiGlow token={glow('details')} delay={0.36}>
+                <textarea id="details" rows={3} value={form.details} onChange={(e) => set('details', e.target.value)} className={cn(textarea, 'block p-3 text-[14px]')} />
+              </AiGlow>
             </div>
             <div className="flex flex-wrap gap-5 text-[14px] sm:col-span-2">
               {(['active', 'featured', 'isNew'] as const).map((k) => (
@@ -245,17 +393,30 @@ function ProductEditor({ id }: { id: string }) {
           </section>
 
           {/* Pricing: always the owner's call */}
-          <section className={cn('grid gap-3 rounded-[var(--radius-panel)] bg-white/60 p-6 transition-shadow sm:grid-cols-2', needsPrice && !form.price && 'ring-2 ring-sage')}>
+          <section className={cn(panel, 'grid gap-3 sm:grid-cols-2', needsPrice && !form.price && 'ring-2 ring-sage')}>
             <div className="sm:col-span-2">
               <h2 className="text-lg font-semibold tracking-tight">Pricing</h2>
               <p className="text-[12px] text-stone">{needsPrice && !form.price ? 'AI filled in the listing. Set your price to finish.' : 'Set by you. AI never sets prices.'}</p>
             </div>
-            <Field ref={priceRef} label="Price (USD)" inputMode="decimal" value={form.price} onChange={(e) => set('price', e.target.value)} error={errors.priceCents} />
+            {priceGuide && canEdit && (
+              <PriceGuideHint
+                guide={priceGuide}
+                dimmed={!!form.price}
+                onUse={(cents) => {
+                  set('price', String(cents / 100));
+                  clearError('priceCents');
+                  setPriceToken(Date.now());
+                }}
+              />
+            )}
+            <AiGlow token={priceToken}>
+              <Field ref={priceRef} label="Price (USD)" inputMode="decimal" value={form.price} onChange={(e) => set('price', e.target.value)} error={errors.priceCents} />
+            </AiGlow>
             <Field label="Compare-at price (optional)" inputMode="decimal" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} hint="Shows the item as on sale" />
           </section>
 
           {/* Variants */}
-          <section className="rounded-[var(--radius-panel)] bg-white/60 p-6">
+          <section className={panel}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold tracking-tight">Variants & stock</h2>
               <div className="flex flex-wrap items-center gap-2">
@@ -277,47 +438,53 @@ function ProductEditor({ id }: { id: string }) {
               </div>
             </div>
             {errors.variants && <p className="mt-2 text-[12px] text-danger">{errors.variants}</p>}
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[560px] text-left text-[14px]">
-                <thead className="text-[12px] text-stone">
-                  <tr>
-                    <th className="pb-2 font-medium">Colour</th>
-                    <th className="pb-2 font-medium">Hex</th>
-                    <th className="pb-2 font-medium">Size</th>
-                    <th className="pb-2 font-medium">Stock</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {form.variants.map((v, i) => (
-                    <tr key={i} className="border-t border-ink/5">
-                      <td className="py-1.5 pr-2"><input aria-label="Colour name" value={v.color} onChange={(e) => setVariant(i, { color: e.target.value })} className="h-10 w-full rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20" /></td>
-                      <td className="py-1.5 pr-2">
-                        <span className="flex items-center gap-2">
-                          <input aria-label="Colour" type="color" value={v.colorHex} onChange={(e) => setVariant(i, { colorHex: e.target.value.toUpperCase() })} className="h-10 w-10 cursor-pointer rounded-xl border-0 bg-transparent" />
-                          <span className="font-mono text-[12px]">{v.colorHex}</span>
-                        </span>
-                      </td>
-                      <td className="py-1.5 pr-2"><input aria-label="Size" value={v.size} onChange={(e) => setVariant(i, { size: e.target.value })} className="h-10 w-20 rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20" /></td>
-                      <td className="py-1.5 pr-2"><input aria-label="Stock" type="number" min={0} value={v.stock} onChange={(e) => setVariant(i, { stock: Number(e.target.value) })} className={cn('h-10 w-24 rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20', v.stock === 0 && 'text-danger')} /></td>
-                      <td className="py-1.5 text-right">
-                        <button aria-label="Remove variant" onClick={() => set('variants', form.variants.filter((_, j) => j !== i))} className="rounded-full p-2 text-stone hover:bg-black/5 hover:text-danger">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
+            <AiGlow token={glow('variants')} delay={0.42} className="mt-4">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-left text-[14px]">
+                  <thead className="text-[12px] text-stone">
+                    <tr>
+                      <th className="pb-2 font-medium">Colour</th>
+                      <th className="pb-2 font-medium">Hex</th>
+                      <th className="pb-2 font-medium">Size</th>
+                      <th className="pb-2 font-medium">Stock</th>
+                      <th />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {form.variants.map((v, i) => (
+                      <tr key={i} className="border-t border-ink/5 transition-colors duration-200 hover:bg-white/50">
+                        <td className="py-1.5 pr-2"><input aria-label="Colour name" value={v.color} onChange={(e) => setVariant(i, { color: e.target.value })} className="h-10 w-full rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20" /></td>
+                        <td className="py-1.5 pr-2">
+                          <span className="flex items-center gap-2">
+                            <input aria-label="Colour" type="color" value={v.colorHex} onChange={(e) => setVariant(i, { colorHex: e.target.value.toUpperCase() })} className="h-10 w-10 cursor-pointer rounded-xl border-0 bg-transparent" />
+                            <span className="font-mono text-[12px]">{v.colorHex}</span>
+                          </span>
+                        </td>
+                        <td className="py-1.5 pr-2"><input aria-label="Size" value={v.size} onChange={(e) => setVariant(i, { size: e.target.value })} className="h-10 w-20 rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20" /></td>
+                        <td className="py-1.5 pr-2"><input aria-label="Stock" type="number" min={0} value={v.stock} onChange={(e) => setVariant(i, { stock: Number(e.target.value) })} className={cn('h-10 w-24 rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20', v.stock === 0 && 'text-danger')} /></td>
+                        <td className="py-1.5 text-right">
+                          <button aria-label="Remove variant" onClick={() => set('variants', form.variants.filter((_, j) => j !== i))} className="rounded-full p-2 text-stone hover:bg-black/5 hover:text-danger">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </AiGlow>
           </section>
         </fieldset>
 
         <aside className="xl:sticky xl:top-28 xl:self-start">
-          <div className="rounded-[var(--radius-panel)] bg-white/60 p-6">
+          <div className={panel}>
             <p className="eyebrow text-stone">Live preview</p>
-            <div className={cn('relative mt-3 aspect-[4/5] overflow-hidden rounded-2xl bg-paper-deep', !previewImages.length && 'p-6')}>
-              <ProductMedia product={{ name: form.name || 'Product', art: form.art, images: previewImages }} color={previewName} hex={previewHex} sizes="300px" />
+            <div className={cn('group relative mt-3 aspect-[4/5] overflow-hidden rounded-2xl bg-paper-deep', !previewImages.length && 'p-6')}>
+              <motion.div key={`${previewName}-${aiToken}`} className="h-full w-full" initial={{ opacity: 0.35 }} animate={{ opacity: 1 }} transition={{ duration: 0.45 }}>
+                <div className="h-full w-full transition-transform duration-700 ease-[var(--ease-out-expo)] group-hover:scale-[1.03]">
+                  <ProductMedia product={{ name: form.name || 'Product', art: form.art, images: previewImages }} color={previewName} hex={previewHex} sizes="300px" />
+                </div>
+              </motion.div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               {colours.map(([name, hex], i) => (

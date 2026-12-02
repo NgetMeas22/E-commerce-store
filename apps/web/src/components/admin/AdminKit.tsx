@@ -155,7 +155,10 @@ export function Tabs<V extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(t.value)}
-            className={cn('relative flex h-9 shrink-0 items-center gap-2 rounded-full px-4 text-[13px] font-medium', active ? 'text-paper' : 'bg-white/60 hover:bg-white')}
+            className={cn(
+              'relative flex h-9 shrink-0 items-center gap-2 rounded-full px-4 text-[13px] font-medium transition-[background-color,transform] duration-200 active:scale-95',
+              active ? 'text-paper' : 'bg-white/60 hover:bg-white',
+            )}
           >
             {active && <motion.span layoutId={layoutId} className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 450, damping: 36 }} />}
             <span className="relative">{t.label}</span>
@@ -168,6 +171,13 @@ export function Tabs<V extends string>({
 }
 
 /* ---------- Table ---------- */
+
+/** Inset left edge on a row's first cell: sage while hovered, solid when selected. Cheap (box-shadow only). */
+const rowEdge = (selected?: boolean) =>
+  cn(
+    'transition-shadow duration-200',
+    selected ? 'shadow-[inset_3px_0_0_0_var(--color-sage)]' : 'shadow-[inset_0_0_0_0_transparent] group-hover/row:shadow-[inset_3px_0_0_0_var(--color-sage)]',
+  );
 
 export type Column<T> = {
   key: string;
@@ -283,15 +293,16 @@ export function DataTable<T>({
                 <tr
                   key={id}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={cn('border-t border-ink/5 transition-colors', onRowClick && 'cursor-pointer', isSelected ? 'bg-sage/10' : 'hover:bg-white/70')}
+                  className={cn('group/row border-t border-ink/5 transition-colors duration-200', onRowClick && 'cursor-pointer', isSelected ? 'bg-sage/10' : 'hover:bg-white/80')}
                 >
+                  {/* The first cell carries a sage edge on hover / selection, so the active row reads at a glance. */}
                   {onSelect && (
-                    <td className="py-2.5 pl-5" onClick={(e) => e.stopPropagation()}>
+                    <td className={cn('py-2.5 pl-5', rowEdge(isSelected))} onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" aria-label="Select row" className="h-4 w-4 cursor-pointer accent-ink" checked={!!isSelected} onChange={() => toggle(id)} />
                     </td>
                   )}
                   {columns.map((c, i) => (
-                    <td key={c.key} className={cn('py-2.5', i === 0 && !onSelect && 'pl-5', i === columns.length - 1 && 'pr-5', c.className)}>
+                    <td key={c.key} className={cn('py-2.5', i === 0 && !onSelect && cn('pl-5', rowEdge(isSelected)), i === columns.length - 1 && 'pr-5', c.className)}>
                       {c.cell(row)}
                     </td>
                   ))}
@@ -326,7 +337,7 @@ export function Pager({ pagination, onPage, onLimit }: { pagination?: Pagination
         </select>
       </div>
       <nav aria-label="Pagination" className="flex items-center gap-1">
-        <button aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-white disabled:opacity-30">
+        <button aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white disabled:opacity-30">
           <ChevronLeft className="h-4 w-4" />
         </button>
         {nums.map((n, i) => (
@@ -335,13 +346,13 @@ export function Pager({ pagination, onPage, onLimit }: { pagination?: Pagination
             <button
               onClick={() => onPage(n)}
               aria-current={n === page ? 'page' : undefined}
-              className={cn('h-8 min-w-8 rounded-full px-2 text-[13px] tabular-nums', n === page ? 'bg-ink font-semibold text-paper' : 'text-ink hover:bg-white')}
+              className={cn('h-8 min-w-8 rounded-full px-2 text-[13px] tabular-nums transition-colors', n === page ? 'bg-ink font-semibold text-paper' : 'text-ink hover:bg-white')}
             >
               {n}
             </button>
           </span>
         ))}
-        <button aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)} className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-white disabled:opacity-30">
+        <button aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)} className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white disabled:opacity-30">
           <ChevronRight className="h-4 w-4" />
         </button>
       </nav>

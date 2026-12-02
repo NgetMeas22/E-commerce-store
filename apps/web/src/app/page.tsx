@@ -6,6 +6,8 @@ import { Marquee } from '@/components/home/Marquee';
 import { CategoryGrid } from '@/components/home/CategoryGrid';
 import { Editorial } from '@/components/home/Editorial';
 import { FittingRoom } from '@/components/fitting/FittingRoom';
+import { TryTheLook } from '@/components/looks/TryTheLook';
+import { ShoeStage } from '@/components/shoes/ShoeStage';
 import { ProductCard } from '@/components/product/ProductCard';
 import { Reveal, SplitText } from '@/components/ui/Misc';
 
@@ -26,6 +28,10 @@ export default async function HomePage() {
       <div id="fitting-room" className="scroll-mt-0">
         <FittingRoom products={products} tabs={tabs} />
       </div>
+
+      <TryTheLook products={products} />
+
+      <ShoeStage products={products} />
 
       <section className="mx-auto max-w-[1440px] px-5 pt-24 sm:px-8 md:pt-32">
         <div className="mb-8 flex items-end justify-between gap-6">

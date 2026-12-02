@@ -6,6 +6,7 @@ import { ArrowUpRight } from 'lucide-react';
 import type { Category, ProductListItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { FloatingProduct } from '@/components/product/ProductMedia';
+import { Tilt } from '@/components/ui/Tilt';
 
 const TONES: Record<string, string> = {
   tops: 'bg-[#e6dccb]',
@@ -39,7 +40,8 @@ export function CategoryGrid({ categories, products }: { categories: Category[];
             transition={{ duration: 0.9, delay: ci * 0.06, ease: [0.16, 1, 0.3, 1] }}
             className={cn('col-span-1', SPAN[c.slug], c.slug === 'accessories' && 'col-span-2 md:col-span-2', c.slug === 'tops' && 'col-span-2')}
           >
-            <Link href={`/category/${c.slug}`} className={cn('group relative flex h-full flex-col justify-between overflow-hidden rounded-[var(--radius-panel)] p-5 md:p-6', TONES[c.slug] ?? 'bg-sand')}>
+            <Tilt max={4} className="h-full rounded-[var(--radius-panel)]">
+            <Link href={`/category/${c.slug}`} className={cn('group relative flex h-full flex-col justify-between overflow-hidden rounded-[var(--radius-panel)] p-5 transition-shadow duration-500 hover:shadow-[0_34px_60px_-30px_rgba(30,26,20,.55)] md:p-6', TONES[c.slug] ?? 'bg-sand')}>
               <div className="relative z-10 flex items-start justify-between">
                 <div>
                   <h3 className={cn('font-semibold tracking-[-0.04em]', big ? 'text-[clamp(32px,4vw,56px)] leading-none' : 'text-[19px] sm:text-2xl')}>{c.name}</h3>
@@ -71,6 +73,7 @@ export function CategoryGrid({ categories, products }: { categories: Category[];
                 })}
               </div>
             </Link>
+            </Tilt>
           </motion.div>
         );
       })}

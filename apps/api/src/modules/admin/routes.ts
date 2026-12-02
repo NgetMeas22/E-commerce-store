@@ -7,7 +7,8 @@ import { publicUser } from '../../lib/auth.js';
 import { audit, AUDIT_ACTIONS } from '../../lib/audit.js';
 import { can } from '../../lib/permissions.js';
 import { authUserSelect, requirePermission } from '../../middleware/auth.js';
-import { imageSelect, pickImage, productListInclude, serializeDetailProduct } from '../catalog/serialize.js';
+import { imageSelect, pickImage, productListInclude, serializeDetailProduct, sortSizes } from '../catalog/serialize.js';
+import { assertSlugFree, uniqueSkus } from './catalog-tools.js';
 import { serializeOrder } from '../orders/routes.js';
 import { mediaRouter } from './media.js';
 import { analyticsRouter } from './analytics.js';
@@ -100,8 +101,15 @@ const productSchema = z.object({
   images: z.array(imageInput).max(12).optional(),
 });
 
-const skuFor = (slug: string, color: string, size: string) =>
-  `${slug}-${color}-${size}`.toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 80);
+/** 400 when two variant rows are the same colour and size (they'd collide on save). */
+function assertDistinctVariants(variants: { color: string; size: string }[]) {
+  const seen = new Set<string>();
+  for (const v of variants) {
+    const key = `${v.color.toLowerCase()}|${v.size.toLowerCase()}`;
+    if (seen.has(key)) throw badRequest(`${v.color} / ${v.size} is listed twice. Each colour and size can only appear once.`, { fields: { variants: `${v.color} / ${v.size} is listed twice` } });
+    seen.add(key);
+  }
+}
 
 /** Replace a product's photos with the given uploads, copying the processed image data. */
 async function replaceImages(tx: Prisma.TransactionClient, productId: string, images: z.infer<typeof imageInput>[], productName: string) {
@@ -250,9 +258,12 @@ adminRouter.get('/products/:id', requirePermission('products:read'), async (req,
 
 adminRouter.post('/products', requirePermission('products:write'), async (req, res) => {
   const { variants, images, ...data } = body(req, productSchema);
+  assertDistinctVariants(variants);
+  await assertSlugFree(data.slug);
   const p = await prisma.$transaction(async (tx) => {
+    const skus = await uniqueSkus(tx, data.slug, variants);
     const created = await tx.product.create({
-      data: { ...data, variants: { create: variants.map((v) => ({ ...v, sku: skuFor(data.slug, v.color, v.size) })) } },
+      data: { ...data, variants: { create: variants.map((v, i) => ({ ...v, sku: skus[i]! })) } },
     });
     if (images?.length) await replaceImages(tx, created.id, images, data.name);
     return tx.product.findUniqueOrThrow({ where: { id: created.id }, include: productListInclude });
@@ -272,6 +283,8 @@ adminRouter.patch('/products/:id', requirePermission('products:write'), async (r
   const { variants, images, ...data } = body(req, productSchema.partial());
   const existing = await prisma.product.findUnique({ where: { id: pid }, include: { variants: true, images: { orderBy: { sortOrder: 'asc' } } } });
   if (!existing) throw notFound('Product');
+  if (variants) assertDistinctVariants(variants);
+  if (data.slug && data.slug !== existing.slug) await assertSlugFree(data.slug, pid);
   const slug = data.slug ?? existing.slug;
   const p = await prisma.$transaction(async (tx) => {
     await tx.product.update({ where: { id: pid }, data });
@@ -280,12 +293,14 @@ adminRouter.patch('/products/:id', requirePermission('products:write'), async (r
       const keep = new Set(variants.map((v) => `${v.color}|${v.size}`));
       const toRemove = existing.variants.filter((v) => !keep.has(`${v.color}|${v.size}`));
       if (toRemove.length) await tx.productVariant.deleteMany({ where: { id: { in: toRemove.map((v) => v.id) } } });
+      const has = new Set(existing.variants.map((v) => `${v.color}|${v.size}`));
+      const added = variants.filter((v) => !has.has(`${v.color}|${v.size}`));
+      const skus = added.length ? await uniqueSkus(tx, slug, added) : [];
+      const skuOf = new Map(added.map((v, i) => [`${v.color}|${v.size}`, skus[i]!]));
       for (const v of variants) {
-        await tx.productVariant.upsert({
-          where: { productId_color_size: { productId: pid, color: v.color, size: v.size } },
-          create: { ...v, productId: pid, sku: skuFor(slug, v.color, v.size) },
-          update: { colorHex: v.colorHex, stock: v.stock },
-        });
+        const key = `${v.color}|${v.size}`;
+        if (skuOf.has(key)) await tx.productVariant.create({ data: { ...v, productId: pid, sku: skuOf.get(key)! } });
+        else await tx.productVariant.update({ where: { productId_color_size: { productId: pid, color: v.color, size: v.size } }, data: { colorHex: v.colorHex, stock: v.stock } });
       }
     }
     if (images) await replaceImages(tx, pid, images, data.name ?? existing.name);
@@ -293,6 +308,95 @@ adminRouter.patch('/products/:id', requirePermission('products:write'), async (r
   });
   await auditProductEdit(req, existing, data, variants, images);
   res.json({ product: serializeDetailProduct(p) });
+});
+
+const MAX_PRODUCT_PHOTOS = 12;
+
+/**
+ * Add new colourways to an existing product (e.g. the AI spotted that a new upload is the Oxford Shirt in Navy).
+ * Each new colour gets the product's existing sizes with stock 0, and the photos are appended, tagged with their colour.
+ */
+adminRouter.post('/products/:id/colorways', requirePermission('products:write'), async (req, res) => {
+  const pid = idParam(req.params.id);
+  const data = body(
+    req,
+    z.object({
+      assetIds: z.array(id).min(1, 'Add at least one photo').max(MAX_PRODUCT_PHOTOS),
+      colors: z.array(z.object({ name: z.string().trim().min(1).max(40), hex: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a hex colour like #1A1A1A') })).min(1).max(8),
+      /** Colour name per photo (same order as assetIds); defaults to the first colour. */
+      imageColors: z.array(z.string().trim().max(40).nullable()).max(MAX_PRODUCT_PHOTOS).optional(),
+      /** Alt text per photo (same order as assetIds). */
+      alts: z.array(z.string().trim().max(200).nullable()).max(MAX_PRODUCT_PHOTOS).optional(),
+    }),
+  );
+  const product = await prisma.product.findUnique({ where: { id: pid }, include: { variants: true, images: { orderBy: { sortOrder: 'asc' } } } });
+  if (!product) throw notFound('Product');
+
+  // Colours: reuse the product's own spelling for ones it already has; add the rest.
+  const canonical = new Map(product.variants.map((v) => [v.color.toLowerCase(), v.color]));
+  const newColors: { name: string; hex: string }[] = [];
+  for (const c of data.colors) {
+    const key = c.name.toLowerCase();
+    if (canonical.has(key)) continue;
+    canonical.set(key, c.name);
+    newColors.push({ name: c.name, hex: c.hex.toUpperCase() });
+  }
+  const sizes = sortSizes(product.variants.map((v) => v.size));
+
+  const assetIds = [...new Set(data.assetIds)].filter((a) => !product.images.some((i) => i.assetId === a));
+  const assets = await prisma.mediaAsset.findMany({ where: { id: { in: assetIds } } });
+  if (assets.length !== assetIds.length) throw badRequest('One of the photos no longer exists. Upload it again.', { fields: { assetIds: 'Upload missing photos again' } });
+  if (product.images.length + assetIds.length > MAX_PRODUCT_PHOTOS) {
+    throw badRequest(`${product.name} already has ${product.images.length} photos. A product can have up to ${MAX_PRODUCT_PHOTOS}.`);
+  }
+  const firstColor = canonical.get(data.colors[0]!.name.toLowerCase())!;
+  const tagFor = (assetId: string) => {
+    const i = data.assetIds.indexOf(assetId);
+    const wanted = data.imageColors?.[i];
+    return (wanted && canonical.get(wanted.toLowerCase())) || firstColor;
+  };
+
+  const p = await prisma.$transaction(async (tx) => {
+    const rows = newColors.flatMap((c) => sizes.map((size) => ({ color: c.name, colorHex: c.hex, size })));
+    if (rows.length) {
+      const skus = await uniqueSkus(tx, product.slug, rows);
+      await tx.productVariant.createMany({ data: rows.map((r, i) => ({ ...r, productId: pid, stock: 0, sku: skus[i]! })) });
+    }
+    if (assetIds.length) {
+      const start = (product.images.at(-1)?.sortOrder ?? -1) + 1;
+      await tx.productImage.createMany({
+        data: assetIds.map((assetId, i) => {
+          const a = assets.find((x) => x.id === assetId)!;
+          const color = tagFor(assetId);
+          const alt = data.alts?.[data.assetIds.indexOf(assetId)];
+          return {
+            productId: pid,
+            assetId: a.id,
+            url: a.url,
+            width: a.width,
+            height: a.height,
+            blurDataUrl: a.blurDataUrl,
+            transparent: a.transparent,
+            color,
+            alt: alt || `${product.name} in ${color}`,
+            sortOrder: start + i,
+          };
+        }),
+      });
+    }
+    await tx.product.update({ where: { id: pid }, data: { updatedAt: new Date() } });
+    return tx.product.findUniqueOrThrow({ where: { id: pid }, include: productListInclude });
+  });
+
+  const added = newColors.map((c) => c.name);
+  await audit(req, {
+    action: 'product.updated',
+    summary: `${product.name}: ${added.length ? `added ${added.join(', ')} (${added.length * sizes.length} variants, stock 0)` : 'no new colours'}${assetIds.length ? `, ${assetIds.length} photo(s)` : ''}`,
+    entityType: 'Product',
+    entityId: pid,
+    metadata: { addedColors: added, sizes, photos: assetIds.length },
+  });
+  res.status(201).json({ product: serializeDetailProduct(p), added: { colors: added, variants: added.length * sizes.length, photos: assetIds.length } });
 });
 
 /** Soft delete: products referenced by orders are archived rather than removed. */

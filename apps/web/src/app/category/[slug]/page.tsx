@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getCategories, getFacets, getProducts } from '@/lib/server-api';
 import { toApiQuery } from '@/lib/shop-query';
 import { ShopView } from '@/components/shop/ShopView';
+import { ShoeStage } from '@/components/shoes/ShoeStage';
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -18,7 +19,12 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const category = categories.find((c) => c.slug === slug);
   if (!category) notFound();
   const [{ products, pagination }, facets] = await Promise.all([getProducts(toApiQuery(sp, slug)), getFacets({ category: slug })]);
+  // Shoes open with the 3D shoe room above the grid (only on the unfiltered first page).
+  const showRoom = slug === 'shoes' && Object.keys(sp).length === 0;
+  const room = showRoom ? (await getProducts({ category: 'shoes', limit: '40' })).products : [];
   return (
+    <>
+    {showRoom && room.length > 2 && <ShoeStage products={room} className="pt-16" />}
     <ShopView
       title={category.name}
       subtitle={category.tagline}
@@ -28,5 +34,6 @@ export default async function CategoryPage({ params, searchParams }: Props) {
       pagination={pagination}
       facets={facets}
     />
+    </>
   );
 }

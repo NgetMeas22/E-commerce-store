@@ -23,9 +23,14 @@ type Props = {
   /** Draws a soft floor shadow under the item */
   shadow?: boolean;
   title?: string;
+  /** Garments can be drawn from behind (Rack spotlight "Back" toggle); other kinds ignore it. */
+  view?: 'front' | 'back';
 };
 
-export function ProductArt({ kind, color, className, shadow = true, title }: Props) {
+/** Whether a kind has a dedicated back view. */
+export const hasBackView = (kind: string) => kind in BACK;
+
+export function ProductArt({ kind, color, className, shadow = true, title, view = 'front' }: Props) {
   const uid = useId().replace(/:/g, '');
   const light = isLight(color);
   const p: Palette = {
@@ -41,7 +46,7 @@ export function ProductArt({ kind, color, className, shadow = true, title }: Pro
     metalId: `metal-${uid}`,
     lensId: `lens-${uid}`,
   };
-  const draw = DRAW[kind as ArtKind] ?? DRAW.tee;
+  const draw = (view === 'back' ? BACK[kind as ArtKind] : undefined) ?? DRAW[kind as ArtKind] ?? DRAW.tee;
 
   return (
     <svg
@@ -473,6 +478,160 @@ const DRAW: Record<ArtKind, (p: Palette) => ReactNode> = {
       <rect x="168" y="88" width="64" height="68" rx="10" fill="none" stroke="#C9A961" strokeWidth="9" />
       <line x1="200" y1="92" x2="200" y2="152" stroke="#A8873F" strokeWidth="6" strokeLinecap="round" />
       {[0, 1, 2].map((i) => <circle key={i} cx={262 + i * 22} cy={128 + i * 12} r="4" fill={p.darker} />)}
+    </>
+  ),
+};
+
+/* ------------------------------- Back views -------------------------------- */
+// Same silhouettes seen from behind: higher neckline, yokes, vents and back pockets; no plackets or buttons.
+
+const cuffs = (p: Palette) => (
+  <>
+    <path d="M314 314 L352 304 L347 282 L310 290 Z" fill={p.dark} />
+    <path d="M86 314 L48 304 L53 282 L90 290 Z" fill={p.dark} />
+  </>
+);
+const hemRib = (p: Palette) => <path d="M109 380 Q200 390 291 380 L291 402 Q200 412 109 402 Z" fill={p.dark} />;
+const backCollar = (p: Palette) => (
+  <>
+    <path d="M166 46 Q200 58 234 46 L236 62 Q200 76 164 62 Z" fill={p.base} stroke={p.line} strokeWidth="1.4" />
+    <path d="M166 46 Q200 58 234 46 L236 62 Q200 76 164 62 Z" fill={`url(#${p.shadeId})`} />
+  </>
+);
+const backPockets = (p: Palette, y: number, stitch?: string) =>
+  [134, 222].map((x) => (
+    <path key={x} d={`M${x} ${y} L${x + 44} ${y} L${x + 44} ${y + 46} L${x + 22} ${y + 56} L${x} ${y + 46} Z`} fill="none" stroke={stitch ?? p.line} strokeWidth="1.5" strokeDasharray={stitch ? '3 3' : undefined} />
+  ));
+
+const BACK: Partial<Record<ArtKind, (p: Palette) => ReactNode>> = {
+  tee: (p) => (
+    <>
+      <Body d={TEE} p={p} />
+      <Line d="M166 48 Q200 62 234 48" p={p} w={2.4} />
+      <rect x="190" y="58" width="20" height="10" rx="1.5" fill={p.dark} opacity="0.5" />
+      <Line d="M326 160 L298 146" p={p} />
+      <Line d="M74 160 L102 146" p={p} />
+      <Line d="M118 388 Q200 398 282 388" p={p} dash="3 4" />
+      {teeFolds(p)}
+    </>
+  ),
+  ringer: (p) => (
+    <>
+      <Body d={TEE} p={p} />
+      <path d="M166 48 Q200 62 234 48 L236 58 Q200 74 164 58 Z" fill="#1E1E20" />
+      <path d="M348 108 L320 172 L310 166 L338 102 Z" fill="#1E1E20" />
+      <path d="M52 108 L80 172 L90 166 L62 102 Z" fill="#1E1E20" />
+      {teeFolds(p)}
+    </>
+  ),
+  polo: (p) => (
+    <>
+      <Body d={TEE} p={p} />
+      {backCollar(p)}
+      <Line d="M326 160 L298 146" p={p} />
+      <Line d="M74 160 L102 146" p={p} />
+      <Line d="M118 388 Q200 398 282 388" p={p} dash="3 4" />
+      {teeFolds(p)}
+    </>
+  ),
+  shirt: (p) => (
+    <>
+      <Body d={LONG} p={p} />
+      {backCollar(p)}
+      <Line d="M104 112 Q200 128 296 112" p={p} w={1.6} />
+      <Line d="M192 120 L190 176" p={p} w={1.2} />
+      <Line d="M208 120 L210 176" p={p} w={1.2} />
+      <Line d="M316 290 L350 282" p={p} />
+      <Line d="M84 290 L50 282" p={p} />
+      {longFolds(p)}
+    </>
+  ),
+  sweater: (p) => (
+    <>
+      <Body d={LONG} p={p} />
+      <path d="M168 48 Q200 62 232 48 L234 58 Q200 74 166 58 Z" fill={p.dark} />
+      {hemRib(p)}
+      {Array.from({ length: 22 }, (_, i) => 113 + i * 8.2).map((x) => (
+        <Line key={x} d={`M${x} ${382} L${x} ${402}`} p={p} w={0.8} />
+      ))}
+      {cuffs(p)}
+      {longFolds(p)}
+    </>
+  ),
+  hoodie: (p) => (
+    <>
+      <Body d={LONG} p={p} />
+      {/* Hood lying flat down the back */}
+      <path d="M146 58 Q128 170 200 196 Q272 170 254 58 Q228 44 200 44 Q172 44 146 58 Z" fill={p.base} stroke={p.line} strokeWidth="1.6" />
+      <path d="M146 58 Q128 170 200 196 Q272 170 254 58 Q228 44 200 44 Q172 44 146 58 Z" fill={`url(#${p.shadeId})`} />
+      <Line d="M200 46 L200 194" p={p} w={1.4} />
+      <path d="M150 74 Q200 64 250 74" fill="none" stroke={p.darker} strokeWidth="5" opacity="0.35" />
+      {hemRib(p)}
+      {cuffs(p)}
+      {longFolds(p)}
+    </>
+  ),
+  jacket: (p) => (
+    <>
+      <Body d={LONG} p={p} />
+      {backCollar(p)}
+      <Line d="M100 120 Q200 138 300 120" p={p} w={1.6} />
+      <path d="M109 388 Q200 398 291 388 L291 402 Q200 412 109 402 Z" fill={p.dark} />
+      <path d="M314 314 L352 304 L348 288 L311 297 Z" fill={p.dark} />
+      <path d="M86 314 L48 304 L52 288 L89 297 Z" fill={p.dark} />
+      {longFolds(p)}
+    </>
+  ),
+  coat: (p) => (
+    <>
+      <Body d="M134 62 L168 48 Q200 74 232 48 L266 62 L308 84 Q330 170 352 304 L314 314 L290 176 L300 430 Q200 440 100 430 L110 176 L86 314 L48 304 Q70 170 92 84 Z" p={p} />
+      {backCollar(p)}
+      <Line d="M98 118 Q200 136 302 118" p={p} w={1.6} />
+      <path d="M110 214 Q200 226 290 214 L291 238 Q200 250 109 238 Z" fill={p.base} stroke={p.line} strokeWidth="1.4" />
+      <path d="M110 214 Q200 226 290 214 L291 238 Q200 250 109 238 Z" fill={`url(#${p.shadeId})`} />
+      <Line d="M200 248 L200 432" p={p} w={1.6} />
+      <Line d="M206 330 L206 432" p={p} w={1} />
+      <path d="M314 314 L352 304 L348 288 L311 297 Z" fill={p.dark} />
+      <path d="M86 314 L48 304 L52 288 L89 297 Z" fill={p.dark} />
+      {longFolds(p)}
+    </>
+  ),
+  trousers: (p) => (
+    <>
+      <Body d="M128 34 L272 34 L290 420 L216 424 L200 150 L184 424 L110 420 Z" p={p} />
+      <path d="M128 34 L272 34 L273 58 L127 58 Z" fill={p.dark} />
+      {[150, 196, 250].map((x) => <rect key={x} x={x} y="32" width="6" height="28" rx="1" fill={p.darker} opacity="0.6" />)}
+      <Line d="M200 58 L200 150" p={p} w={1.6} />
+      {[140, 222].map((x) => (
+        <g key={x}>
+          <Line d={`M${x} 92 L${x + 40} 92`} p={p} w={2.4} />
+          <Btn x={x + 20} y={84} r={3.4} p={p} />
+        </g>
+      ))}
+      <Line d="M152 110 L148 418" p={p} w={1} />
+      <Line d="M248 110 L252 418" p={p} w={1} />
+    </>
+  ),
+  jeans: (p) => (
+    <>
+      <Body d="M128 34 L272 34 L290 420 L216 424 L200 150 L184 424 L110 420 Z" p={p} />
+      <path d="M128 34 L272 34 L273 58 L127 58 Z" fill={p.dark} />
+      <path d="M128 58 L200 92 L272 58" fill="none" stroke="#D6A24A" strokeWidth="1.4" strokeDasharray="3 3" />
+      <Line d="M200 92 L200 150" p={p} w={1.4} dash="3 3" color="#D6A24A" />
+      {backPockets(p, 100, '#D6A24A')}
+      <rect x="226" y="38" width="30" height="16" rx="2" fill="#8B5E3C" />
+      <Line d="M112 402 L184 406" p={p} w={1.4} dash="3 3" color="#D6A24A" />
+      <Line d="M216 406 L288 402" p={p} w={1.4} dash="3 3" color="#D6A24A" />
+    </>
+  ),
+  shorts: (p) => (
+    <>
+      <Body d="M124 90 L276 90 L300 300 L212 310 L200 190 L188 310 L100 300 Z" p={p} />
+      <path d="M124 90 L276 90 L277 116 L123 116 Z" fill={p.dark} />
+      <Line d="M200 116 L200 188" p={p} w={1.6} />
+      {[140, 222].map((x) => <Line key={x} d={`M${x} 146 L${x + 38} 146`} p={p} w={2.2} />)}
+      <Line d="M104 284 L190 294" p={p} dash="3 4" />
+      <Line d="M210 294 L296 284" p={p} dash="3 4" />
     </>
   ),
 };

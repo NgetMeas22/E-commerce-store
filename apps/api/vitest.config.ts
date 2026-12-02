@@ -23,6 +23,8 @@ export default defineConfig({
       JWT_SECRET: 'test-secret',
       // Tests use a fake AI generator and a throwaway upload folder, never the real API or your photos.
       ANTHROPIC_API_KEY: '',
+      GEMINI_API_KEY: '',
+      AI_PROVIDER: '',
       UPLOAD_DIR: path.join(os.tmpdir(), 'krama-test-uploads'),
     },
     globalSetup: './tests/global-setup.ts',

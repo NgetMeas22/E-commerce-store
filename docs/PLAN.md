@@ -32,6 +32,13 @@ A full-stack e-commerce store for clothes, shoes, bags, watches and accessories,
 
 **Common DNA:** the product sits in a *space* (room or rail) rather than a grid, it responds physically to the cursor, and buying controls stay compact and close by.
 
+### Round 2 — three more references (720×1280 phone captures of desktop sites, 11–15 s, light)
+| Reference | What it does | How KRAMA applies it (original art and code) |
+|---|---|---|
+| "Try the Look" lineup | Models stand in a row; the centre one is sharp, the others blur and fade with distance. A round VIEW badge follows the cursor. Clicking zooms into one look with numbered pins, an "In this look" list and *Add full look to bag*, and a numbered timeline auto-plays the looks. | `TryTheLook`: outfits are composed from catalogue art on an invisible mannequin, so there are no model photos. Same depth lineup, cursor badge, zoom with pins, panel with sizes, add-all, and an auto-play timeline that pauses on hover. |
+| Floating shoe gallery | Sneakers float scattered at different depths with depth-of-field blur. The hovered pair's name fills the left in huge type with "04 / 07". Clicking flies it to a close-up with a size grid, "Select a size", thumbnails and a pager. | `ShoeStage`: a real CSS 3D scene (`translateZ` per pair, the room tilts with the pointer), the same naming and close-up flow, a drag-to-turn close-up, and pairs rendered at close-up size so they stay sharp. |
+| Light hanging rack | The hovered garment lifts and enlarges while the rest recede, and its name and price appear bottom-left. Clicking hangs it alone with colour tags on strings, Front/Back, prev/next and ghosted neighbours. | `Rack` hover focus and `RackSpotlight`, with drawn back views for garments (`ProductArt view="back"`). |
+
 ## 2. Research findings applied
 
 - **Baymard checkout research:** guest checkout should be the most prominent option (62 % of sites fail at this); most checkouts need only ~8 form fields; field count matters more than step count. → Guest checkout comes first; one short shipping form; a 3-step stepper with a visible progress path.

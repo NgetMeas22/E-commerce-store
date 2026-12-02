@@ -5,6 +5,8 @@ export class ApiError extends Error {
     message: string,
     public code: string,
     public fields: Record<string, string> = {},
+    /** Extra error details from the API (e.g. a free `suggestion` slug on SLUG_TAKEN). */
+    public details: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -55,7 +57,7 @@ async function parse<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = data?.error ?? {};
-    throw new ApiError(res.status, err.message ?? 'Something went wrong', err.code ?? 'ERROR', err.details?.fields ?? {});
+    throw new ApiError(res.status, err.message ?? 'Something went wrong', err.code ?? 'ERROR', err.details?.fields ?? {}, err.details ?? {});
   }
   return data as T;
 }

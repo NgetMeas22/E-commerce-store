@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveAiConfig } from './lib/ai-config.js';
 
 function required(name: string, fallback?: string): string {
   const value = process.env[name] || fallback;
@@ -72,9 +73,6 @@ export const config = {
     maxFileBytes: 12 * 1024 * 1024,
     maxFiles: 8,
   },
-  ai: {
-    /** AI product drafts are enabled when an Anthropic API key is set. */
-    enabled: Boolean(process.env.ANTHROPIC_API_KEY),
-    model: process.env.AI_MODEL ?? 'claude-opus-5-5',
-  },
+  /** AI product drafts: Claude (ANTHROPIC_API_KEY) or Gemini (GEMINI_API_KEY); off when neither is set. */
+  ai: resolveAiConfig(process.env),
 } as const;

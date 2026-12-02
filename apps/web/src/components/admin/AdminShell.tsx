@@ -31,20 +31,30 @@ export function AdminShell({ user: initialUser, children }: { user: User; childr
           {LINKS.filter((l) => can(user, l.permission)).map((l) => {
             const active = l.href === '/admin' ? pathname === '/admin' : pathname.startsWith(l.href);
             return (
-              <Link key={l.href} href={l.href} className={cn('relative flex h-11 shrink-0 items-center gap-3 rounded-full px-4 text-[14px] font-medium', active ? 'text-paper' : 'text-ink/70 hover:bg-white/60')}>
+              <Link
+                key={l.href}
+                href={l.href}
+                className={cn(
+                  'group relative flex h-11 shrink-0 items-center gap-3 rounded-full px-4 text-[14px] font-medium transition-colors duration-200',
+                  active ? 'text-paper' : 'text-ink/70 hover:bg-white/70 hover:text-ink',
+                )}
+              >
                 {active && <motion.span layoutId="admin-nav" className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 450, damping: 36 }} />}
-                <l.icon className="relative h-4 w-4" />
-                <span className="relative">{l.label}</span>
+                <l.icon className="relative h-4 w-4 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-6 group-hover:scale-110" />
+                <span className="relative transition-transform duration-300 ease-[var(--ease-out-expo)] motion-safe:group-hover:translate-x-0.5">{l.label}</span>
               </Link>
             );
           })}
-          <Link href="/" className="flex h-11 shrink-0 items-center gap-3 rounded-full px-4 text-[14px] font-medium text-ink/70 hover:bg-white/60 lg:mt-4">
-            <Store className="h-4 w-4" /> View store
+          <Link href="/" className="group flex h-11 shrink-0 items-center gap-3 rounded-full px-4 text-[14px] font-medium text-ink/70 transition-colors duration-200 hover:bg-white/70 hover:text-ink lg:mt-4">
+            <Store className="h-4 w-4 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-6 group-hover:scale-110" /> View store
           </Link>
-          <SignOutButton className="flex h-11 shrink-0 items-center gap-3 rounded-full px-4 text-[14px] font-medium text-ink/70 hover:bg-white/60">
-            <LogOut className="h-4 w-4" /> Sign out
+          <SignOutButton className="group flex h-11 shrink-0 items-center gap-3 rounded-full px-4 text-[14px] font-medium text-ink/70 transition-colors duration-200 hover:bg-white/70 hover:text-ink">
+            <LogOut className="h-4 w-4 transition-transform duration-300 ease-[var(--ease-out-expo)] motion-safe:group-hover:translate-x-0.5" /> Sign out
           </SignOutButton>
-          <Link href="/account/security" className="mt-2 hidden items-center gap-3 rounded-2xl bg-white/60 p-3 hover:bg-white lg:flex">
+          <Link
+            href="/account/security"
+            className="mt-2 hidden items-center gap-3 rounded-2xl bg-white/60 p-3 transition-[background-color,translate,box-shadow] duration-300 ease-[var(--ease-out-expo)] hover:bg-white hover:shadow-[0_14px_30px_-20px_rgba(30,26,20,.45)] motion-safe:hover:-translate-y-0.5 lg:flex"
+          >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sand text-[12px] font-semibold">{initials(user.name)}</span>
             <span className="min-w-0">
               <span className="block truncate text-[13px] font-medium">{user.name}</span>
