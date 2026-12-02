@@ -534,6 +534,7 @@ export function SimilarProductCard({
             {fresh.length ? (
               <>
                 Add{' '}
+                
                 {fresh.map((c, i) => (
                   <span key={c.name} className="whitespace-nowrap font-semibold">
                     <span className="mr-1 inline-block h-3 w-3 translate-y-[1px] rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]" style={{ background: c.hex }} />
