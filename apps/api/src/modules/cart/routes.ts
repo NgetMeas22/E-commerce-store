@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { body, id } from '../../lib/validate.js';
-import { badRequest, notFound } from '../../lib/http.js';
+import { badRequest, HttpError, notFound } from '../../lib/http.js';
 import { requireAuth, userId } from '../../middleware/auth.js';
 import { productListInclude, serializeListProduct } from '../catalog/serialize.js';
 import { config } from '../../config.js';
@@ -70,7 +70,8 @@ cartRouter.post('/items', requireAuth, async (req, res) => {
   const uid = userId(req);
   const { variantId, quantity } = body(req, lineInput);
   const variant = await prisma.productVariant.findUnique({ where: { id: variantId }, include: { product: true } });
-  if (!variant || !variant.product.active) throw notFound('Product variant');
+  // Removed or archived since the page was loaded: say so plainly (the shop refreshes itself on this code).
+  if (!variant || !variant.product.active) throw new HttpError(404, 'This item is no longer available. The page has been refreshed.', 'UNAVAILABLE');
   const existing = await prisma.cartItem.findUnique({ where: { userId_variantId: { userId: uid, variantId } } });
   const next = Math.min(MAX_QTY, (existing?.quantity ?? 0) + quantity);
   if (next > variant.stock) throw badRequest(variant.stock === 0 ? 'This size is sold out' : `Only ${variant.stock} left in stock`);

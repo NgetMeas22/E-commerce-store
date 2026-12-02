@@ -13,6 +13,7 @@ import { ProductMedia, ProductThumb } from '@/components/product/ProductMedia';
 import { pickImage } from '@/lib/media';
 import { SizePills, Swatches } from '@/components/ui/Selectors';
 import { Button } from '@/components/ui/Button';
+import { ColorChange } from '@/components/ui/ColorChange';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 
 type Tab = { slug: string; name: string };
@@ -181,7 +182,9 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
                 animate={{ y: [0, -8, 0] }}
                 transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
               >
-                <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} sizes="360px" title={`${product.name} in ${color}`} />
+                <ColorChange value={color} hex={hex} ripple={!framed} className="h-full w-full">
+                  <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} sizes="360px" title={`${product.name} in ${color}`} />
+                </ColorChange>
               </motion.div>
             </motion.div>
           </AnimatePresence>

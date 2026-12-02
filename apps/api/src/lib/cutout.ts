@@ -222,9 +222,112 @@ const onnxSegmenter: Segmenter = async (rgb, width, height) => {
 /* ---------- Cut-out ---------- */
 
 const MAX_EDGE = 2000;
-/** Mask levels: below LO is background, above HI is solid product; in between stays soft (hair, fluff, edges). */
-const LO = 18;
-const HI = 228;
+/** Levels applied after the edge is feathered: LO pulls the edge in a touch, HI keeps the inside solid. */
+const LO = 70;
+const HI = 235;
+/** Specks smaller than this share of the main product are dropped. */
+const SPECK_RATIO = 0.02;
+/** Enclosed see-through areas smaller than this share of the product are filled (labels, buttons); bigger ones stay (bag handles). */
+const HOLE_RATIO = 0.015;
+
+const PRODUCT = 1;
+const FILLED = 2;
+const SPECK = 3;
+
+/**
+ * Tidy a binary product mask. Returns a code per pixel (background, product, filled hole, removed speck),
+ * or null when there's no product at all. Flood fills use an explicit stack (photos are up to 4 MP).
+ */
+export function cleanMask(mask: Uint8Array, w: number, h: number): Uint8Array | null {
+  const n = w * h;
+  const out = new Uint8Array(n);
+  const label = new Int32Array(n).fill(-1);
+  const stack = new Int32Array(n);
+  const neighbours = (p: number, visit: (q: number) => void) => {
+    const x = p % w;
+    if (x > 0) visit(p - 1);
+    if (x < w - 1) visit(p + 1);
+    if (p >= w) visit(p - w);
+    if (p < n - w) visit(p + w);
+  };
+
+  // Connected pieces of product; keep the big ones.
+  const sizes: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!mask[i] || label[i]! >= 0) continue;
+    const id = sizes.length;
+    let sp = 0;
+    let size = 0;
+    stack[sp++] = i;
+    label[i] = id;
+    while (sp) {
+      const p = stack[--sp]!;
+      size++;
+      neighbours(p, (q) => {
+        if (mask[q] && label[q]! < 0) {
+          label[q] = id;
+          stack[sp++] = q;
+        }
+      });
+    }
+    sizes.push(size);
+  }
+  if (!sizes.length) return null;
+  const biggest = Math.max(...sizes);
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    if (!mask[i]) continue;
+    out[i] = sizes[label[i]!]! >= biggest * SPECK_RATIO ? PRODUCT : SPECK;
+    if (out[i] === PRODUCT) area++;
+  }
+
+  // Background is whatever non-product area connects to the photo's border; the rest are holes.
+  const reached = new Uint8Array(n);
+  let sp = 0;
+  const seed = (i: number) => {
+    if (out[i] !== PRODUCT && !reached[i]) {
+      reached[i] = 1;
+      stack[sp++] = i;
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    seed(x);
+    seed(n - w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    seed(y * w);
+    seed(y * w + w - 1);
+  }
+  while (sp) {
+    const p = stack[--sp]!;
+    neighbours(p, (q) => {
+      if (out[q] !== PRODUCT && !reached[q]) {
+        reached[q] = 1;
+        stack[sp++] = q;
+      }
+    });
+  }
+  const pixels: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (out[i] === PRODUCT || reached[i]) continue;
+    pixels.length = 0;
+    sp = 0;
+    stack[sp++] = i;
+    reached[i] = 1;
+    while (sp) {
+      const p = stack[--sp]!;
+      pixels.push(p);
+      neighbours(p, (q) => {
+        if (out[q] !== PRODUCT && !reached[q]) {
+          reached[q] = 1;
+          stack[sp++] = q;
+        }
+      });
+    }
+    if (pixels.length < area * HOLE_RATIO) for (const p of pixels) out[p] = FILLED;
+  }
+  return out;
+}
 
 /**
  * Remove the background from a photo. Returns a PNG with transparency, cropped to the product with even padding.
@@ -243,12 +346,24 @@ export async function removeBackground(input: Buffer): Promise<Buffer> {
   queue = run.catch(() => undefined);
   const raw = await run;
 
-  // Alpha from the mask, with soft edges kept.
   const n = w * h;
+  // 1. Clean the mask before it becomes alpha: drop stray specks, fill small enclosed holes
+  //    (a white neck label or a button the model mistook for background), keep real openings like bag handles.
+  const solidMask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) solidMask[i] = raw[i]! >= 128 ? 1 : 0;
+  const cleaned = cleanMask(solidMask, w, h);
+  if (!cleaned) throw new HttpError(422, 'Couldn’t find the product in this photo. Try a photo with a plainer background.', 'CUTOUT_EMPTY');
+  const soft = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) soft[i] = cleaned[i] === FILLED ? 255 : cleaned[i] === SPECK ? 0 : raw[i]!;
+
+  // 2. Soften the edge by about a pixel and pull it in slightly: the model's edge is nearly binary, so edge
+  //    pixels would otherwise keep a rim of the backdrop (a white outline on dark pages).
+  // (sharp returns 3 channels after a blur unless told to stay greyscale.)
+  const { data: feathered } = await sharp(soft, { raw: { width: w, height: h, channels: 1 } }).blur(0.9).toColourspace('b-w').raw().toBuffer({ resolveWithObject: true });
   const alpha = new Uint8Array(n);
   let solid = 0;
   for (let i = 0; i < n; i++) {
-    const a = Math.max(0, Math.min(1, (raw[i]! - LO) / (HI - LO)));
+    const a = Math.max(0, Math.min(1, (feathered[i]! - LO) / (HI - LO)));
     alpha[i] = Math.round(a * 255);
     if (alpha[i]! > 128) solid++;
   }

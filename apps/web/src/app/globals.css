@@ -131,3 +131,9 @@ html.lenis, html.lenis body { height: auto; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Admin tables: the reload bar */
+@keyframes table-progress {
+  from { left: -35%; }
+  to { left: 100%; }
+}

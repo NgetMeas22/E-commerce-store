@@ -10,6 +10,7 @@ import { cn, formatPrice } from '@/lib/utils';
 import { imagesForColor } from '@/lib/media';
 import { useBag } from '@/components/providers/BagProvider';
 import { ProductMedia, ProductThumb } from './ProductMedia';
+import { ColorChange } from '@/components/ui/ColorChange';
 import { WishlistButton } from './WishlistButton';
 import { ProductCard } from './ProductCard';
 import { Button } from '@/components/ui/Button';
@@ -307,7 +308,9 @@ const ZoomStage = forwardRef<HTMLDivElement, StageProps>(function ZoomStage({ pr
       >
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div key={image?.id ?? product.art} className="h-full w-full" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
-            <ProductMedia product={product} color={color} hex={hex} image={image} fit={framed ? 'cover' : 'contain'} sizes="(min-width: 1024px) 55vw, 100vw" priority title={label} />
+            <ColorChange value={color} hex={hex} ripple={!framed} className="h-full w-full">
+              <ProductMedia product={product} color={color} hex={hex} image={image} fit={framed ? 'cover' : 'contain'} sizes="(min-width: 1024px) 55vw, 100vw" priority title={label} />
+            </ColorChange>
           </motion.div>
         </AnimatePresence>
       </motion.div>

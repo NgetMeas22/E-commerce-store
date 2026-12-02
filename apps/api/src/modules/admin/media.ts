@@ -22,9 +22,11 @@ const upload = multer({
   limits: { fileSize: config.uploads.maxFileBytes, files: config.uploads.maxFiles },
 });
 
-export function serializeAsset(a: { id: string; url: string; width: number; height: number; blurDataUrl: string; dominantHex: string; transparent: boolean; originalName: string | null }) {
+export function serializeAsset(a: { id: string; url: string; width: number; height: number; blurDataUrl: string; dominantHex: string; transparent: boolean; originalName: string | null; sourceId?: string | null }) {
   return {
     id: a.id,
+    /** For a cut-out: the upload it was made from. */
+    sourceId: a.sourceId ?? null,
     url: a.url,
     width: a.width,
     height: a.height,
@@ -55,11 +57,17 @@ mediaRouter.post('/uploads', canEditProducts, upload.array('files', config.uploa
   res.status(201).json({ assets: assets.map(serializeAsset) });
 });
 
-/** Remove an upload that was never attached to a product (e.g. removed from the editor before saving). */
+/**
+ * Remove an upload that was never attached to a product (e.g. removed from the editor before saving).
+ * Kept when a product uses it, or when it's the original of a cut-out a product uses (so the cut-out can be redone).
+ */
 mediaRouter.delete('/uploads/:id', canEditProducts, async (req, res) => {
-  const asset = await prisma.mediaAsset.findUnique({ where: { id: idParam(req.params.id) }, include: { _count: { select: { images: true } } } });
+  const asset = await prisma.mediaAsset.findUnique({
+    where: { id: idParam(req.params.id) },
+    include: { _count: { select: { images: true } }, cutouts: { select: { _count: { select: { images: true } } } } },
+  });
   if (!asset) throw notFound('Upload');
-  if (asset._count.images > 0) return res.json({ kept: true });
+  if (asset._count.images > 0 || asset.cutouts.some((c) => c._count.images > 0)) return res.json({ kept: true });
   await prisma.mediaAsset.delete({ where: { id: asset.id } });
   await storage.remove(storageNamesFor(asset.key));
   res.json({ deleted: true });
@@ -76,14 +84,21 @@ const cutoutLimiter = rateLimit({
 });
 
 /**
- * Make a cut-out of an upload: a new transparent asset, so the original stays available ("Use original").
- * Photos that are already transparent come back unchanged.
+ * Make a cut-out of an upload: a new transparent asset linked to its original, so the original stays available
+ * ("Original") and the cut-out can be redone later with a better model. Posting a cut-out's id with
+ * { redo: true } makes a fresh cut-out from its original; other transparent photos come back unchanged.
  */
 mediaRouter.post('/uploads/:id/cutout', canEditProducts, cutoutLimiter, async (req, res) => {
   if (!cutoutAvailable()) throw new HttpError(503, 'Background removal is turned off (BG_REMOVAL=off in apps/api/.env).', 'CUTOUT_DISABLED');
-  const source = await prisma.mediaAsset.findUnique({ where: { id: idParam(req.params.id) } });
-  if (!source) throw notFound('Upload');
-  if (source.transparent) return res.json({ asset: serializeAsset(source), sourceId: source.id, unchanged: true });
+  const { redo } = body(req, z.object({ redo: z.boolean().optional() }).default({}));
+  const picked = await prisma.mediaAsset.findUnique({ where: { id: idParam(req.params.id) }, include: { source: true } });
+  if (!picked) throw notFound('Upload');
+  let source = picked;
+  if (picked.transparent) {
+    if (!redo) return res.json({ asset: serializeAsset(picked), sourceId: picked.sourceId, unchanged: true });
+    if (!picked.source) throw new HttpError(409, 'This cut-out was made before originals were kept. Add the photo again to redo it.', 'NO_ORIGINAL');
+    source = { ...picked.source, source: null };
+  }
 
   let png: Buffer;
   try {
@@ -95,7 +110,7 @@ mediaRouter.post('/uploads/:id/cutout', canEditProducts, cutoutLimiter, async (r
   }
   const img = await processImage(png);
   const name = source.originalName?.replace(/\.[a-z0-9]+$/i, '') ?? 'photo';
-  const asset = await prisma.mediaAsset.create({ data: { ...img, originalName: `${name}-cutout.png`.slice(0, 200), uploadedById: userId(req) } });
+  const asset = await prisma.mediaAsset.create({ data: { ...img, originalName: `${name.replace(/-cutout$/, '')}-cutout.png`.slice(0, 200), uploadedById: userId(req), sourceId: source.id } });
   res.status(201).json({ asset: serializeAsset(asset), sourceId: source.id });
 });
 

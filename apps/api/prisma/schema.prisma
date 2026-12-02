@@ -172,8 +172,13 @@ model MediaAsset {
   createdAt    DateTime       @default(now())
   uploadedBy   User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   images       ProductImage[]
+  /// For a cut-out (background removed): the upload it was made from, kept so it can be redone or restored.
+  sourceId     String?
+  source       MediaAsset?    @relation("CutoutSource", fields: [sourceId], references: [id], onDelete: SetNull)
+  cutouts      MediaAsset[]   @relation("CutoutSource")
 
   @@index([createdAt])
+  @@index([sourceId])
 }
 
 model CartItem {

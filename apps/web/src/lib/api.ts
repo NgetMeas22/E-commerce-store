@@ -1,4 +1,6 @@
 /** Browser-side API client. Requests go to /api (proxied to Express by Next rewrites). */
+import { refreshCatalog } from '@/app/actions/catalog';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -82,8 +84,13 @@ export async function api<T>(path: string, { body, params, headers, ...init }: O
   } catch {
     throw new ApiError(0, 'Can’t reach the store right now. Check your connection and try again.', 'NETWORK');
   }
-  return parse<T>(res);
+  const data = await parse<T>(res);
+  // Back-office changes to products or stock: expire the shop's cached catalogue so it shows them at once.
+  if ((init.method ?? 'GET') !== 'GET' && CATALOG_WRITE.test(path)) void refreshCatalog().catch(() => undefined);
+  return data;
 }
+
+const CATALOG_WRITE = /^\/admin\/(products|inventory|categories)(\/|$)/;
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 

@@ -15,6 +15,7 @@ import { ProductMedia } from '@/components/product/ProductMedia';
 import { PhotoManager, type EditorPhoto } from '@/components/admin/PhotoManager';
 import { AiAssist, AiGlow, PriceGuideHint, SimilarProductCard, type DraftMode } from '@/components/admin/AiAssist';
 import { getLenis } from '@/components/providers/SmoothScroll';
+import { startRouteProgress } from '@/components/layout/RouteProgress';
 import { ConfirmDialog } from '@/components/admin/AdminKit';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Field, SelectField } from '@/components/ui/Field';
@@ -230,20 +231,14 @@ function ProductEditor({ id }: { id: string }) {
       variants: form.variants.map((v) => ({ ...v, stock: Number(v.stock) })),
       images: form.photos.map((p) => ({ assetId: p.assetId, color: p.color, alt: p.alt })),
     };
-    // Originals of cut-outs aren't needed once the cut-outs are saved (the API keeps any file a product still uses).
-    const cleanUpOriginals = () => {
-      for (const p of form.photos) if (p.original) api(`/admin/uploads/${p.original.assetId}`, { method: 'DELETE' }).catch(() => undefined);
-      setForm((f) => (f ? { ...f, photos: f.photos.map((p) => (p.original ? { ...p, original: null } : p)) } : f));
-    };
     try {
       if (isNew) {
         const r = await api<{ product: ProductDetail }>('/admin/products', { method: 'POST', body });
-        cleanUpOriginals();
         toast.success('Product created');
+        startRouteProgress();
         router.replace(`/admin/products/${r.product.id}`);
       } else {
         await api(`/admin/products/${id}`, { method: 'PATCH', body });
-        cleanUpOriginals();
         toast.success('Product saved');
       }
     } catch (e) {
@@ -283,6 +278,7 @@ function ProductEditor({ id }: { id: string }) {
           ? `Added ${colors.join(', ')} to ${match.name}. Set stock for the new sizes.`
           : `Added ${photos} photo${photos === 1 ? '' : 's'} to ${match.name}`,
       );
+      startRouteProgress();
       router.push(`/admin/products/${match.id}`);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -301,6 +297,7 @@ function ProductEditor({ id }: { id: string }) {
     try {
       const r = await api<{ archived?: boolean }>(`/admin/products/${id}`, { method: 'DELETE' });
       toast.success(r.archived ? 'Product has orders, so it was archived instead' : 'Product deleted');
+      startRouteProgress();
       router.push('/admin/products');
     } catch (e) {
       toast.error(errorMessage(e));

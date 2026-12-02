@@ -4,7 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { api, errorMessage } from '@/lib/api';
+import { useRouter } from 'next/navigation';
+import { api, ApiError, errorMessage } from '@/lib/api';
 import type { Bag, BagItem } from '@/lib/types';
 import { ProductArt } from '@/components/product/ProductArt';
 import { uploadThumb } from '@/lib/media';
@@ -78,6 +79,7 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [bump, setBump] = useState(0);
   const [pending, setPending] = useState<Set<string>>(new Set());
+  const router = useRouter();
   const [flights, setFlights] = useState<Flight[]>([]);
   const flightId = useRef(0);
   const lastUser = useRef<string | null | undefined>(undefined);
@@ -161,6 +163,8 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
               : [...lines, { variantId, quantity }];
             const r = await api<Bag>('/cart/resolve', { method: 'POST', body: { items: next } });
             const resolved = r.items.find((i) => i.variant.id === variantId);
+            // Removed or archived since the page loaded: the API drops it from the bag.
+            if (!resolved) throw new ApiError(404, 'This item is no longer available. The page has been refreshed.', 'UNAVAILABLE');
             if (resolved && resolved.quantity > resolved.variant.stock) {
               throw new Error(resolved.variant.stock === 0 ? 'This size is sold out' : `Only ${resolved.variant.stock} left in stock`);
             }
@@ -177,11 +181,13 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
           return true;
         } catch (e) {
           toast.error(errorMessage(e));
+          // The page was showing a product that's gone: reload its data so it disappears.
+          if (e instanceof ApiError && e.code === 'UNAVAILABLE') router.refresh();
           return false;
         }
       });
     },
-    [user, launch],
+    [user, launch, router],
   );
 
   const update = useCallback<BagContext['update']>(

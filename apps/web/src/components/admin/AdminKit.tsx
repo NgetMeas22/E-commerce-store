@@ -202,6 +202,7 @@ export function DataTable<T>({
   empty,
   minWidth = 760,
   label,
+  busyIds,
 }: {
   columns: Column<T>[];
   rows: T[] | undefined;
@@ -216,6 +217,8 @@ export function DataTable<T>({
   empty: React.ReactNode;
   minWidth?: number;
   label: string;
+  /** Rows being changed right now (deleting, archiving…): they pulse and can't be clicked until it's done. */
+  busyIds?: Set<string>;
 }) {
   const ids = rows?.map(rowKey) ?? [];
   const allSelected = !!selected && ids.length > 0 && ids.every((id) => selected.has(id));
@@ -231,7 +234,13 @@ export function DataTable<T>({
   };
 
   return (
-    <div className="mt-4 overflow-x-auto rounded-[var(--radius-panel)] bg-white/60">
+    <div className="relative mt-4 overflow-x-auto rounded-[var(--radius-panel)] bg-white/60">
+      {/* Reloading: a thin bar runs along the top of the table */}
+      {loading && rows && (
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] overflow-hidden">
+          <span className="absolute inset-y-0 w-1/3 animate-[table-progress_1.1s_ease-in-out_infinite] rounded-full bg-sage" />
+        </span>
+      )}
       <table className="w-full text-left text-[14px]" style={{ minWidth }} aria-label={label} aria-busy={loading}>
         <thead className="border-b border-ink/5 text-[12px] text-stone">
           <tr>
@@ -289,11 +298,13 @@ export function DataTable<T>({
             rows.map((row) => {
               const id = rowKey(row);
               const isSelected = selected?.has(id);
+              const isBusy = busyIds?.has(id);
               return (
                 <tr
                   key={id}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={cn('group/row border-t border-ink/5 transition-colors duration-200', onRowClick && 'cursor-pointer', isSelected ? 'bg-sage/10' : 'hover:bg-white/80')}
+                  aria-busy={isBusy || undefined}
+                  className={cn('group/row border-t border-ink/5 transition-[background-color,opacity] duration-300', onRowClick && 'cursor-pointer', isSelected ? 'bg-sage/10' : 'hover:bg-white/80', isBusy && 'pointer-events-none animate-pulse opacity-50')}
                 >
                   {/* The first cell carries a sage edge on hover / selection, so the active row reads at a glance. */}
                   {onSelect && (

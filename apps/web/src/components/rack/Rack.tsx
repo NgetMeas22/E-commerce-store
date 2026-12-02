@@ -18,10 +18,11 @@ import type { ProductListItem } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
 import { pickVariant } from '@/lib/variants';
 import { useBag } from '@/components/providers/BagProvider';
-import { Hanger, ProductArt, hasBackView } from '@/components/product/ProductArt';
+import { Hanger, ProductArt, hangerRest, hasBackView } from '@/components/product/ProductArt';
 import { ProductMedia } from '@/components/product/ProductMedia';
 import { pickImage } from '@/lib/media';
 import { Stage } from '@/components/ui/Overlay';
+import { ColorChange } from '@/components/ui/ColorChange';
 import { Button } from '@/components/ui/Button';
 import { Rating } from '@/components/ui/Misc';
 import { WishlistButton } from '@/components/product/WishlistButton';
@@ -52,6 +53,9 @@ export function toRackEntries(products: ProductListItem[], expandColors = false,
 }
 
 const ITEM_W = { base: 210, md: 260 };
+/** A rack item's width as CSS; the rail and swing pivot are derived from it so every hook sits on the rail. */
+const ITEM_W_CSS = `clamp(${ITEM_W.base}px, 22vw, ${ITEM_W.md}px)`;
+const RAIL_H = 5;
 const EASE = [0.16, 1, 0.3, 1] as const;
 
 /**
@@ -109,7 +113,7 @@ export function Rack({ entries, className, showHint = true }: { entries: RackEnt
   return (
     <div className={cn('relative select-none', className)}>
       {/* Chrome rail */}
-      <div className="pointer-events-none absolute inset-x-0 top-[18px] z-0 h-[5px] rounded-full bg-gradient-to-b from-[#f2f3f5] via-[#9a9ea6] to-[#4a4d53] shadow-[0_6px_18px_rgba(0,0,0,.6)]" />
+      <div className="pointer-events-none absolute inset-x-0 z-0 h-[5px] rounded-full bg-gradient-to-b from-[#f2f3f5] via-[#9a9ea6] to-[#4a4d53] shadow-[0_6px_18px_rgba(0,0,0,.6)]" style={{ top: hangerRest(ITEM_W_CSS) }} />
       <div ref={viewport} className="relative overflow-hidden pb-4" data-lenis-prevent-wheel>
         <motion.div
           ref={track}
@@ -216,7 +220,6 @@ function RackItem({
   const rotate = useTransform([sway, lean] as MotionValue<number>[], ([s, l]) => (s as number) + (l as number));
   const tagRotate = useTransform(rotate, (r) => r * 1.8 - 4);
   const [flying, setFlying] = useState(false);
-  const isBottom = ['trousers', 'jeans', 'shorts'].includes(product.art);
   const isBag = ['tote', 'backpack', 'crossbody'].includes(product.art);
   const photo = pickImage(product.images, color);
   const framed = !!photo && !photo.transparent;
@@ -262,7 +265,7 @@ function RackItem({
   return (
     <motion.div
       className="relative shrink-0"
-      style={{ width: `clamp(${ITEM_W.base}px, 22vw, ${ITEM_W.md}px)`, zIndex: lifted ? 20 : 1 }}
+      style={{ width: ITEM_W_CSS, zIndex: lifted ? 20 : 1 }}
       initial={{ opacity: 0, y: -40 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
@@ -273,8 +276,8 @@ function RackItem({
         animate={{ opacity: dim ? 0.42 : 1, filter: dim ? 'blur(1.2px) saturate(0.7)' : 'blur(0px) saturate(1)', scale: dim ? 0.97 : 1 }}
         transition={{ duration: 0.4, ease: EASE }}
       >
-        <motion.div className="relative origin-[50%_14px]" style={{ rotate }}>
-          <Hanger className={cn('relative z-10 mx-auto h-auto w-[58%]', isBottom && 'w-[48%]')} />
+        <motion.div className="relative" style={{ rotate, transformOrigin: `50% ${hangerRest(ITEM_W_CSS, `${RAIL_H / 2}px`)}` }}>
+          <Hanger className="relative z-10 mx-auto h-auto w-[58%]" />
           <motion.button
             type="button"
             onPointerEnter={(e) => {
@@ -356,6 +359,11 @@ function RackSpotlight({ entries, index, onIndex, onClose }: { entries: RackEntr
 }
 
 const RAIL_TOP = 'top-[clamp(84px,13vh,130px)]';
+const RAIL_TOP_CSS = 'clamp(84px, 13vh, 130px)';
+const SPOT_W = 'min(43vh, 72vw, 470px)';
+const GHOST_W = 'min(22vh, 200px)';
+/** Top of a hung piece whose hanger rests on the spotlight rail. */
+const hungTop = (width: string) => `calc(${RAIL_TOP_CSS} - ${hangerRest(width)})`;
 
 function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntry[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
   const bag = useBag();
@@ -470,11 +478,11 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
           aria-label={`${d < 0 ? 'Previous' : 'Next'}: ${e.product.name}`}
           className={cn(
             'group/ghost absolute z-10 hidden w-[min(22vh,200px)] origin-top opacity-25 blur-[3px] transition duration-500 hover:opacity-60 hover:blur-[1px] md:block',
-            RAIL_TOP,
             s === 'left' ? 'left-[7vw] -rotate-3' : 'right-[7vw] rotate-3',
           )}
+          style={{ top: hungTop(GHOST_W) }}
         >
-          <Hanger className="relative z-10 mx-auto -mt-[14px] h-auto w-[58%]" />
+          <Hanger className="relative z-10 mx-auto h-auto w-[58%]" />
           <div className="-mt-[18%] aspect-[400/440] w-full">
             <ProductMedia product={e.product} color={e.color} hex={e.hex} fit="contain" sizes="200px" />
           </div>
@@ -498,7 +506,7 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
       ))}
 
       {/* The hung piece */}
-      <div className={cn('absolute left-1/2 z-20 w-[min(43vh,72vw,470px)] -translate-x-1/2', RAIL_TOP)}>
+      <div className="absolute left-1/2 z-20 w-[min(43vh,72vw,470px)] -translate-x-1/2" style={{ top: hungTop(SPOT_W) }}>
         <AnimatePresence mode="popLayout" custom={dir} initial>
           <motion.div
             key={entry.key}
@@ -528,8 +536,8 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
             }}
           >
             <motion.div
-              className="relative origin-[50%_0%] cursor-grab active:cursor-grabbing"
-              style={{ rotate: swing }}
+              className="relative cursor-grab active:cursor-grabbing"
+              style={{ rotate: swing, transformOrigin: `50% ${hangerRest(SPOT_W, `${RAIL_H / 2}px`)}` }}
               onPointerMove={(e) => {
                 if (e.pointerType !== 'mouse') return;
                 const now = performance.now();
@@ -541,7 +549,8 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
               }}
               onPointerLeave={() => (last.current = null)}
             >
-              {/* Turns round on the hook */}
+              {/* Turns round on the hook; a new colour spins in with a wash of that colour behind it */}
+              <ColorChange value={color} hex={hex}>
               <div className="[perspective:1400px]">
                 <motion.div
                   className="relative [transform-style:preserve-3d]"
@@ -549,14 +558,14 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
                   transition={{ type: 'spring', stiffness: 90, damping: 15 }}
                 >
                   <div className="[backface-visibility:hidden]">
-                    <Hanger className="relative z-10 mx-auto -mt-[14px] h-auto w-[58%]" />
+                    <Hanger className="relative z-10 mx-auto h-auto w-[58%]" />
                     <div ref={artRef} className="relative -mt-[18%] aspect-[400/440] w-full drop-shadow-[0_50px_50px_rgba(0,0,0,.7)]">
                       <ProductMedia product={product} color={color} hex={hex} image={photo} fit="contain" sizes="420px" title={`${product.name} in ${color}`} />
                     </div>
                   </div>
                   {canTurn && (
                     <div className="absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)]">
-                      <Hanger className="relative z-10 mx-auto -mt-[14px] h-auto w-[58%]" />
+                      <Hanger className="relative z-10 mx-auto h-auto w-[58%]" />
                       <div className="relative -mt-[18%] aspect-[400/440] w-full drop-shadow-[0_50px_50px_rgba(0,0,0,.7)]">
                         <ProductArt kind={product.art} color={hex} view="back" shadow={false} title={`Back of the ${product.name} in ${color}`} />
                       </div>
@@ -564,6 +573,7 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
                   )}
                 </motion.div>
               </div>
+              </ColorChange>
             </motion.div>
 
             {/* Colour tags hanging from the rail on strings */}

@@ -13,6 +13,7 @@ import { Swatches } from '@/components/ui/Selectors';
 import { ProductMedia } from './ProductMedia';
 import { WishlistButton } from './WishlistButton';
 import { Tilt } from '@/components/ui/Tilt';
+import { ColorChange } from '@/components/ui/ColorChange';
 
 /**
  * Grid card. One card per product with all colour swatches (hovering a swatch previews it),
@@ -86,7 +87,9 @@ export function ProductCard({
             animate={{ scale: hover ? 1.045 : 1 }}
             transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
           >
-            <ProductMedia product={product} color={color} hex={hex} image={photo} sizes={sizes} priority={priority} />
+            <ColorChange value={color} hex={hex} ripple={false} className="h-full w-full">
+              <ProductMedia product={product} color={color} hex={hex} image={photo} sizes={sizes} priority={priority} />
+            </ColorChange>
             {secondPhoto && (
               <motion.span className="absolute inset-0" initial={false} animate={{ opacity: hover ? 1 : 0 }} transition={{ duration: 0.45 }}>
                 <ProductMedia product={product} color={color} hex={hex} image={secondPhoto} sizes={sizes} />
@@ -100,7 +103,9 @@ export function ProductCard({
             animate={hover ? { y: -10, rotate: [0, -1.6, 1.2, -0.6, 0], scale: 1.04 } : { y: 0, rotate: 0, scale: 1 }}
             transition={hover ? { duration: 1.1, ease: 'easeOut' } : { type: 'spring', stiffness: 200, damping: 20 }}
           >
-            <ProductMedia product={product} color={color} hex={hex} fit="contain" sizes={sizes} priority={priority} title={`${product.name} in ${color}`} />
+            <ColorChange value={color} hex={hex} className="h-full w-full">
+              <ProductMedia product={product} color={color} hex={hex} fit="contain" sizes={sizes} priority={priority} title={`${product.name} in ${color}`} />
+            </ColorChange>
           </motion.div>
         )}
 

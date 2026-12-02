@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { Reorder, motion, useDragControls } from 'motion/react';
-import { ClipboardPaste, GripVertical, ImagePlus, Star, Undo2, Wand2, X } from 'lucide-react';
+import { ClipboardPaste, GripVertical, ImagePlus, RotateCw, Star, Undo2, Wand2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, uploadFiles, errorMessage } from '@/lib/api';
 import { uploadLoader } from '@/lib/media';
@@ -74,12 +74,12 @@ export function PhotoManager({
   };
 
   /** Make a cut-out: the server returns a new transparent asset; the original is kept for "Original". */
-  const removeBackground = async (assetId: string, quiet = false) => {
+  const removeBackground = async (assetId: string, quiet = false, redo = false) => {
     const photo = latest.current.find((p) => p.assetId === assetId);
-    if (!photo || photo.transparent || photo.working) return;
+    if (!photo || (photo.transparent && !redo) || photo.working) return;
     patchPhoto(assetId, { working: true });
     try {
-      const r = await api<{ asset: UploadedAsset; unchanged?: boolean }>(`/admin/uploads/${assetId}/cutout`, { method: 'POST' });
+      const r = await api<{ asset: UploadedAsset; unchanged?: boolean }>(`/admin/uploads/${assetId}/cutout`, { method: 'POST', body: redo ? { redo: true } : {} });
       const a = r.asset;
       patchPhoto(assetId, {
         assetId: a.id,
@@ -87,7 +87,8 @@ export function PhotoManager({
         blurDataUrl: a.blurDataUrl,
         transparent: a.transparent,
         working: false,
-        original: r.unchanged ? photo.original : { assetId: photo.assetId, url: photo.url, blurDataUrl: photo.blurDataUrl },
+        // A redo keeps pointing at the same original; a first cut-out remembers the photo it came from.
+        original: r.unchanged || redo ? photo.original : { assetId: photo.assetId, url: photo.url, blurDataUrl: photo.blurDataUrl },
       });
     } catch (e) {
       patchPhoto(assetId, { working: false });
@@ -266,6 +267,7 @@ export function PhotoManager({
               onRemove={() => remove(p)}
               onMakeMain={() => onChange([p, ...photos.filter((x) => x !== p)])}
               onCutout={() => removeBackground(p.assetId)}
+              onRedo={() => removeBackground(p.assetId, false, true)}
               onOriginal={() => restoreOriginal(p)}
             />
           ))}
@@ -294,6 +296,7 @@ function PhotoTile({
   onMakeMain,
   onCutout,
   onOriginal,
+  onRedo,
 }: {
   photo: EditorPhoto;
   main: boolean;
@@ -304,6 +307,7 @@ function PhotoTile({
   onMakeMain: () => void;
   onCutout: () => void;
   onOriginal: () => void;
+  onRedo: () => void;
 }) {
   const controls = useDragControls();
   return (
@@ -362,6 +366,15 @@ function PhotoTile({
                 className="glass absolute bottom-1.5 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white"
               >
                 <Undo2 className="h-3 w-3" /> Original
+              </button>
+            ) : cutout ? (
+              <button
+                type="button"
+                onClick={onRedo}
+                title="Remove the background again with the latest model"
+                className="glass absolute bottom-1.5 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white"
+              >
+                <RotateCw className="h-3 w-3 transition-transform duration-500 hover:rotate-180" /> Redo
               </button>
             ) : (
               <span className="glass absolute bottom-1.5 right-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold">Cut-out</span>

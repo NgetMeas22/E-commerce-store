@@ -636,19 +636,49 @@ const BACK: Partial<Record<ArtKind, (p: Palette) => ReactNode>> = {
   ),
 };
 
-/** Hanger drawn above garments on the Rack. */
+/**
+ * Where the hook's curl wraps the rail, below the hanger's top edge, as a share of the hanger's width.
+ * Racks place their rail (and the swing pivot) at this point so the hanger really hangs on it.
+ */
+export const HANGER_HOOK = 14 / 200;
+/** The inside top of the curl, where it rests on a rail (same units as HANGER_HOOK). */
+export const HANGER_REST = 7.3 / 200;
+/** Hangers are drawn at this share of their garment's width. */
+export const HANGER_WIDTH = 0.58;
+/** CSS length from a garment's width to the point where its hanger rests on the rail. */
+export const hangerRest = (garmentWidth: string, extra = '0px') => `calc(${garmentWidth} * ${(HANGER_WIDTH * HANGER_REST).toFixed(5)} + ${extra})`;
+
+/** Hanger drawn above garments on the Rack: a wooden shoulder and a chrome hook that curls over the rail. */
 export function Hanger({ className, wood = true }: { className?: string; wood?: boolean }) {
+  const uid = useId().replace(/:/g, '');
+  const body = 'M100 36 L18 80 Q12 86 20 86 L180 86 Q188 86 182 80 Z';
+  // Stem rises left of the rail, curls over the top (centre 100,14, radius 9) and ends in a short tip on the right.
+  const hook = 'M100 37 L100 31 C100 26 91 24 91 14 A9 9 0 0 1 109 14 L109 19 Q109 22.5 112.5 22.5';
   return (
-    <svg viewBox="0 0 200 90" className={className} aria-hidden>
-      <path d="M100 34 L100 22 Q100 8 112 8 Q124 8 124 20" fill="none" stroke="#B9BDC4" strokeWidth="4" strokeLinecap="round" />
-      <path d="M100 34 L18 80 Q12 86 20 86 L180 86 Q188 86 182 80 Z" fill={wood ? '#B98B5B' : '#2A2B2F'} />
-      <path d="M100 34 L18 80 Q12 86 20 86 L180 86 Q188 86 182 80 Z" fill="url(#hanger-sheen)" />
+    <svg viewBox="0 0 200 90" className={className} aria-hidden overflow="visible">
       <defs>
-        <linearGradient id="hanger-sheen" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.3" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.2" />
+        <linearGradient id={`hanger-sheen-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.34" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.22" />
+        </linearGradient>
+        <linearGradient id={`hanger-chrome-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#7D828A" />
+          <stop offset="0.35" stopColor="#F4F5F7" />
+          <stop offset="0.6" stopColor="#B4B8BF" />
+          <stop offset="1" stopColor="#6E737B" />
         </linearGradient>
       </defs>
+      {/* Hook: dark core, chrome body, then a thin highlight along the top of the curl */}
+      <path d={hook} fill="none" stroke="#3A3D42" strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={hook} fill="none" stroke={`url(#hanger-chrome-${uid})`} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M93.2 10.5 A9 9 0 0 1 105.5 7.2" fill="none" stroke="#fff" strokeOpacity="0.85" strokeWidth="1" strokeLinecap="round" />
+      {/* Brass collar where the hook meets the wood */}
+      <rect x="96.5" y="31" width="7" height="6" rx="1.6" fill="#C9A961" />
+      <rect x="96.5" y="31" width="7" height="2.2" rx="1" fill="#fff" opacity="0.35" />
+      <path d={body} fill={wood ? '#B98B5B' : '#2A2B2F'} />
+      <path d={body} fill={`url(#hanger-sheen-${uid})`} />
+      <path d="M28 79 Q100 70 172 79" fill="none" stroke="#000" strokeOpacity="0.12" strokeWidth="1.2" />
     </svg>
   );
 }

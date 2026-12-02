@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { GeistSans } from 'geist/font/sans';
@@ -10,6 +11,7 @@ import { MobileMenu } from '@/components/layout/MobileMenu';
 import { SearchOverlay } from '@/components/layout/SearchOverlay';
 import { Footer } from '@/components/layout/Footer';
 import { BrandLoader } from '@/components/layout/BrandLoader';
+import { RouteProgress } from '@/components/layout/RouteProgress';
 import { BagDrawer } from '@/components/cart/BagDrawer';
 
 export const metadata: Metadata = {
@@ -35,6 +37,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to content
         </a>
         <Providers>
+          {/* useSearchParams inside: its own Suspense boundary keeps the rest of the page server-rendered */}
+          <Suspense fallback={null}>
+            <RouteProgress />
+          </Suspense>
           <BrandLoader />
           <Navbar />
           <main id="main">{children}</main>

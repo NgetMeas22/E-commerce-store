@@ -105,6 +105,48 @@ describe('background removal', () => {
     expect(again.body).toMatchObject({ unchanged: true, asset: { id: asset.id } });
   });
 
+  it('fills small holes the model leaves (a white neck label) and keeps the original for redo', async () => {
+    setSegmenterForTests(fakeSegmenter);
+    // A cobalt garment with a small white "label" inside it: the fake model calls the label background.
+    const label = await sharp({ create: { width: 6, height: 4, channels: 3, background: '#FFFFFF' } }).png().toBuffer();
+    const garment = await sharp({ create: { width: 60, height: 70, channels: 3, background: '#2F5BD3' } })
+      .composite([{ input: label, left: 27, top: 8 }])
+      .png()
+      .toBuffer();
+    const photo = await sharp({ create: { width: 160, height: 160, channels: 3, background: '#FFFFFF' } })
+      .composite([{ input: garment, left: 50, top: 45 }])
+      .png()
+      .toBuffer();
+    const source = await uploadOne(photo, 'jacket.png');
+    const res = await admin.post(`/api/admin/uploads/${source.id}/cutout`);
+    expect(res.status).toBe(201);
+    const cut = res.body.asset;
+    expect(cut.sourceId).toBe(source.id);
+
+    // The label area is solid in the cut-out, not see-through.
+    const stored = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: cut.id } });
+    const file = await request(app).get(`/api/uploads/${stored.key}.webp`).buffer(true).parse((r, cb) => {
+      const chunks: Buffer[] = [];
+      r.on('data', (c: Buffer) => chunks.push(c));
+      r.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    const { data, info } = await sharp(file.body as Buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const pad = Math.round(70 * 0.04);
+    const at = (x: number, y: number) => data[((pad + y) * info.width + pad + x) * 4 + 3]!;
+    expect(at(30, 10)).toBe(255);
+
+    // Redo makes a fresh cut-out from the same original.
+    const redo = await admin.post(`/api/admin/uploads/${cut.id}/cutout`).send({ redo: true });
+    expect(redo.status).toBe(201);
+    expect(redo.body.asset.id).not.toBe(cut.id);
+    expect(redo.body.asset.sourceId).toBe(source.id);
+
+    // While a product uses the cut-out, its original isn't deleted (so it can be redone later).
+    const product = await createPhotoProduct('test-photo-cutout-source', [{ assetId: cut.id }]);
+    expect(product.images).toHaveLength(1);
+    expect((await admin.delete(`/api/admin/uploads/${source.id}`)).body).toEqual({ kept: true });
+  });
+
   it('says so when it cannot find a product', async () => {
     setSegmenterForTests(async (_rgb, w, h) => new Uint8Array(w * h));
     const source = await uploadOne(await png('#FFFFFF', 120, 120));

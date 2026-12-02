@@ -171,6 +171,7 @@ function AdminProducts() {
         rows={data?.products}
         rowKey={(p) => p.id}
         loading={loading}
+        busyIds={busy ? selected : undefined}
         sort={params.sort}
         dir={params.dir}
         onSort={(sort, dir) => set({ sort, dir })}

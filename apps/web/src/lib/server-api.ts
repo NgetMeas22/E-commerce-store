@@ -3,8 +3,11 @@ import type { Category, Facets, Pagination, ProductDetail, ProductListItem } fro
 
 const API = (process.env.API_URL ?? 'http://localhost:4000') + '/api';
 
+/** Every catalogue fetch carries this tag; admin changes expire it (see app/actions/catalog.ts). */
+export const CATALOG_TAG = 'catalog';
+
 async function get<T>(path: string, revalidate = 30): Promise<T> {
-  const res = await fetch(API + path, { next: { revalidate } });
+  const res = await fetch(API + path, { next: { revalidate, tags: [CATALOG_TAG] } });
   if (res.status === 404) throw new NotFoundError();
   if (!res.ok) throw new Error(`API ${res.status} for ${path}`);
   return res.json() as Promise<T>;
