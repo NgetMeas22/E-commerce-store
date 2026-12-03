@@ -15,7 +15,7 @@ export function MobileDock() {
   const bag = useBag();
   const wishlist = useWishlist();
   const { setSearchOpen } = useUI();
-  if (pathname.startsWith('/checkout') || pathname.startsWith('/admin')) return null;
+  if (pathname.startsWith('/checkout') || pathname.startsWith('/admin') || pathname === '/login' || pathname === '/register' || pathname === '/forgot-password' || pathname === '/reset-password') return null;
 
   const items = [
     { key: 'home', label: 'Home', icon: Home, href: '/', active: pathname === '/' },

@@ -95,9 +95,9 @@ const CATALOG_WRITE = /^\/admin\/(products|inventory|categories)(\/|$)/;
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
 /** Multipart upload (field "files"). Used for product photos. */
-export async function uploadFiles<T>(path: string, files: File[]): Promise<T> {
+export async function uploadFiles<T>(path: string, files: File[], field = 'files'): Promise<T> {
   const form = new FormData();
-  for (const f of files) form.append('files', f);
+  for (const f of files) form.append(field, f);
   let res: Response;
   try {
     res = await withRefresh(() => fetch(`/api${path}`, { method: 'POST', body: form, credentials: 'include' }));

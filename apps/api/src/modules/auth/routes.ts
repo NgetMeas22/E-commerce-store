@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { prisma, type Prisma, type User } from '../../lib/prisma.js';
 import { body, idParam } from '../../lib/validate.js';
@@ -17,6 +18,7 @@ import {
 import { authUserSelect, requireAuth, userId, type AuthUser } from '../../middleware/auth.js';
 import { authIpLimiter, forgotEmailLimiter, loginEmailLimiter, tooManyAttempts } from '../../middleware/security.js';
 import { config } from '../../config.js';
+import { processImage } from '../../lib/images.js';
 import { registerSocialAndOtpRoutes } from './social-otp.js';
 
 export const authRouter = Router();
@@ -25,6 +27,7 @@ const email = z.string().trim().toLowerCase().email('Enter a valid email address
 const name = z.string().trim().min(2, 'Name must be at least 2 characters').max(80);
 const password = z.string().max(128, 'Use 128 characters or fewer');
 const token = z.string().trim().min(20).max(200);
+const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.uploads.maxFileBytes, files: 1 } });
 
 const invalidCredentials = () => new HttpError(401, 'Email or password is incorrect', 'INVALID_CREDENTIALS');
 const firstName = (n: string) => n.split(' ')[0] ?? n;
@@ -280,6 +283,15 @@ authRouter.patch('/me', requireAuth, authIpLimiter, async (req, res) => {
   }
   if (emailChanging) await sendVerification(updated);
   res.json({ user: publicUser(updated) });
+});
+
+/** Store a safe, resized avatar. The original is never kept, so profile uploads get the same EXIF/GPS stripping as product photos. */
+authRouter.post('/me/avatar', requireAuth, authIpLimiter, avatarUpload.single('file'), async (req, res) => {
+  if (!req.file) throw badRequest('Choose a profile image');
+  if (!req.file.mimetype.startsWith('image/')) throw badRequest('Choose an image file');
+  const image = await processImage(req.file.buffer);
+  const updated = await prisma.user.update({ where: { id: userId(req) }, data: { avatarUrl: image.url }, select: authUserSelect });
+  res.status(201).json({ user: publicUser(updated) });
 });
 
 /* ---------- Password reset ---------- */

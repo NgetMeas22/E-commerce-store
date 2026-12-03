@@ -71,6 +71,7 @@ type UserForClient = {
   id: string;
   email: string;
   name: string;
+  avatarUrl: string | null;
   role: Role;
   createdAt: Date;
   emailVerifiedAt: Date | null;
@@ -83,6 +84,7 @@ export function publicUser(u: UserForClient) {
     id: u.id,
     email: u.email,
     name: u.name,
+    avatarUrl: u.avatarUrl,
     role: u.role,
     createdAt: u.createdAt,
     emailVerified: !!u.emailVerifiedAt,

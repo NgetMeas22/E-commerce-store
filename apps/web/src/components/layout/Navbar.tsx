@@ -12,6 +12,7 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { useUI } from '@/components/providers/UIProvider';
 import { AnimatedNumber } from '@/components/ui/Misc';
 import { NAV_LINKS, isActive } from './nav-data';
+import { Avatar } from '@/components/account/Avatar';
 
 /** Detects whether the navbar sits over a dark section (data-nav-theme="dark"). */
 function useNavTheme(pathname: string) {
@@ -45,6 +46,7 @@ export function Navbar() {
   const wishlist = useWishlist();
   const { user } = useAuth();
   const { setSearchOpen, setMenuOpen } = useUI();
+  const inBackOffice = pathname.startsWith('/admin');
 
   useMotionValueEvent(scrollY, 'change', (y) => {
     const prev = scrollY.getPrevious() ?? 0;
@@ -52,7 +54,9 @@ export function Navbar() {
     if (y < prev - 2) setHidden(false);
   });
 
-  if (pathname.startsWith('/checkout')) return null;
+  // Auth screens own their two-column layout. A floating shop navbar over it caused the sign-in form
+  // to be visually cut off at laptop/tablet widths.
+  if (pathname.startsWith('/checkout') || pathname === '/login' || pathname === '/register' || pathname === '/forgot-password' || pathname === '/reset-password') return null;
 
   const pill = dark ? 'glass-dark text-white' : 'glass text-ink';
 
@@ -73,7 +77,11 @@ export function Navbar() {
         </Link>
 
         {/* Centre pill navigation (reference: FIT category tabs) */}
-        <nav aria-label="Main" className={cn('pointer-events-auto hidden h-12 items-center rounded-full p-1 xl:flex', pill)} onMouseLeave={() => setHovered(null)}>
+        {inBackOffice ? (
+          <div className={cn('pointer-events-auto hidden h-12 items-center rounded-full px-5 text-[13px] font-semibold sm:flex', pill)}>
+            Back office <span className="ml-2 h-1.5 w-1.5 rounded-full bg-sage" />
+          </div>
+        ) : <nav aria-label="Main" className={cn('pointer-events-auto hidden h-12 items-center rounded-full p-1 xl:flex', pill)} onMouseLeave={() => setHovered(null)}>
           {NAV_LINKS.map((l) => {
             const active = isActive(pathname, l.href);
             return (
@@ -101,19 +109,19 @@ export function Navbar() {
               </Link>
             );
           })}
-        </nav>
+        </nav>}
 
         {/* Actions */}
         <div className={cn('pointer-events-auto flex h-12 items-center gap-0.5 rounded-full p-1', pill)}>
-          <button
+          {!inBackOffice && <button
             onClick={() => setSearchOpen(true)}
             className={cn('flex h-10 items-center gap-2 rounded-full px-3 text-[13px] transition', dark ? 'hover:bg-white/10' : 'hover:bg-black/5')}
             aria-label="Search (⌘K)"
           >
             <Search className="h-[18px] w-[18px]" />
             <kbd className={cn('hidden rounded-md px-1.5 py-0.5 font-mono text-[10px] lg:inline', dark ? 'bg-white/10' : 'bg-black/5')}>⌘K</kbd>
-          </button>
-          <Link
+          </button>}
+          {!inBackOffice && <Link
             href="/wishlist"
             className={cn('relative hidden h-10 w-10 items-center justify-center rounded-full transition sm:flex', dark ? 'hover:bg-white/10' : 'hover:bg-black/5')}
             aria-label={`Wishlist (${wishlist.ids.size})`}
@@ -132,22 +140,20 @@ export function Navbar() {
                 </motion.span>
               )}
             </AnimatePresence>
-          </Link>
+          </Link>}
           <Link
             href={user ? '/account' : '/login'}
             className={cn('hidden h-10 w-10 items-center justify-center rounded-full transition sm:flex', dark ? 'hover:bg-white/10' : 'hover:bg-black/5')}
             aria-label={user ? 'Your account' : 'Sign in'}
           >
             {user ? (
-              <span className={cn('flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold', dark ? 'bg-white text-ink' : 'bg-ink text-paper')}>
-                {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
-              </span>
+              <Avatar name={user.name} url={user.avatarUrl} className={cn('h-7 w-7 ring-2', dark ? 'ring-white/60' : 'ring-ink/15')} />
             ) : (
               <User className="h-[18px] w-[18px]" />
             )}
           </Link>
           {/* Bag pill with running total (reference: THE RACK cart pill) */}
-          <motion.button
+          {!inBackOffice && <motion.button
             key={bag.bump}
             data-bag-target
             onClick={() => bag.setOpen(true)}
@@ -164,7 +170,7 @@ export function Navbar() {
             <span className={cn('flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-[11px] font-bold', dark ? 'bg-ink text-white' : 'bg-white text-ink')}>
               {bag.count}
             </span>
-          </motion.button>
+          </motion.button>}
           <button
             onClick={() => setMenuOpen(true)}
             aria-label="Open menu"

@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/Misc';
 import { ButtonLink } from '@/components/ui/Button';
 import { StatusPill, statusLabel } from '@/components/account/StatusPill';
 import { ProductThumb } from '@/components/product/ProductMedia';
+import { Avatar } from '@/components/account/Avatar';
 import { Tabs, useAdminList } from '@/components/admin/AdminKit';
 import { BarList, ColumnChart, Legend, SegmentedBar, Sparkline, STATUS_VIZ, TrendChart, VIZ } from '@/components/admin/charts';
 
@@ -69,12 +70,15 @@ export default function AdminDashboard() {
   return (
     <div className="pb-16">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow text-stone">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-          <h1 className="mt-2 text-[clamp(32px,4vw,52px)] font-semibold leading-none tracking-[-0.045em]">
-            {greeting()}
-            {user ? `, ${user.name.split(' ')[0]}` : ''}
-          </h1>
+        <div className="flex items-center gap-3 sm:gap-4">
+          {user && <Avatar name={user.name} url={user.avatarUrl} className="h-11 w-11 text-sm ring-4 ring-white shadow-[0_10px_24px_-14px_rgba(30,26,20,.45)] sm:h-14 sm:w-14" />}
+          <div>
+            <p className="eyebrow text-stone">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} <span className="ml-1 inline-flex items-center gap-1 text-sage-deep"><span className="h-1.5 w-1.5 rounded-full bg-sage" /> Live overview</span></p>
+            <h1 className="mt-2 text-[clamp(32px,4vw,52px)] font-semibold leading-none tracking-[-0.045em]">
+              {greeting()}
+              {user ? `, ${user.name.split(' ')[0]}` : ''}
+            </h1>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <ButtonLink href="/" variant="outline" target="_blank">

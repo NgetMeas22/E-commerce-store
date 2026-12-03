@@ -12,6 +12,8 @@ import type { User } from '@/lib/types';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Reveal } from '@/components/ui/Misc';
+import { Avatar } from '@/components/account/Avatar';
+import { uploadFiles } from '@/lib/api';
 
 const profileSchema = z.object({
   name: z.string().trim().min(2, 'Enter your name'),
@@ -24,6 +26,17 @@ export default function ProfilePage() {
   const { user, setUser } = useAuth();
   const profile = useForm<Values>({ resolver: zodResolver(profileSchema), values: { name: user?.name ?? '', email: user?.email ?? '', currentPassword: '' } });
   const emailChanging = !!user && profile.watch('email').trim().toLowerCase() !== user.email;
+  const uploadAvatar = async (file: File | undefined) => {
+    if (!file || !user) return;
+    if (!file.type.startsWith('image/')) return toast.error('Please choose an image file');
+    try {
+      const r = await uploadFiles<{ user: User }>('/auth/me/avatar', [file], 'file');
+      setUser(r.user);
+      toast.success('Profile photo updated');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not upload profile photo');
+    }
+  };
 
   const saveProfile = profile.handleSubmit(async (v) => {
     try {
@@ -43,6 +56,14 @@ export default function ProfilePage() {
       <Reveal className="rounded-[var(--radius-panel)] bg-white/60 p-6 sm:p-8">
         <h2 className="text-xl font-semibold tracking-tight">Profile</h2>
         <p className="mt-1 text-[14px] text-stone">Member since {user ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : ''}</p>
+        <div className="mt-5 flex items-center gap-4">
+          <Avatar name={user?.name ?? ''} url={user?.avatarUrl} className="h-16 w-16 text-lg ring-4 ring-paper" />
+          <label className="cursor-pointer rounded-full border border-ink/15 bg-white/70 px-4 py-2 text-[13px] font-medium transition hover:-translate-y-0.5 hover:bg-white">
+            Change photo
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="sr-only" onChange={(e) => uploadAvatar(e.target.files?.[0])} />
+          </label>
+          <p className="text-[12px] text-stone">JPG, PNG, WebP or AVIF · max 12 MB</p>
+        </div>
         <form onSubmit={saveProfile} noValidate className="mt-6 grid gap-3 sm:grid-cols-2">
           <Field label="Full name" autoComplete="name" {...profile.register('name')} error={profile.formState.errors.name?.message} />
           <Field label="Email" type="email" autoComplete="email" {...profile.register('email')} error={profile.formState.errors.email?.message} />

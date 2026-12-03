@@ -32,6 +32,8 @@ model User {
   id                     String         @id @default(cuid())
   email                  String         @unique
   name                   String
+  /// Optional, processed profile photo served from our own uploads storage.
+  avatarUrl              String?
   passwordHash           String
   role                   Role           @default(CUSTOMER)
   createdAt              DateTime       @default(now())

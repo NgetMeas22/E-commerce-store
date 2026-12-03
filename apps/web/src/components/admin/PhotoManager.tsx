@@ -426,7 +426,9 @@ function PhotoTile({
               </button>
             )
           ))}
-        {!photo.working && cutout && (
+        {/* Automatic separation handles normal uploads. Keep the manual action only for an unprocessed photo,
+            so finished tiles stay clean and easy to understand. */}
+        {!photo.working && !photo.transparent && cutout && (
           <button type="button" onClick={onSplit} title="Find and separate each item in this photo" className="glass absolute bottom-8 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white">
             <Scissors className="h-3 w-3" /> Split items
           </button>

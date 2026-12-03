@@ -35,7 +35,7 @@ export function MobileMenu() {
           aria-modal="true"
           aria-label="Menu"
         >
-          <div className="flex h-full flex-col px-6 pb-28 pt-5">
+          <div className="flex h-full flex-col px-6 pb-24 pt-5">
             <div className="flex items-center justify-between">
               <span className="text-[19px] font-extrabold tracking-[-0.06em]">
                 KRAMA<span className="text-sage">.</span>
@@ -44,10 +44,11 @@ export function MobileMenu() {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="mt-10 flex flex-1 flex-col justify-center gap-1">
+            {/* Never let the last categories hide behind the phone dock: smaller rows and a safe scroll area. */}
+            <nav className="no-scrollbar mt-5 flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
               {links.map((l, i) => (
                 <motion.div key={l.href} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.04, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}>
-                  <Link href={l.href} className="group flex items-center justify-between border-b border-ink/5 py-3 text-[clamp(28px,7vw,44px)] font-semibold tracking-[-0.04em]">
+                  <Link href={l.href} className="group flex items-center justify-between border-b border-ink/5 py-2.5 text-[clamp(24px,6vw,34px)] font-semibold tracking-[-0.04em]">
                     {l.label}
                     <ArrowUpRight className="h-6 w-6 text-stone transition group-hover:rotate-45 group-hover:text-ink" />
                   </Link>

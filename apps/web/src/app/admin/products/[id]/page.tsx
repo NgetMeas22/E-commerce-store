@@ -30,7 +30,8 @@ type Form = {
   material: string; details: string; featured: boolean; isNew: boolean; active: boolean; variants: VariantRow[]; photos: EditorPhoto[];
 };
 
-const PLACEHOLDER_VARIANT: VariantRow = { color: 'Black', colorHex: '#1C1C1E', size: 'M', stock: 10 };
+// Start at zero deliberately: inventory is always entered by the owner, never guessed by AI.
+const PLACEHOLDER_VARIANT: VariantRow = { color: 'Black', colorHex: '#1C1C1E', size: 'M', stock: 0 };
 const EMPTY: Form = { name: '', slug: '', description: '', price: '', compareAt: '', categoryId: '', art: 'tee', material: '', details: '', featured: false, isNew: true, active: true, variants: [PLACEHOLDER_VARIANT], photos: [] };
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 const textarea = 'w-full rounded-2xl border border-ink/10 bg-white/70 p-4 text-[15px] outline-none transition-[border-color,box-shadow] duration-200 hover:border-ink/25 focus:border-ink/50 focus:shadow-[0_0_0_4px_rgba(18,18,18,0.06)]';
@@ -233,10 +234,11 @@ function ProductEditor({ id }: { id: string }) {
     };
     try {
       if (isNew) {
-        const r = await api<{ product: ProductDetail }>('/admin/products', { method: 'POST', body });
+        await api<{ product: ProductDetail }>('/admin/products', { method: 'POST', body });
         toast.success('Product created');
         startRouteProgress();
-        router.replace(`/admin/products/${r.product.id}`);
+        // Creation is complete: return to the catalogue instead of unexpectedly leaving the owner on Edit.
+        router.push('/admin/products');
       } else {
         await api(`/admin/products/${id}`, { method: 'PATCH', body });
         toast.success('Product saved');
@@ -480,6 +482,9 @@ function ProductEditor({ id }: { id: string }) {
               <h2 className="text-lg font-semibold tracking-tight">Pricing</h2>
               <p className="text-[12px] text-stone">{needsPrice && !form.price ? 'Last step: set your price.' : 'Always set by you, never by AI.'}</p>
             </div>
+            <div className="sm:col-span-2 rounded-2xl border border-sage/25 bg-sage/10 px-4 py-3 text-[13px] text-ink/80">
+              <strong>You control money and quantity.</strong> AI can suggest the product name, category, colour and sizes, but it never chooses the selling price or stock quantity.
+            </div>
             {priceGuide && canEdit && (
               <PriceGuideHint
                 guide={priceGuide}
@@ -510,7 +515,10 @@ function ProductEditor({ id }: { id: string }) {
           {/* Variants */}
           <section className={panel}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold tracking-tight">Variants & stock</h2>
+              <div>
+                <h2 className="text-lg font-semibold tracking-tight">Colours, sizes & stock</h2>
+                <p className="mt-0.5 text-[12px] text-stone">One row = one colour + one size. Pick the colour circle, type the colour name, then enter how many pieces you have in Stock. New rows start at 0.</p>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex h-9 items-center gap-2 rounded-full bg-white/80 pl-3 pr-1 text-[12px] text-stone">
                   Set all stock to

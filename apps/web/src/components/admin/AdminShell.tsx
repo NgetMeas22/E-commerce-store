@@ -8,7 +8,7 @@ import { SignOutButton } from '@/components/account/SignOutButton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { can, ROLE_LABEL, type Permission, type User } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { initials } from './AdminKit';
+import { Avatar } from '@/components/account/Avatar';
 
 const LINKS: { href: string; label: string; icon: typeof Store; permission: Permission }[] = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard, permission: 'admin:access' },
@@ -55,7 +55,7 @@ export function AdminShell({ user: initialUser, children }: { user: User; childr
             href="/account/security"
             className="mt-2 hidden items-center gap-3 rounded-2xl bg-white/60 p-3 transition-[background-color,translate,box-shadow] duration-300 ease-[var(--ease-out-expo)] hover:bg-white hover:shadow-[0_14px_30px_-20px_rgba(30,26,20,.45)] motion-safe:hover:-translate-y-0.5 lg:flex"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sand text-[12px] font-semibold">{initials(user.name)}</span>
+            <Avatar name={user.name} url={user.avatarUrl} className="h-9 w-9 ring-2 ring-white" />
             <span className="min-w-0">
               <span className="block truncate text-[13px] font-medium">{user.name}</span>
               <span className="block text-[11px] text-stone">

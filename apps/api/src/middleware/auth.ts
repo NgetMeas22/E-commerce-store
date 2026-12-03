@@ -9,13 +9,14 @@ export const authUserSelect = {
   id: true,
   email: true,
   name: true,
+  avatarUrl: true,
   role: true,
   createdAt: true,
   emailVerifiedAt: true,
   twoFactorEnabledAt: true,
 } as const;
 
-export type AuthUser = { id: string; email: string; name: string; role: Role; createdAt: Date; emailVerifiedAt: Date | null; twoFactorEnabledAt: Date | null };
+export type AuthUser = { id: string; email: string; name: string; avatarUrl: string | null; role: Role; createdAt: Date; emailVerifiedAt: Date | null; twoFactorEnabledAt: Date | null };
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
