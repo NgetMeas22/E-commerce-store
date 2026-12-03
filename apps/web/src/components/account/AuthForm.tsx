@@ -143,28 +143,33 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   );
 
   return (
-    <div className="grid min-h-[100dvh] lg:grid-cols-2">
-      {/* Showroom panel */}
-      <div data-nav-theme="dark" className="relative hidden overflow-hidden bg-stage lg:block">
-        <div className="absolute inset-x-0 top-[30%] h-[5px] bg-gradient-to-b from-[#f2f3f5] via-[#9a9ea6] to-[#4a4d53]" />
+    <div className="grid min-h-[100dvh] xl:grid-cols-2">
+      {/* A full collection rather than three isolated garments. It keeps the login screen alive without competing with the form. */}
+      <div data-nav-theme="dark" className="relative hidden overflow-hidden bg-[radial-gradient(circle_at_48%_38%,#202124_0%,#0b0b0c_56%)] xl:block">
+        <div aria-hidden className="absolute inset-x-[12%] top-[50%] h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+        <p className="absolute left-12 top-12 text-[11px] font-semibold uppercase tracking-[0.24em] text-white/45">KRAMA · The collection</p>
         {[
-          { art: 'shirt', c: '#E2553B', x: '8%', d: 0 },
-          { art: 'tee', c: '#A9D8B0', x: '36%', d: 0.1 },
-          { art: 'jacket', c: '#2F5BD3', x: '64%', d: 0.2 },
+          { art: 'tee' as const, c: '#252527', x: '8%', y: '22%', w: '23%', r: -10, d: 0 },
+          { art: 'trousers' as const, c: '#3A3B3E', x: '43%', y: '12%', w: '18%', r: 7, d: 0.08 },
+          { art: 'shorts' as const, c: '#D9D0B9', x: '67%', y: '19%', w: '18%', r: -4, d: 0.16 },
+          { art: 'jacket' as const, c: '#647451', x: '61%', y: '44%', w: '24%', r: 6, d: 0.24 },
+          { art: 'runner' as const, c: '#E8E2D4', x: '33%', y: '57%', w: '30%', r: -8, d: 0.32 },
+          { art: 'watch' as const, c: '#66724E', x: '-4%', y: '59%', w: '21%', r: -13, d: 0.4 },
+          { art: 'tote' as const, c: '#D8CBAF', x: '73%', y: '66%', w: '20%', r: 9, d: 0.48 },
         ].map((g) => (
           <motion.div
             key={g.art}
-            className="absolute top-[30%] w-[28%] origin-top drop-shadow-[0_30px_30px_rgba(0,0,0,.5)]"
-            style={{ left: g.x }}
-            initial={{ y: -60, opacity: 0, rotate: -6 }}
-            animate={{ y: 0, opacity: 1, rotate: [6, -4, 2, 0] }}
-            transition={{ delay: 0.2 + g.d, duration: 1.6, ease: 'easeOut' }}
+            className="absolute origin-center drop-shadow-[0_24px_30px_rgba(0,0,0,.58)]"
+            style={{ left: g.x, top: g.y, width: g.w }}
+            initial={{ y: 34, opacity: 0, rotate: g.r - 7, scale: 0.9 }}
+            animate={{ y: [0, -7, 0], opacity: 1, rotate: g.r, scale: 1 }}
+            transition={{ delay: 0.16 + g.d, duration: 1.15, y: { delay: 1.1 + g.d, duration: 5.5 + g.d * 2, repeat: Infinity, ease: 'easeInOut' } }}
           >
             <ProductArt kind={g.art} color={g.c} shadow={false} />
           </motion.div>
         ))}
-        <div className="absolute bottom-12 left-12 right-12 text-white">
-          <p className="font-serif text-[44px] leading-[1.02]">{isLogin ? 'Welcome back to KRAMA.' : 'Your wardrobe, saved everywhere.'}</p>
+        <div className="absolute bottom-10 left-12 right-12 text-white">
+          <p className="font-serif text-[clamp(32px,3vw,44px)] leading-[1.02]">{isLogin ? 'Welcome back to KRAMA.' : 'Your wardrobe, saved everywhere.'}</p>
           <p className="mt-3 max-w-sm text-[14px] text-white/55">Your bag and wishlist follow you across devices. Track orders and check out in seconds.</p>
         </div>
       </div>
