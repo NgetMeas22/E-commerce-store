@@ -23,8 +23,9 @@ const memoryMailer: Mailer = {
   },
 };
 
-function smtpMailer(url: string): Mailer {
-  const transport = nodemailer.createTransport(url);
+type Transport = ReturnType<typeof nodemailer.createTransport>;
+
+function transportMailer(transport: Transport): Mailer {
   return {
     async send(mail) {
       await transport.sendMail({ from: config.mail.from, ...mail });
@@ -32,7 +33,41 @@ function smtpMailer(url: string): Mailer {
   };
 }
 
-export const mailer: Mailer = config.isTest ? memoryMailer : config.mail.smtpUrl ? smtpMailer(config.mail.smtpUrl) : consoleMailer;
+/**
+ * SMTP_URL (any provider) first; else a Gmail address with an app password (SMTP_EMAIL + SMTP_APP_PASSWORD);
+ * else the console. Tests always use the in-memory outbox.
+ */
+function pickTransport(): Transport | null {
+  if (config.isTest) return null;
+  if (config.mail.smtpUrl) return nodemailer.createTransport(config.mail.smtpUrl);
+  if (config.mail.smtpEmail && config.mail.smtpAppPassword) {
+    return nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user: config.mail.smtpEmail, pass: config.mail.smtpAppPassword },
+    });
+  }
+  return null;
+}
+const transport = pickTransport();
+
+export const mailer: Mailer = config.isTest ? memoryMailer : transport ? transportMailer(transport) : consoleMailer;
+export const mailConfigured = () => config.isTest || !!transport;
+
+/** Startup check: logs in to the mail server without sending anything, so a wrong app password shows up at once. */
+export async function checkMailer() {
+  if (!transport) {
+    logger.info('Email: not configured, so emails (and sign-in codes) are printed in this terminal. Set SMTP_EMAIL and SMTP_APP_PASSWORD to send them.');
+    return;
+  }
+  try {
+    await transport.verify();
+    logger.info({ from: config.mail.from }, 'Email: connected to the mail server');
+  } catch (err) {
+    logger.error({ err: (err as Error).message }, 'Email: could not sign in to the mail server. Check SMTP_EMAIL and SMTP_APP_PASSWORD (a Gmail app password, not your normal password).');
+  }
+}
 
 /** Sending must never break the request that triggered it (and must not reveal whether an account exists). */
 export function sendMail(mail: Mail) {
@@ -81,6 +116,22 @@ export const emails = {
         p(`Hi ${name}, use the button below to choose a new password. The link works once, for ${config.auth.resetTokenMinutes} minutes.`) +
           p('If you didn’t ask for this, you can ignore this email. Your password stays the same.'),
         { label: 'Choose a new password', url },
+      ),
+    };
+  },
+  loginCode(to: string, code: string, minutes: number): Mail {
+    const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+    return {
+      to,
+      subject: `${code} is your KRAMA sign-in code`,
+      text: `Your KRAMA sign-in code is ${code}.
+
+It works once, for ${minutes} minutes. If you didn't try to sign in, you can ignore this email: nobody can sign in without the code.`,
+      html: layout(
+        'Your sign-in code',
+        p(`Enter this code to sign in to KRAMA. It works once, for ${minutes} minutes.`) +
+          `<p style="margin:24px 0;font-size:36px;font-weight:800;letter-spacing:0.18em;font-family:ui-monospace,Menlo,Consolas,monospace">${esc(spaced)}</p>` +
+          p('If you didn’t try to sign in, you can ignore this email. Nobody can sign in without the code.'),
       ),
     };
   },

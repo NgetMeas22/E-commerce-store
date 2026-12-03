@@ -12,7 +12,9 @@ type AuthContext = {
   user: User | null;
   ready: boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
-  verifyTwoFactor: (challenge: string, proof: { code: string } | { backupCode: string }) => Promise<User>;
+  sendEmailOtp: (email: string) => Promise<{ ok: true; expiresInSeconds: number; resendAfterSeconds: number }>;
+  verifyEmailOtp: (email: string, code: string) => Promise<LoginResult>;
+  verifyTwoFactor: (challenge: string | undefined, proof: { code: string } | { backupCode: string }) => Promise<User>;
   register: (name: string, email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
   logoutEverywhere: () => Promise<void>;
@@ -57,8 +59,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { user: r.user! };
   }, []);
 
-  const verifyTwoFactor = useCallback(async (challenge: string, proof: { code: string } | { backupCode: string }) => {
-    const r = await api<{ user: User }>('/auth/login/2fa', { method: 'POST', body: { challenge, ...proof } });
+  const sendEmailOtp = useCallback(async (email: string) => {
+    return api<{ ok: true; expiresInSeconds: number; resendAfterSeconds: number }>('/auth/otp/send', {
+      method: 'POST',
+      body: { email },
+    });
+  }, []);
+
+  const verifyEmailOtp = useCallback(async (email: string, code: string) => {
+    const r = await api<{ user?: User; twoFactorRequired?: true; challenge?: string }>('/auth/otp/verify', {
+      method: 'POST',
+      body: { email, code },
+    });
+    if (r.twoFactorRequired && r.challenge) return { twoFactorRequired: true as const, challenge: r.challenge };
+    setUser(r.user!);
+    return { user: r.user! };
+  }, []);
+
+  const verifyTwoFactor = useCallback(async (challenge: string | undefined, proof: { code: string } | { backupCode: string }) => {
+    const r = await api<{ user: User }>('/auth/login/2fa', {
+      method: 'POST',
+      body: { ...(challenge ? { challenge } : {}), ...proof },
+    });
     setUser(r.user);
     return r.user;
   }, []);
@@ -80,8 +102,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, ready, login, verifyTwoFactor, register, logout, logoutEverywhere, reload, setUser }),
-    [user, ready, login, verifyTwoFactor, register, logout, logoutEverywhere, reload],
+    () => ({ user, ready, login, sendEmailOtp, verifyEmailOtp, verifyTwoFactor, register, logout, logoutEverywhere, reload, setUser }),
+    [user, ready, login, sendEmailOtp, verifyEmailOtp, verifyTwoFactor, register, logout, logoutEverywhere, reload],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

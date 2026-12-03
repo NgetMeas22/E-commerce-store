@@ -87,4 +87,13 @@ export const forgotEmailLimiter = rateLimit({
   },
 });
 
+/** Per email: one-time sign-in codes (5 requests per 15 minutes). */
+export const otpEmailLimiter = rateLimit({
+  ...common,
+  windowMs: 15 * 60_000,
+  limit: limit(5),
+  keyGenerator: emailKey,
+  message: { error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many sign-in codes requested. Wait a few minutes and try again.' } },
+});
+
 export const tooManyAttempts = () => new HttpError(429, TOO_MANY, 'TOO_MANY_ATTEMPTS');

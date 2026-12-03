@@ -2,15 +2,15 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Loader2, Mail, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { ApiError, errorMessage } from '@/lib/api';
+import { api, ApiError, errorMessage } from '@/lib/api';
 import { can, type User } from '@/lib/types';
 import { PASSWORD_MIN } from '@/lib/password';
 import { Button } from '@/components/ui/Button';
@@ -37,18 +37,64 @@ const DEMO = [
   { label: 'Super admin (2FA)', email: 'superadmin@krama.shop', password: 'Owner1234!' },
 ];
 
+const OAUTH_ERRORS: Record<string, string> = {
+  google_not_configured: 'Google sign-in isn’t configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in apps/api/.env.',
+  google_cancelled: 'Google sign-in was cancelled.',
+  google_expired: 'That Google sign-in session expired. Please try again.',
+  google_unverified: 'Your Google email address isn’t verified, so you can’t sign in with it.',
+  email_disposable: 'Temporary or disposable email addresses can’t be used. Please use your real email.',
+  email_invalid: 'That email domain can’t receive email, so you can’t sign in with it.',
+  google_conflict: 'This email is already linked to a different Google account.',
+  account_locked: 'Too many failed attempts. Wait 15 minutes and try again.',
+  google_failed: 'Couldn’t complete Google sign-in. Please try again.',
+};
+
 /** Only same-site paths are allowed as the post-login destination (no open redirects). */
 const safeNext = (next: string | null) => (next && next.startsWith('/') && !next.startsWith('//') ? next : '/account');
+
+function GoogleIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4 shrink-0">
+      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.09A12 12 0 0 0 12 24Z" />
+      <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.29V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.09Z" />
+      <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.09c.95-2.84 3.6-4.96 6.72-4.96Z" />
+    </svg>
+  );
+}
 
 export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const { login, verifyTwoFactor, register: signUp } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get('next'));
+  const urlError = params.get('error');
+  const urlTwoFactor = params.get('twoFactor') === '1';
+
   const [showPw, setShowPw] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [challenge, setChallenge] = useState<string | null>(null);
+  const [twoFactorCookie, setTwoFactorCookie] = useState(urlTwoFactor);
+  const [otpOpen, setOtpOpen] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
   const isLogin = mode === 'login';
+
+  useEffect(() => {
+    if (urlError) {
+      setFormError(OAUTH_ERRORS[urlError] ?? OAUTH_ERRORS.google_failed);
+    }
+  }, [urlError]);
+
+  useEffect(() => {
+    setTwoFactorCookie(urlTwoFactor);
+  }, [urlTwoFactor]);
+
+  useEffect(() => {
+    api<{ google: boolean }>('/auth/methods')
+      .then((m) => setGoogleConfigured(m.google))
+      .catch(() => undefined);
+  }, []);
 
   const form = useForm<Values>({
     resolver: zodResolver(isLogin ? loginSchema : registerSchema) as never,
@@ -56,9 +102,9 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   });
   const { errors, isSubmitting } = form.formState;
 
-  const finish = (user: User) => {
-    if (isLogin) toast.success(`Welcome back, ${user.name.split(' ')[0]}`);
-    else toast.success(`Welcome to KRAMA, ${user.name.split(' ')[0]}`, { description: `We sent a link to ${user.email} to confirm your email.` });
+  const finish = (user: User, welcomeNew = !isLogin) => {
+    if (!welcomeNew) toast.success(`Welcome back, ${user.name.split(' ')[0]}`);
+    else toast.success(`Welcome to KRAMA, ${user.name.split(' ')[0]}`, { description: user.emailVerified ? undefined : `We sent a link to ${user.email} to confirm your email.` });
     if (user.twoFactorSetupRequired) router.push('/account/security?setup=2fa');
     else router.push(can(user, 'admin:access') && next === '/account' ? '/admin' : next);
     router.refresh();
@@ -70,8 +116,8 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
       if (isLogin) {
         const r = await login(v.email, v.password);
         if ('twoFactorRequired' in r) setChallenge(r.challenge);
-        else finish(r.user);
-      } else finish(await signUp(v.name!, v.email, v.password));
+        else finish(r.user, false);
+      } else finish(await signUp(v.name!, v.email, v.password), true);
     } catch (e) {
       if (e instanceof ApiError) {
         for (const [k, msg] of Object.entries(e.fields)) form.setError(k as keyof Values, { message: msg });
@@ -79,6 +125,16 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
       } else setFormError('Something went wrong. Please try again.');
     }
   });
+
+  const startGoogle = () => {
+    setFormError(null);
+    if (googleConfigured === false) {
+      setFormError(OAUTH_ERRORS.google_not_configured);
+      return;
+    }
+    setGoogleBusy(true);
+    window.location.assign(`/api/auth/google?next=${encodeURIComponent(next)}`);
+  };
 
   const pwToggle = (
     <button type="button" onClick={() => setShowPw((s) => !s)} className="flex h-10 w-10 items-center justify-center rounded-full text-stone hover:bg-black/5" aria-label={showPw ? 'Hide password' : 'Show password'}>
@@ -116,12 +172,27 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
       {/* Form */}
       <div className="flex items-center justify-center px-5 pb-28 pt-28 sm:px-10">
         <div className="w-full max-w-[420px]">
-          {challenge ? (
+          {challenge || twoFactorCookie ? (
             <TwoFactorStep
-              onVerify={async (proof) => finish(await verifyTwoFactor(challenge, proof))}
+              onVerify={async (proof) => finish(await verifyTwoFactor(challenge ?? undefined, proof), false)}
               onBack={() => {
                 setChallenge(null);
+                setTwoFactorCookie(false);
                 form.setValue('password', '');
+                if (urlTwoFactor) router.replace(`/login${params.get('next') ? `?next=${encodeURIComponent(next)}` : ''}`);
+              }}
+            />
+          ) : otpOpen ? (
+            <EmailOtpStep
+              initialEmail={form.getValues('email')}
+              onBack={() => {
+                setOtpOpen(false);
+                setFormError(null);
+              }}
+              onSuccess={(user) => finish(user, false)}
+              onTwoFactor={(c) => {
+                setOtpOpen(false);
+                setChallenge(c);
               }}
             />
           ) : (
@@ -147,7 +218,37 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
                   <h1 className="text-[40px] font-semibold leading-none tracking-[-0.045em]">{isLogin ? 'Sign in' : 'Create account'}</h1>
                   <p className="mt-2 text-[14px] text-stone">{isLogin ? 'Good to see you again.' : 'It takes less than a minute.'}</p>
 
-                  <form onSubmit={onSubmit} noValidate className="mt-8 space-y-3">
+                  {/* Social + Email OTP quick sign-in */}
+                  <div className="mt-7 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={startGoogle}
+                      disabled={googleBusy}
+                      className="flex h-12 w-full items-center justify-center gap-2.5 rounded-full border border-ink/15 bg-white/85 px-5 text-[14px] font-medium text-ink shadow-xs transition hover:border-ink/30 hover:bg-white active:scale-[0.985] disabled:opacity-60"
+                    >
+                      {googleBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />}
+                      <span>{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormError(null);
+                        setOtpOpen(true);
+                      }}
+                      className="flex h-12 w-full items-center justify-center gap-2.5 rounded-full border border-ink/15 bg-white/60 px-5 text-[14px] font-medium text-ink transition hover:border-ink/30 hover:bg-white/90 active:scale-[0.985]"
+                    >
+                      <Mail className="h-4 w-4 text-ink/75" />
+                      <span>Continue with Email (OTP)</span>
+                    </button>
+                  </div>
+
+                  <div className="my-6 flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.14em] text-stone">
+                    <span className="h-px flex-1 bg-ink/10" />
+                    <span>or with password</span>
+                    <span className="h-px flex-1 bg-ink/10" />
+                  </div>
+
+                  <form onSubmit={onSubmit} noValidate className="space-y-3">
                     {!isLogin && <Field label="Full name" autoComplete="name" {...form.register('name')} error={errors.name?.message} />}
                     <Field label="Email" type="email" autoComplete="email" inputMode="email" {...form.register('email')} error={errors.email?.message} />
                     <Field
@@ -209,6 +310,165 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Email OTP flow: email address -> 6-digit verification code. */
+function EmailOtpStep({
+  initialEmail,
+  onBack,
+  onSuccess,
+  onTwoFactor,
+}: {
+  initialEmail?: string;
+  onBack: () => void;
+  onSuccess: (user: User) => void;
+  onTwoFactor: (challenge: string) => void;
+}) {
+  const { sendEmailOtp, verifyEmailOtp } = useAuth();
+  const [stage, setStage] = useState<'email' | 'code'>('email');
+  const [email, setEmail] = useState(initialEmail ?? '');
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setInterval(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
+
+  const send = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const cleaned = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      setError('Enter a valid email address');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const r = await sendEmailOtp(cleaned);
+      setEmail(cleaned);
+      setStage('code');
+      setCode('');
+      setCooldown(r.resendAfterSeconds ?? 60);
+      toast.success('Verification code sent', { description: `Check ${cleaned} for your 6-digit code.` });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.fields.email ?? err.message);
+        if (err.code === 'OTP_COOLDOWN' && typeof err.details.retryAfter === 'number') {
+          setCooldown(err.details.retryAfter);
+        }
+      } else {
+        setError('Could not send the code right now. Please try again.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (code.length !== 6) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await verifyEmailOtp(email, code);
+      if ('twoFactorRequired' in res) onTwoFactor(res.challenge);
+      else onSuccess(res.user);
+    } catch (err) {
+      if (err instanceof ApiError) setError(err.fields.code ?? err.fields.email ?? err.message);
+      else setError('Could not verify the code. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <button type="button" onClick={onBack} className="mb-6 inline-flex items-center gap-1.5 text-[13px] text-stone hover:text-ink">
+        <ArrowLeft className="h-4 w-4" /> Back to sign in
+      </button>
+      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/70 shadow-[var(--shadow-glass)]">
+        <Mail className="h-6 w-6 text-ink" />
+      </span>
+
+      {stage === 'email' ? (
+        <>
+          <h1 className="mt-5 text-[36px] font-semibold leading-none tracking-[-0.045em]">Sign in with email</h1>
+          <p className="mt-2 text-[14px] text-stone">
+            Enter your real email address and we’ll send a 6-digit sign-in code valid for 5 minutes.
+          </p>
+          <form onSubmit={send} noValidate className="mt-7 space-y-3">
+            <Field
+              label="Email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              autoFocus
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (error) setError(null);
+              }}
+              error={error ?? undefined}
+            />
+            <Button type="submit" size="lg" className="w-full" loading={busy}>
+              Send 6-digit code
+            </Button>
+          </form>
+        </>
+      ) : (
+        <>
+          <h1 className="mt-5 text-[36px] font-semibold leading-none tracking-[-0.045em]">Check your inbox</h1>
+          <p className="mt-2 text-[14px] text-stone">
+            We sent a 6-digit code to <span className="font-medium text-ink">{email}</span>.{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setStage('email');
+                setCode('');
+                setError(null);
+              }}
+              className="underline underline-offset-2 hover:text-ink"
+            >
+              Change
+            </button>
+          </p>
+          <form onSubmit={verify} noValidate className="mt-7 space-y-3">
+            <Field
+              label="6-digit code"
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                if (error) setError(null);
+              }}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              maxLength={6}
+              error={error ?? undefined}
+            />
+            <Button type="submit" size="lg" className="w-full" loading={busy} disabled={code.length !== 6}>
+              Verify and sign in
+            </Button>
+          </form>
+          <div className="mt-5 flex items-center justify-between text-[13px] text-stone">
+            <span>Didn’t get the email?</span>
+            <button
+              type="button"
+              disabled={busy || cooldown > 0}
+              onClick={() => void send()}
+              className="font-medium text-ink underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:text-stone disabled:no-underline"
+            >
+              {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+            </button>
+          </div>
+        </>
+      )}
+    </motion.div>
   );
 }
 

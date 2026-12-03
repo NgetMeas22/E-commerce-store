@@ -147,6 +147,38 @@ describe('background removal', () => {
     expect((await admin.delete(`/api/admin/uploads/${source.id}`)).body).toEqual({ kept: true });
   });
 
+  it('repairs patches the model tears out of a garment on a plain backdrop, but leaves props out', async () => {
+    // A cobalt garment on white, plus a red "badge" in the far corner. The fake model misses a patch at the
+    // garment's left edge (as a real model can on plaid) and, correctly, ignores the badge.
+    const garment = await sharp({ create: { width: 60, height: 70, channels: 3, background: '#2F5BD3' } }).png().toBuffer();
+    const badge = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#B83A30' } }).png().toBuffer();
+    const photo = await sharp({ create: { width: 200, height: 200, channels: 3, background: '#FFFFFF' } })
+      .composite([{ input: garment, left: 60, top: 60 }, { input: badge, left: 180, top: 2 }])
+      .png()
+      .toBuffer();
+    setSegmenterForTests(async (rgb, w, h) => {
+      const mask = await fakeSegmenter(rgb, w, h);
+      // Tear: an 8×14 bite out of the garment's left edge.
+      for (let y = 90; y < 104; y++) for (let x = 60; x < 68; x++) mask[y * w + x] = 0;
+      return mask;
+    });
+    const source = await uploadOne(photo, 'torn.png');
+    const res = await admin.post(`/api/admin/uploads/${source.id}/cutout`);
+    expect(res.status).toBe(201);
+    // Cropped to the garment only (the badge is gone): 60×70 plus 4% padding.
+    expect(res.body.asset).toMatchObject({ width: 66, height: 76 });
+    const stored = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: res.body.asset.id } });
+    const file = await request(app).get(`/api/uploads/${stored.key}.webp`).buffer(true).parse((r, cb) => {
+      const chunks: Buffer[] = [];
+      r.on('data', (c: Buffer) => chunks.push(c));
+      r.on('end', () => cb(null, Buffer.concat(chunks)));
+    });
+    const { data, info } = await sharp(file.body as Buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    // The torn patch (garment x 2-5, y 32-42) is solid again.
+    const pad = 3;
+    expect(data[((pad + 36) * info.width + pad + 4) * 4 + 3]).toBe(255);
+  });
+
   it('says so when it cannot find a product', async () => {
     setSegmenterForTests(async (_rgb, w, h) => new Uint8Array(w * h));
     const source = await uploadOne(await png('#FFFFFF', 120, 120));

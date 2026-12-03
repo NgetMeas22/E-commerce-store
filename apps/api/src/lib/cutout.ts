@@ -15,15 +15,16 @@ import { logger } from './logger.js';
  * Background removal for product photos ("cut-outs"), so a shirt shot on a white sweep floats on the
  * storefront like the drawn product art does.
  *
- * A salient-object segmentation model (IS-Net / U²-Net, Apache-2.0, the models rembg ships) runs locally
+ * A salient-object segmentation model (BiRefNet, MIT; IS-Net / U²-Net, Apache-2.0: the models rembg ships) runs locally
  * through onnxruntime: no API key, no per-photo cost, and the product's own pixels are never redrawn.
  */
 
 type ModelName = typeof config.cutout.model;
 /** Input size and normalisation per model (as rembg uses them), plus the published file size and MD5. */
-const MODELS: Record<ModelName, { size: number; mean: [number, number, number]; std: [number, number, number]; bytes: number; md5: string }> = {
-  'isnet-general-use': { size: 1024, mean: [0.485, 0.456, 0.406], std: [1, 1, 1], bytes: 178_648_008, md5: 'fc16ebd8b0c10d971d3513d564d01e29' },
-  u2netp: { size: 320, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], bytes: 4_574_861, md5: '8e83ca70e441ab06c318d82300c84806' },
+const MODELS: Record<ModelName, { file: string; size: number; mean: [number, number, number]; std: [number, number, number]; bytes: number; md5: string; sigmoid?: boolean }> = {
+  'birefnet-lite': { file: 'BiRefNet-general-bb_swin_v1_tiny-epoch_232', size: 1024, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], bytes: 224_005_088, md5: '4fab47adc4ff364be1713e97b7e66334', sigmoid: true },
+  'isnet-general-use': { file: 'isnet-general-use', size: 1024, mean: [0.485, 0.456, 0.406], std: [1, 1, 1], bytes: 178_648_008, md5: 'fc16ebd8b0c10d971d3513d564d01e29' },
+  u2netp: { file: 'u2netp', size: 320, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225], bytes: 4_574_861, md5: '8e83ca70e441ab06c318d82300c84806' },
 };
 
 async function md5Of(file: string) {
@@ -31,11 +32,11 @@ async function md5Of(file: string) {
   await pipeline(createReadStream(file), hash);
   return hash.digest('hex');
 }
-const modelUrl = (m: ModelName) => `https://github.com/danielgatis/rembg/releases/download/v0.0.0/${m}.onnx`;
+const modelUrl = (m: ModelName) => `https://github.com/danielgatis/rembg/releases/download/v0.0.0/${MODELS[m].file}.onnx`;
 export const modelPath = (m: ModelName = config.cutout.model) => path.join(config.cutout.dir, `${m}.onnx`);
 
-/** Returns a soft mask (0-255, one byte per pixel) for an RGB image of the given size. */
-export type Segmenter = (rgb: Buffer, width: number, height: number) => Promise<Uint8Array>;
+/** Returns a soft mask (0-255, one byte per pixel) for an RGB image of the given size. `strong`: use the strongest model. */
+export type Segmenter = (rgb: Buffer, width: number, height: number, opts?: { strong?: boolean }) => Promise<Uint8Array>;
 
 let testSegmenter: Segmenter | null = null;
 /** Tests swap in a fake segmenter so they never download or load the model. */
@@ -146,10 +147,9 @@ export function ensureModel(m: ModelName = config.cutout.model): Promise<string>
   return p;
 }
 
-/** The best model on disk right now: the preferred one, else the small one. */
+/** The best model on disk right now: the preferred one, else the next best that's already downloaded. */
 async function modelInUse(): Promise<ModelName | null> {
-  if (await hasModel(config.cutout.model)) return config.cutout.model;
-  if (await hasModel(FALLBACK)) return FALLBACK;
+  for (const m of [config.cutout.model, 'isnet-general-use', FALLBACK] as ModelName[]) if (await hasModel(m)) return m;
   return null;
 }
 
@@ -158,7 +158,7 @@ export async function cutoutStatus() {
   if (testSegmenter) return { ready: true, model: 'test' };
   if (!config.cutout.enabled) return { ready: false, model: null };
   const m = await modelInUse();
-  return { ready: !!m, model: m, upgrading: m !== config.cutout.model };
+  return { ready: !!m, model: m, upgrading: m !== config.cutout.model, strong: await hasModel(STRONG) };
 }
 
 /* ---------- Inference ---------- */
@@ -185,10 +185,18 @@ function loadSession(m: ModelName) {
   return s;
 }
 
-const onnxSegmenter: Segmenter = async (rgb, width, height) => {
+/** The model a redo uses: BiRefNet, strongest on busy patterns, once it's on disk. */
+const STRONG: ModelName = 'birefnet-lite';
+
+const onnxSegmenter: Segmenter = async (rgb, width, height, opts) => {
   // Use the preferred model once it's on disk; until then the small one (fetched in seconds) does the job.
-  const m = (await modelInUse()) ?? (await ensureModel(FALLBACK), FALLBACK);
-  if (m !== config.cutout.model) void ensureModel(config.cutout.model).catch(() => undefined);
+  // A redo asks for the strongest model, if it has been downloaded (otherwise it starts fetching it).
+  let m = (await modelInUse()) ?? (await ensureModel(FALLBACK), FALLBACK);
+  if (opts?.strong) {
+    if (await hasModel(STRONG)) m = STRONG;
+    else void ensureModel(STRONG).catch(() => undefined);
+  }
+  if (m !== config.cutout.model && m !== STRONG) void ensureModel(config.cutout.model).catch(() => undefined);
   const { ort, session: s } = await loadSession(m);
   const spec = MODELS[m];
   const S = spec.size;
@@ -202,6 +210,8 @@ const onnxSegmenter: Segmenter = async (rgb, width, height) => {
   }
   const out = await s.run({ [s.inputNames[0]!]: new ort.Tensor('float32', input, [1, 3, S, S]) });
   const pred = out[s.outputNames[0]!]!.data as Float32Array;
+  // BiRefNet outputs logits; the others already output 0..1-ish maps.
+  if (spec.sigmoid) for (let i = 0; i < plane; i++) pred[i] = 1 / (1 + Math.exp(-pred[i]!));
   let lo = Infinity;
   let hi = -Infinity;
   for (let i = 0; i < plane; i++) {
@@ -333,7 +343,7 @@ export function cleanMask(mask: Uint8Array, w: number, h: number): Uint8Array | 
  * Remove the background from a photo. Returns a PNG with transparency, cropped to the product with even padding.
  * Throws 422 when no product stands out from the background.
  */
-export async function removeBackground(input: Buffer): Promise<Buffer> {
+export async function removeBackground(input: Buffer, opts: { strong?: boolean } = {}): Promise<Buffer> {
   const { data: rgb, info } = await sharp(input, { failOn: 'error' })
     .rotate()
     .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
@@ -342,11 +352,12 @@ export async function removeBackground(input: Buffer): Promise<Buffer> {
     .toBuffer({ resolveWithObject: true });
   const { width: w, height: h } = info;
   const segment = testSegmenter ?? onnxSegmenter;
-  const run = queue.then(() => segment(rgb, w, h));
+  const run = queue.then(() => segment(rgb, w, h, opts));
   queue = run.catch(() => undefined);
-  const raw = await run;
-
   const n = w * h;
+  // 0. Plain backdrop? Then whatever the backdrop colour can't reach from the border is product, which repairs
+  //    patches the model tears out of busy patterns (plaid, checks, stripes). Busy backgrounds keep the model's mask.
+  const raw = withBackdrop(await run, rgb, w, h);
   // 1. Clean the mask before it becomes alpha: drop stray specks, fill small enclosed holes
   //    (a white neck label or a button the model mistook for background), keep real openings like bag handles.
   const solidMask = new Uint8Array(n);
@@ -421,11 +432,213 @@ export async function removeBackground(input: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
+/* ---------- Plain-backdrop check ---------- */
+
+/** sRGB → linear, as a lookup table (photos are up to 4 MP). */
+const LINEAR = Float32Array.from({ length: 256 }, (_, c) => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+});
+
+function toLab(rgb: Buffer, n: number) {
+  const L = new Float32Array(n);
+  const A = new Float32Array(n);
+  const B = new Float32Array(n);
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  for (let i = 0; i < n; i++) {
+    const r = LINEAR[rgb[i * 3]!]!;
+    const g = LINEAR[rgb[i * 3 + 1]!]!;
+    const b = LINEAR[rgb[i * 3 + 2]!]!;
+    const x = f((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047);
+    const y = f(r * 0.2126 + g * 0.7152 + b * 0.0722);
+    const z = f((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
+    L[i] = 116 * y - 16;
+    A[i] = 500 * (x - y);
+    B[i] = 200 * (y - z);
+  }
+  return { L, A, B };
+}
+
+const median = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]!;
+
+/**
+ * Backdrop pixels reachable from the photo's border, when the backdrop is plain (a studio sweep, a wall,
+ * paper). The flood moves through pixels close to the backdrop colour and in small steps, so it stops at the
+ * product's edge; soft shadows (the backdrop, only darker, and not product to the model) count as backdrop.
+ * Returns null for busy backgrounds (a flat-lay with props), where only the model can tell.
+ */
+export function backdropMask(rgb: Buffer, w: number, h: number, model: Uint8Array): Uint8Array | null {
+  const n = w * h;
+  const { L, A, B } = toLab(rgb, n);
+  const ring = Math.max(2, Math.round(Math.min(w, h) * 0.01));
+  const border: number[] = [];
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (x < ring || y < ring || x >= w - ring || y >= h - ring) border.push(y * w + x);
+  const bl = median(border.map((i) => L[i]!));
+  const ba = median(border.map((i) => A[i]!));
+  const bb = median(border.map((i) => B[i]!));
+  const dE = (i: number) => Math.hypot(L[i]! - bl, A[i]! - ba, B[i]! - bb);
+  if (border.filter((i) => dE(i) < 12).length / border.length < 0.8) return null;
+
+  const isBackdrop = (i: number) => {
+    if (dE(i) < 14) return true;
+    // A shadow: the backdrop's own hue, darker, and the model doesn't see product there.
+    return model[i]! < 30 && L[i]! < bl && Math.hypot(A[i]! - ba, B[i]! - bb) < 9;
+  };
+  const step = (p: number, q: number) => model[q]! < 30 || Math.hypot(L[q]! - L[p]!, A[q]! - A[p]!, B[q]! - B[p]!) < 6;
+
+  const out = new Uint8Array(n);
+  const stack = new Int32Array(n);
+  let sp = 0;
+  for (const i of border) {
+    if (!out[i] && isBackdrop(i)) {
+      out[i] = 1;
+      stack[sp++] = i;
+    }
+  }
+  while (sp) {
+    const p = stack[--sp]!;
+    const x = p % w;
+    const visit = (q: number) => {
+      if (!out[q] && isBackdrop(q) && step(p, q)) {
+        out[q] = 1;
+        stack[sp++] = q;
+      }
+    };
+    if (x > 0) visit(p - 1);
+    if (x < w - 1) visit(p + 1);
+    if (p >= w) visit(p - w);
+    if (p < n - w) visit(p + w);
+  }
+  return out;
+}
+
+/** Approximate distance (px) from every pixel to the nearest pixel the model calls product (two-pass chamfer). */
+function distanceToModel(model: Uint8Array, w: number, h: number): Float32Array {
+  const n = w * h;
+  const d = new Float32Array(n);
+  const FAR = 1e9;
+  for (let i = 0; i < n; i++) d[i] = model[i]! >= 128 ? 0 : FAR;
+  const D = 1.4142;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      let v = d[i]!;
+      if (x > 0) v = Math.min(v, d[i - 1]! + 1);
+      if (y > 0) {
+        v = Math.min(v, d[i - w]! + 1);
+        if (x > 0) v = Math.min(v, d[i - w - 1]! + D);
+        if (x < w - 1) v = Math.min(v, d[i - w + 1]! + D);
+      }
+      d[i] = v;
+    }
+  }
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x;
+      let v = d[i]!;
+      if (x < w - 1) v = Math.min(v, d[i + 1]! + 1);
+      if (y < h - 1) {
+        v = Math.min(v, d[i + w]! + 1);
+        if (x < w - 1) v = Math.min(v, d[i + w + 1]! + D);
+        if (x > 0) v = Math.min(v, d[i + w - 1]! + D);
+      }
+      d[i] = v;
+    }
+  }
+  return d;
+}
+
+/**
+ * Combine the model's mask with the backdrop flood: product is what the backdrop can't reach, plus anything the
+ * model is sure of. A separate piece the model doesn't recognise as product (a logo badge or swatch inset in the
+ * corner of the photo, a prop) is dropped; pieces attached to the product (torn-out patches of a plaid sleeve) stay.
+ */
+function withBackdrop(model: Uint8Array, rgb: Buffer, w: number, h: number): Uint8Array {
+  const backdrop = backdropMask(rgb, w, h, model);
+  if (!backdrop) return model;
+  const n = w * h;
+  const out = new Uint8Array(n);
+  // Non-backdrop pixels count as product only near the model's own outline: that repairs patches torn out of a
+  // plaid sleeve (inside the sleeve's outline) but not a badge or prop touching the product from outside it.
+  const near = distanceToModel(model, w, h);
+  const reach = Math.max(12, Math.max(w, h) * 0.03);
+  // Regions the model rejected but the backdrop check calls product: a tear lies wholly within reach of the
+  // model's outline, while a badge or prop that touches the product carries on beyond it, so it goes entirely.
+  const doubt = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (!backdrop[i] && model[i]! < 128) doubt[i] = 1;
+  const keepDoubt = new Uint8Array(n);
+  {
+    const seen = new Uint8Array(n);
+    const stack = new Int32Array(n);
+    const region: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (!doubt[i] || seen[i]) continue;
+      region.length = 0;
+      let sp = 0;
+      let inside = true;
+      stack[sp++] = i;
+      seen[i] = 1;
+      while (sp) {
+        const p = stack[--sp]!;
+        region.push(p);
+        if (near[p]! > reach) inside = false;
+        const x = p % w;
+        const visit = (q: number) => {
+          if (doubt[q] && !seen[q]) {
+            seen[q] = 1;
+            stack[sp++] = q;
+          }
+        };
+        if (x > 0) visit(p - 1);
+        if (x < w - 1) visit(p + 1);
+        if (p >= w) visit(p - w);
+        if (p < n - w) visit(p + w);
+      }
+      if (inside) for (const p of region) keepDoubt[p] = 1;
+    }
+  }
+  // Very confident product survives even where its colour matches the backdrop (a white shirt on white).
+  for (let i = 0; i < n; i++) out[i] = backdrop[i] ? (model[i]! >= 217 ? model[i]! : 0) : model[i]! >= 128 || keepDoubt[i] ? 255 : 0;
+
+  // Keep a connected piece only if the model agrees with a fair share of it.
+  const seen = new Uint8Array(n);
+  const stack = new Int32Array(n);
+  const piece: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!out[i] || seen[i]) continue;
+    piece.length = 0;
+    let sp = 0;
+    let agree = 0;
+    stack[sp++] = i;
+    seen[i] = 1;
+    while (sp) {
+      const p = stack[--sp]!;
+      piece.push(p);
+      if (model[p]! >= 128) agree++;
+      const x = p % w;
+      const visit = (q: number) => {
+        if (out[q] && !seen[q]) {
+          seen[q] = 1;
+          stack[sp++] = q;
+        }
+      };
+      if (x > 0) visit(p - 1);
+      if (x < w - 1) visit(p + 1);
+      if (p >= w) visit(p - w);
+      if (p < n - w) visit(p + w);
+    }
+    if (agree < piece.length * 0.3) for (const p of piece) out[p] = 0;
+  }
+  return out;
+}
+
 /** At startup: fetch the small model (seconds), then the preferred one in the background. */
 export function prepareCutout() {
   if (!config.cutout.enabled || config.isTest) return;
   void (async () => {
     if (config.cutout.model !== FALLBACK) await ensureModel(FALLBACK).catch(() => undefined);
     await ensureModel(config.cutout.model);
+    // The stronger model for "Redo" comes last (large, and only needed now and then).
+    if (config.cutout.model !== STRONG) await ensureModel(STRONG);
   })().catch((e) => logger.warn({ err: (e as Error).message }, 'Background-removal model not downloaded yet; it will retry on first use'));
 }

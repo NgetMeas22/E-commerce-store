@@ -49,6 +49,8 @@ model User {
   twoFactorEnabledAt     DateTime?
   /// Last accepted TOTP time step, so a code can't be replayed.
   twoFactorLastStep      Int?
+  /// Google account id (OIDC "sub") once the person has signed in with Google.
+  googleId               String?        @unique
   addresses              Address[]
   cartItems              CartItem[]
   wishlist               WishlistItem[]
@@ -327,4 +329,20 @@ model AuditLog {
   @@index([actorId, createdAt])
   @@index([action, createdAt])
   @@index([entityType, entityId])
+}
+
+/// One-time sign-in codes sent by email. Only a keyed hash of the code is stored; each lives 5 minutes.
+model LoginCode {
+  id        String    @id @default(cuid())
+  /// Lower-cased email the code was sent to (the account may not exist yet).
+  email     String
+  codeHash  String
+  expiresAt DateTime
+  /// Wrong guesses so far; the code stops working after 5.
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  ip        String?
+  createdAt DateTime  @default(now())
+
+  @@index([email, createdAt])
 }

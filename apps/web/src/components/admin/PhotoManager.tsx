@@ -371,7 +371,7 @@ function PhotoTile({
               <button
                 type="button"
                 onClick={onRedo}
-                title="Remove the background again with the latest model"
+                title="Remove the background again with the stronger model (best on plaid and checks; takes up to 30 s)"
                 className="glass absolute bottom-1.5 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white"
               >
                 <RotateCw className="h-3 w-3 transition-transform duration-500 hover:rotate-180" /> Redo

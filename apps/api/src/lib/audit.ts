@@ -19,6 +19,8 @@ export const AUDIT_ACTIONS = [
   'auth.2fa_enabled',
   'auth.2fa_disabled',
   'auth.backup_codes_regenerated',
+  'auth.login_code_sent',
+  'auth.google_linked',
   'user.role_changed',
   'product.created',
   'product.updated',

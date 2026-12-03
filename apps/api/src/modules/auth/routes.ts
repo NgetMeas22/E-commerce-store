@@ -17,6 +17,7 @@ import {
 import { authUserSelect, requireAuth, userId, type AuthUser } from '../../middleware/auth.js';
 import { authIpLimiter, forgotEmailLimiter, loginEmailLimiter, tooManyAttempts } from '../../middleware/security.js';
 import { config } from '../../config.js';
+import { registerSocialAndOtpRoutes } from './social-otp.js';
 
 export const authRouter = Router();
 
@@ -36,10 +37,13 @@ function assertStrongPassword(pw: string, context: { email?: string; name?: stri
 /* ---------- Helpers ---------- */
 
 type UserRow = User;
-const isLocked = (u: UserRow) => !!u.lockedUntil && u.lockedUntil > new Date();
+export const isLocked = (u: UserRow) => !!u.lockedUntil && u.lockedUntil > new Date();
+
+/** Short-lived cookie holding a two-factor challenge when sign-in arrived by redirect (Google). */
+export const MFA_COOKIE = config.isProd ? '__Host-krama_mfa' : 'krama_mfa';
 
 /** Count a failed sign-in step; the 5th in a row locks the account for 15 minutes. */
-async function recordFailure(req: Request, user: UserRow, what: string) {
+export async function recordFailure(req: Request, user: UserRow, what: string) {
   const { failedLoginCount } = await prisma.user.update({ where: { id: user.id }, data: { failedLoginCount: { increment: 1 } }, select: { failedLoginCount: true } });
   const lock = failedLoginCount >= config.auth.maxFailedLogins;
   if (lock) {
@@ -56,11 +60,16 @@ async function recordFailure(req: Request, user: UserRow, what: string) {
   });
 }
 
-async function completeLogin(req: Request, res: Response, user: { id: string; email: string }, opts: { mfaVerified: boolean; method: string }) {
+/** Create the session and record the sign-in; returns the user as the web app sees it. */
+export async function startSession(req: Request, res: Response, user: { id: string; email: string }, opts: { mfaVerified: boolean; method: string }) {
   await createSession(req, res, user.id, { mfaVerified: opts.mfaVerified });
   const updated = await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), failedLoginCount: 0, lockedUntil: null }, select: authUserSelect });
   await audit(req, { action: 'auth.login', summary: `${updated.email} signed in (${opts.method})`, entityType: 'User', entityId: updated.id, actor: updated, metadata: { method: opts.method } });
-  res.json({ user: publicUser(updated) });
+  return publicUser(updated);
+}
+
+export async function completeLogin(req: Request, res: Response, user: { id: string; email: string }, opts: { mfaVerified: boolean; method: string }) {
+  res.json({ user: await startSession(req, res, user, opts) });
 }
 
 /** Verify a TOTP code (no replay) or burn a one-time backup code. Returns how the user proved it, or null. */
@@ -153,10 +162,12 @@ authRouter.post('/login/2fa', authIpLimiter, async (req, res) => {
   const data = body(
     req,
     z
-      .object({ challenge: z.string().min(20).max(2000), code: z.string().trim().max(12).optional(), backupCode: z.string().trim().max(24).optional() })
+      // The challenge comes in the body (password and email-code sign-in) or in a cookie (Google sign-in redirect).
+      .object({ challenge: z.string().min(20).max(2000).optional(), code: z.string().trim().max(12).optional(), backupCode: z.string().trim().max(24).optional() })
       .refine((v) => v.code || v.backupCode, { path: ['code'], message: 'Enter the 6-digit code' }),
   );
-  const claims = verifyMfaChallenge(data.challenge);
+  const raw = data.challenge ?? (req.cookies?.[MFA_COOKIE] as string | undefined);
+  const claims = raw ? verifyMfaChallenge(raw) : null;
   const user = claims ? await prisma.user.findUnique({ where: { id: claims.sub } }) : null;
   if (!user?.twoFactorEnabledAt) throw new HttpError(401, 'That sign-in took too long. Please start again.', 'MFA_CHALLENGE_EXPIRED');
   if (isLocked(user)) throw tooManyAttempts();
@@ -165,6 +176,7 @@ authRouter.post('/login/2fa', authIpLimiter, async (req, res) => {
     await recordFailure(req, user, 'two-factor code');
     throw badRequest('That code isn’t right. Try again.', { fields: { [data.backupCode ? 'backupCode' : 'code']: 'That code isn’t right' } });
   }
+  res.clearCookie(MFA_COOKIE, { path: '/' });
   await completeLogin(req, res, user, { mfaVerified: true, method });
 });
 
@@ -412,3 +424,5 @@ authRouter.post('/2fa/backup-codes', requireAuth, authIpLimiter, async (req, res
   await audit(req, { action: 'auth.backup_codes_regenerated', summary: `${user.email} generated new backup codes`, entityType: 'User', entityId: user.id });
   res.json({ backupCodes: codes });
 });
+
+registerSocialAndOtpRoutes(authRouter);

@@ -14,11 +14,11 @@ import {
   type MotionValue,
 } from 'motion/react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, RotateCw, X } from 'lucide-react';
-import type { ProductListItem } from '@/lib/types';
+import type { ProductImage, ProductListItem } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
 import { pickVariant } from '@/lib/variants';
 import { useBag } from '@/components/providers/BagProvider';
-import { Hanger, ProductArt, hangerRest, hasBackView } from '@/components/product/ProductArt';
+import { HANG_TOP, MOUNT_ANCHOR, ProductArt, RackMount, hangerRest, hasBackView, mountFor } from '@/components/product/ProductArt';
 import { ProductMedia } from '@/components/product/ProductMedia';
 import { pickImage } from '@/lib/media';
 import { Stage } from '@/components/ui/Overlay';
@@ -113,8 +113,8 @@ export function Rack({ entries, className, showHint = true }: { entries: RackEnt
   return (
     <div className={cn('relative select-none', className)}>
       {/* Chrome rail */}
-      <div className="pointer-events-none absolute inset-x-0 z-0 h-[5px] rounded-full bg-gradient-to-b from-[#f2f3f5] via-[#9a9ea6] to-[#4a4d53] shadow-[0_6px_18px_rgba(0,0,0,.6)]" style={{ top: hangerRest(ITEM_W_CSS) }} />
-      <div ref={viewport} className="relative overflow-hidden pb-4" data-lenis-prevent-wheel>
+      <div className="pointer-events-none absolute inset-x-0 z-0 h-[5px] rounded-full bg-gradient-to-b from-[#f2f3f5] via-[#9a9ea6] to-[#4a4d53] shadow-[0_6px_18px_rgba(0,0,0,.6)]" style={{ top: hangerRest(ITEM_W_CSS, '12px') }} />
+      <div ref={viewport} className="relative overflow-hidden pb-6 pt-3" data-lenis-prevent-wheel>
         <motion.div
           ref={track}
           className="flex w-max cursor-grab touch-pan-y items-start px-[6vw] active:cursor-grabbing"
@@ -220,9 +220,7 @@ function RackItem({
   const rotate = useTransform([sway, lean] as MotionValue<number>[], ([s, l]) => (s as number) + (l as number));
   const tagRotate = useTransform(rotate, (r) => r * 1.8 - 4);
   const [flying, setFlying] = useState(false);
-  const isBag = ['tote', 'backpack', 'crossbody'].includes(product.art);
   const photo = pickImage(product.images, color);
-  const framed = !!photo && !photo.transparent;
 
   const impulse = (velocityX: number) => {
     const angle = Math.max(-16, Math.min(16, velocityX * 0.018));
@@ -277,7 +275,6 @@ function RackItem({
         transition={{ duration: 0.4, ease: EASE }}
       >
         <motion.div className="relative" style={{ rotate, transformOrigin: `50% ${hangerRest(ITEM_W_CSS, `${RAIL_H / 2}px`)}` }}>
-          <Hanger className="relative z-10 mx-auto h-auto w-[58%]" />
           <motion.button
             type="button"
             onPointerEnter={(e) => {
@@ -297,48 +294,98 @@ function RackItem({
               }
             }}
             aria-label={`${product.name}, ${color}, ${formatPrice(product.priceCents, { compact: true })}. Press Enter to look closer, A to add to bag.`}
-            className="group relative -mt-[18%] block w-full rounded-3xl outline-offset-4"
+            style={{ transformOrigin: `50% ${hangerRest(ITEM_W_CSS, `${RAIL_H / 2}px`)}` }}
+            className="group relative block w-full rounded-3xl outline-offset-4"
             animate={
               flying
-                ? { y: [-0, -40, -30], scale: [1, 0.92, 0.9], opacity: [1, 0, 0] }
-                : { y: lifted ? -10 : 0, scale: lifted ? 1.07 : 1, opacity: 1 }
+                ? { y: [0, -40, -30], scale: [1, 0.92, 0.9], opacity: [1, 0, 0] }
+                : { y: lifted ? -6 : 0, scale: lifted ? 1.05 : 1, opacity: 1 }
             }
             transition={flying ? { duration: 0.5, times: [0, 0.6, 1] } : { type: 'spring', stiffness: 260, damping: 18 }}
           >
             <div
               ref={garment}
               className={cn(
-                'pointer-events-none mx-auto transition-[filter] duration-500',
+                'pointer-events-none mx-auto w-full transition-[filter] duration-500',
                 lifted ? 'drop-shadow-[0_44px_36px_rgba(0,0,0,.7)]' : 'drop-shadow-[0_30px_30px_rgba(0,0,0,.55)]',
-                isBag && !framed ? 'mt-[-6%] w-[78%]' : 'w-full',
               )}
             >
-              {/* A real photo hangs as a clipped photo card; cut-outs and SVG art hang as the garment itself. */}
-              <div
-                className={cn(
-                  framed && 'relative mx-auto mt-[12%] aspect-[4/5] w-[84%] overflow-hidden rounded-[18px] bg-stage-2 ring-1 ring-white/15',
-                  photo?.transparent && 'relative aspect-[10/11]',
-                )}
-              >
-                <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} sizes="(min-width: 768px) 260px, 210px" />
-                {framed && <span className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/35 to-transparent" />}
-              </div>
+              <HungPiece product={product} color={color} hex={hex} photo={photo} sizes="(min-width: 768px) 260px, 210px" />
             </div>
-            {/* Paper price tag */}
+            {/* Paper price tag hung off the right side so it never hides the garment or hardware */}
             <motion.div
-              className="pointer-events-none absolute left-[56%] top-[24%] w-[64px] origin-top rounded-[4px] bg-tag px-1.5 pb-2 pt-3 text-center text-ink shadow-[0_8px_16px_rgba(0,0,0,.35)] md:w-[72px]"
+              className="pointer-events-none absolute right-[2%] top-[13%] z-30 w-[56px] origin-top rounded-[4px] bg-tag px-1.5 pb-1.5 pt-2.5 text-center text-ink shadow-[0_10px_20px_rgba(0,0,0,.4)] ring-1 ring-black/10 md:w-[62px]"
               style={{ rotate: tagRotate }}
             >
+              <span aria-hidden className="absolute -top-3 left-1/2 h-3 w-px -translate-x-1/2 bg-white/45" />
               <span className="absolute left-1/2 top-1 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-stage/80" />
-              <span className="block font-serif text-[10px] uppercase leading-none tracking-wider">Krama</span>
+              <span className="block font-serif text-[9px] uppercase leading-none tracking-wider">Krama</span>
               <span className="mt-0.5 block truncate text-[7px] text-stone">{product.name}</span>
-              <span className="mx-auto mt-1 block h-px w-6 bg-ink/40" />
-              <span className="mt-1 block font-serif text-[19px] leading-none md:text-[21px]">{formatPrice(product.priceCents, { compact: true })}</span>
+              <span className="mx-auto mt-1 block h-px w-5 bg-ink/35" />
+              <span className="mt-0.5 block font-serif text-[17px] leading-none md:text-[19px]">{formatPrice(product.priceCents, { compact: true })}</span>
             </motion.div>
           </motion.button>
         </motion.div>
       </motion.div>
     </motion.div>
+  );
+}
+
+/**
+ * A product hung on its matching hardware (suit hanger inside tops, clip hanger on bottoms,
+ * S-hook on bags, peg on small items; full wooden hanger above a framed photo card).
+ */
+function HungPiece({
+  product,
+  color,
+  hex,
+  photo: photoProp,
+  view = 'front',
+  sizes,
+  title,
+}: {
+  product: ProductListItem;
+  color: string;
+  hex: string;
+  photo?: ProductImage | null;
+  view?: 'front' | 'back';
+  sizes: string;
+  title?: string;
+}) {
+  const photo = photoProp === undefined ? pickImage(product.images, color) : photoProp;
+  const framed = !!photo && !photo.transparent;
+  const mount = mountFor(product.art);
+
+  // Align the item's top edge with the mount's anchor in 400-wide item units.
+  const marginTop = framed
+    ? '25%'
+    : photo?.transparent
+      ? `${mount === 'suit' ? 7 : mount === 'hook' ? 9.5 : mount === 'clip' ? 13 : 14.5}%`
+      : `${(((MOUNT_ANCHOR[mount] - (HANG_TOP[product.art] ?? 48)) / 400) * 100).toFixed(2)}%`;
+
+  return (
+    <div className="relative flow-root w-full">
+      {!framed && <RackMount mount={mount} layer="back" art={product.art} className="absolute inset-x-0 top-0 z-0" />}
+      <div
+        style={{ marginTop }}
+        className={cn(
+          'relative z-10',
+          framed
+            ? 'mx-auto aspect-[4/5] w-[84%] overflow-hidden rounded-[18px] bg-stage-2 ring-1 ring-white/15'
+            : photo?.transparent
+              ? 'aspect-[10/11] w-full'
+              : 'aspect-[400/440] w-full',
+        )}
+      >
+        {view === 'back' && !photo ? (
+          <ProductArt kind={product.art} color={hex} view="back" shadow={false} title={title} />
+        ) : (
+          <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} shadow={false} sizes={sizes} title={title} />
+        )}
+        {framed && <span className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/35 to-transparent" />}
+      </div>
+      <RackMount mount={framed ? 'suit' : mount} layer="front" art={product.art} visibleHanger={framed} className="absolute inset-x-0 top-0 z-20" />
+    </div>
   );
 }
 
@@ -482,10 +529,7 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
           )}
           style={{ top: hungTop(GHOST_W) }}
         >
-          <Hanger className="relative z-10 mx-auto h-auto w-[58%]" />
-          <div className="-mt-[18%] aspect-[400/440] w-full">
-            <ProductMedia product={e.product} color={e.color} hex={e.hex} fit="contain" sizes="200px" />
-          </div>
+          <HungPiece product={e.product} color={e.color} hex={e.hex} sizes="200px" />
         </button>
       ))}
 
@@ -557,18 +601,12 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
                   animate={{ rotateY: side === 'back' ? 180 : 0 }}
                   transition={{ type: 'spring', stiffness: 90, damping: 15 }}
                 >
-                  <div className="[backface-visibility:hidden]">
-                    <Hanger className="relative z-10 mx-auto h-auto w-[58%]" />
-                    <div ref={artRef} className="relative -mt-[18%] aspect-[400/440] w-full drop-shadow-[0_50px_50px_rgba(0,0,0,.7)]">
-                      <ProductMedia product={product} color={color} hex={hex} image={photo} fit="contain" sizes="420px" title={`${product.name} in ${color}`} />
-                    </div>
+                  <div ref={artRef} className="drop-shadow-[0_50px_50px_rgba(0,0,0,.7)] [backface-visibility:hidden]">
+                    <HungPiece product={product} color={color} hex={hex} photo={photo} sizes="420px" title={`${product.name} in ${color}`} />
                   </div>
                   {canTurn && (
-                    <div className="absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)]">
-                      <Hanger className="relative z-10 mx-auto h-auto w-[58%]" />
-                      <div className="relative -mt-[18%] aspect-[400/440] w-full drop-shadow-[0_50px_50px_rgba(0,0,0,.7)]">
-                        <ProductArt kind={product.art} color={hex} view="back" shadow={false} title={`Back of the ${product.name} in ${color}`} />
-                      </div>
+                    <div className="absolute inset-0 drop-shadow-[0_50px_50px_rgba(0,0,0,.7)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
+                      <HungPiece product={product} color={color} hex={hex} photo={null} view="back" sizes="420px" title={`Back of the ${product.name} in ${color}`} />
                     </div>
                   )}
                 </motion.div>

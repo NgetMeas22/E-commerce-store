@@ -60,10 +60,24 @@ export const config = {
     issuer: 'KRAMA',
   },
   mail: {
-    from: process.env.MAIL_FROM ?? 'KRAMA <no-reply@krama.shop>',
-    /** e.g. smtps://user:pass@smtp.resend.com:465. Unset = emails are logged to the console (dev). */
+    /** Gmail rewrites the sender to the signed-in account, so with SMTP_EMAIL the From address is that account. */
+    from: process.env.MAIL_FROM || (process.env.SMTP_EMAIL ? `KRAMA <${process.env.SMTP_EMAIL}>` : 'KRAMA <no-reply@krama.shop>'),
+    /** e.g. smtps://user:pass@smtp.resend.com:465. Takes priority over SMTP_EMAIL. */
     smtpUrl: process.env.SMTP_URL ?? '',
+    /** A Gmail address and its 16-character app password (Google Account → Security → App passwords). */
+    smtpEmail: (process.env.SMTP_EMAIL ?? '').trim(),
+    /** Google shows app passwords in groups of four ("abcd efgh ijkl mnop"); the spaces are dropped. */
+    smtpAppPassword: (process.env.SMTP_APP_PASSWORD ?? '').replace(/\s+/g, ''),
   },
+  /** Sign in with Google (OpenID Connect, authorization-code flow with PKCE). Off unless both values are set. */
+  google: {
+    clientId: (process.env.GOOGLE_CLIENT_ID ?? '').trim(),
+    clientSecret: (process.env.GOOGLE_CLIENT_SECRET ?? '').trim(),
+    /** Must match an "Authorized redirect URI" on the OAuth client exactly. */
+    redirectUri: process.env.GOOGLE_REDIRECT_URI || `${webOrigin}/api/auth/callback/google`,
+  },
+  /** One-time email sign-in codes. */
+  loginCode: { minutes: 5, digits: 6, maxAttempts: 5, resendSeconds: 60 },
   shipping: { flatCents: 800, freeOverCents: 15000 },
   taxRate: 0.07,
   uploads: {
@@ -81,8 +95,12 @@ export const config = {
    */
   cutout: {
     enabled: process.env.BG_REMOVAL !== 'off',
-    /** isnet-general-use (~180 MB, best edges) or u2netp (~5 MB, faster, softer edges). */
-    model: process.env.BG_MODEL === 'u2netp' ? ('u2netp' as const) : ('isnet-general-use' as const),
+    /**
+     * The everyday model: isnet-general-use (~180 MB, 2-3 s a photo; default), birefnet-lite (~225 MB, strongest on
+     * plaid and checks but 5-10x slower on a laptop CPU) or u2netp (~5 MB, fastest, softer edges).
+     * "Redo" on a cut-out always uses birefnet-lite once it's downloaded, as a second opinion.
+     */
+    model: (['u2netp', 'birefnet-lite'] as const).find((m) => m === process.env.BG_MODEL) ?? ('isnet-general-use' as 'birefnet-lite' | 'isnet-general-use' | 'u2netp'),
     dir: path.resolve(apiRoot, process.env.MODEL_DIR ?? 'models'),
   },
 } as const;

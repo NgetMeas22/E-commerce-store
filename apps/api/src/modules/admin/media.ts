@@ -102,7 +102,8 @@ mediaRouter.post('/uploads/:id/cutout', canEditProducts, cutoutLimiter, async (r
 
   let png: Buffer;
   try {
-    png = await removeBackground(await storage.get(`${source.key}.webp`));
+    // A redo gets a second opinion from the strongest model.
+    png = await removeBackground(await storage.get(`${source.key}.webp`), { strong: !!redo });
   } catch (e) {
     if (e instanceof HttpError) throw e;
     req.log.error({ err: e }, 'Background removal failed');

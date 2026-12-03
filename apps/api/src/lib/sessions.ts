@@ -11,6 +11,7 @@ const { auth } = config;
 
 type AccessClaims = { sub: string; sid: string; typ: 'access' };
 type ChallengeClaims = { sub: string; typ: 'mfa' };
+type OAuthStateClaims = { state: string; nonce: string; verifier: string; next: string; typ: 'oauth' };
 
 const sign = (claims: object, seconds: number) => jwt.sign(claims, config.jwtSecret, { algorithm: 'HS256', expiresIn: seconds, issuer: auth.issuer });
 
@@ -28,6 +29,10 @@ export const verifyAccessToken = (token: string) => verify<AccessClaims>(token, 
 /** Short-lived proof that the password step passed; exchanged for a session with a 2FA code. */
 export const signMfaChallenge = (userId: string) => sign({ sub: userId, typ: 'mfa' }, auth.mfaChallengeMinutes * 60);
 export const verifyMfaChallenge = (token: string) => verify<ChallengeClaims>(token, 'mfa');
+
+/** Short-lived signed OAuth state + PKCE verifier cookie payload. */
+export const signOAuthState = (claims: Omit<OAuthStateClaims, 'typ'>) => sign({ ...claims, typ: 'oauth' }, 10 * 60);
+export const verifyOAuthState = (token: string) => verify<OAuthStateClaims>(token, 'oauth');
 
 /** Refresh token = "<sessionId>.<secret>". Only sha256(secret) is stored. */
 function splitRefresh(token: string | undefined) {

@@ -636,6 +636,12 @@ const BACK: Partial<Record<ArtKind, (p: Palette) => ReactNode>> = {
   ),
 };
 
+/* ------------------------------ Rack hardware ------------------------------ */
+//
+// Everything that hangs on a Rack is drawn in "item units": 400 across the item's width (the same units as the
+// 400×440 product drawings, so a drawing's y maps straight onto the hardware's y). Every hook curls over the rail
+// at the same point, so one rail position works for all of them.
+
 /**
  * Where the hook's curl wraps the rail, below the hanger's top edge, as a share of the hanger's width.
  * Racks place their rail (and the swing pivot) at this point so the hanger really hangs on it.
@@ -643,42 +649,183 @@ const BACK: Partial<Record<ArtKind, (p: Palette) => ReactNode>> = {
 export const HANGER_HOOK = 14 / 200;
 /** The inside top of the curl, where it rests on a rail (same units as HANGER_HOOK). */
 export const HANGER_REST = 7.3 / 200;
-/** Hangers are drawn at this share of their garment's width. */
+/** The hook is drawn at this share of the item's width. */
 export const HANGER_WIDTH = 0.58;
 /** CSS length from a garment's width to the point where its hanger rests on the rail. */
 export const hangerRest = (garmentWidth: string, extra = '0px') => `calc(${garmentWidth} * ${(HANGER_WIDTH * HANGER_REST).toFixed(5)} + ${extra})`;
 
-/** Hanger drawn above garments on the Rack: a wooden shoulder and a chrome hook that curls over the rail. */
-export function Hanger({ className, wood = true }: { className?: string; wood?: boolean }) {
-  const uid = useId().replace(/:/g, '');
-  const body = 'M100 36 L18 80 Q12 86 20 86 L180 86 Q188 86 182 80 Z';
-  // Stem rises left of the rail, curls over the top (centre 100,14, radius 9) and ends in a short tip on the right.
-  const hook = 'M100 37 L100 31 C100 26 91 24 91 14 A9 9 0 0 1 109 14 L109 19 Q109 22.5 112.5 22.5';
+/** How a kind of product hangs: suit hanger inside tops, clip hanger on bottoms, S-hook through bag handles, S-hook and peg for small things. */
+export type Mount = 'suit' | 'clip' | 'hook' | 'peg';
+export function mountFor(art: string): Mount {
+  if (['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat'].includes(art)) return 'suit';
+  if (['trousers', 'jeans', 'shorts'].includes(art)) return 'clip';
+  if (['tote', 'backpack', 'crossbody'].includes(art)) return 'hook';
+  return 'peg';
+}
+
+/** y (in the 400×440 drawing) of the edge that hangs: the collar, the waistband, the handle, or the top the peg grips. */
+export const HANG_TOP: Record<string, number> = {
+  tee: 48, ringer: 48, polo: 46, shirt: 46, sweater: 48, hoodie: 44, jacket: 46, coat: 48,
+  trousers: 34, jeans: 34, shorts: 90,
+  tote: 33, backpack: 29, crossbody: 26,
+  watch: 20, cap: 113, beanie: 91, sunglasses: 186, belt: 84, sneaker: 172, runner: 166, boot: 60,
+};
+
+/** y (item units) where each mount meets the item's top edge. */
+export const MOUNT_ANCHOR: Record<Mount, number> = {
+  /** Just under the hook's brass collar: the garment's collar sits here, the wood is inside it. */
+  suit: 38,
+  /** Between the clip jaws: the waistband is gripped 6 units deep. */
+  clip: 64,
+  /** The inside bottom of the S-hook's lower curl: the handle rests on it. */
+  hook: 48,
+  /** Between the peg's jaws. */
+  peg: 70,
+};
+
+/** Half the suit hanger's span (item units): wider for tees, narrower for long-sleeved cuts, so the wood stays inside. */
+export const suitSpan = (art: string) => (['tee', 'ringer', 'polo'].includes(art) ? 110 : 100);
+
+/** A gently curved chevron with even thickness and slightly flared, rounded shoulder ends; centre (200, y0). */
+function suitPath(S: number, y0 = 35, th = 11) {
+  const L = (x: number) => (200 - x).toFixed(1);
+  const R = (x: number) => (200 + x).toFixed(1);
+  const ey = y0 + 0.4 * S;
+  return [
+    `M200 ${y0}`,
+    `C${L(0.35 * S)} ${y0 + 0.06 * S} ${L(0.72 * S)} ${y0 + 0.24 * S} ${L(S)} ${ey}`,
+    `C${L(S + 9)} ${ey + 4} ${L(S + 7)} ${ey + th + 4} ${L(S - 3)} ${ey + th + 1}`,
+    `C${L(0.72 * S)} ${y0 + 0.24 * S + th} ${L(0.35 * S)} ${y0 + 0.06 * S + th} 200 ${y0 + th}`,
+    `C${R(0.35 * S)} ${y0 + 0.06 * S + th} ${R(0.72 * S)} ${y0 + 0.24 * S + th} ${R(S - 3)} ${ey + th + 1}`,
+    `C${R(S + 7)} ${ey + th + 4} ${R(S + 9)} ${ey + 4} ${R(S)} ${ey}`,
+    `C${R(0.72 * S)} ${y0 + 0.24 * S} ${R(0.35 * S)} ${y0 + 0.06 * S} 200 ${y0}Z`,
+  ].join(' ');
+}
+
+/** The light along the hanger's top edge. */
+function suitHighlight(S: number, y0 = 35) {
+  const p = (fx: number, fy: number) => `${(200 + fx * S).toFixed(1)} ${(y0 + fy * S + 1.4).toFixed(1)}`;
+  return `M${p(-0.95, 0.37)} C${p(-0.7, 0.23)} ${p(-0.35, 0.06)} 200 ${y0 + 1.4} C${p(0.35, 0.06)} ${p(0.7, 0.23)} ${p(0.95, 0.37)}`;
+}
+
+/** The hook, in 200-wide hanger units (placed with HOOK_TRANSFORM): the curl rests on the rail. */
+const HOOK_PATH = 'M100 31 L100 30 C100 25.5 91 24 91 14 A9 9 0 0 1 109 14 L109 19 Q109 22.5 112.5 22.5';
+/** S-hook: the same curl over the rail, a stem down the left, and a lower curl whose inside bottom is MOUNT_ANCHOR.hook. */
+const S_HOOK_PATH = 'M112.5 22.5 Q109 22.5 109 19 L109 14 A9 9 0 0 0 91 14 L91 34 A9 9 0 0 0 109 34 L109 29.5';
+/** Hanger units → item units: the hook keeps the size and rail point it always had. */
+const HOOK_TRANSFORM = `translate(${200 - 100 * HANGER_WIDTH * 2} 0) scale(${HANGER_WIDTH * 2})`;
+
+function Chrome({ d, uid, transform, width = 3.4 }: { d: string; uid: string; transform?: string; width?: number }) {
   return (
-    <svg viewBox="0 0 200 90" className={className} aria-hidden overflow="visible">
+    <g transform={transform}>
+      <path d={d} fill="none" stroke="#2E3135" strokeWidth={width + 1.2} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} fill="none" stroke={`url(#rack-chrome-${uid})`} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+  );
+}
+
+/**
+ * The metal and wood that hold an item on the Rack, drawn across the item's width. Render the "back" layer behind
+ * the item (the suit hanger's wood, which sits inside a top) and the "front" layer over it (hooks, clips, pegs).
+ * `visibleHanger`: the whole suit hanger in front, for a framed photo card hung below it.
+ */
+export function RackMount({
+  mount,
+  layer,
+  art = 'tee',
+  visibleHanger,
+  className,
+}: {
+  mount: Mount;
+  layer: 'back' | 'front';
+  art?: string;
+  visibleHanger?: boolean;
+  className?: string;
+}) {
+  const uid = useId().replace(/:/g, '');
+  const S = visibleHanger ? 150 : suitSpan(art);
+  const wood = (
+    <g>
+      <path d={suitPath(S)} fill={`url(#rack-wood-${uid})`} stroke="#7E5229" strokeOpacity="0.45" strokeWidth="0.8" />
+      <path d={suitHighlight(S)} fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.3" strokeLinecap="round" />
+    </g>
+  );
+  const hook = (
+    <>
+      <Chrome d={HOOK_PATH} uid={uid} transform={HOOK_TRANSFORM} />
+      <path d="M93.2 10.5 A9 9 0 0 1 105.5 7.2" transform={HOOK_TRANSFORM} fill="none" stroke="#fff" strokeOpacity="0.85" strokeWidth="1" strokeLinecap="round" />
+    </>
+  );
+  const brass = (
+    <g>
+      <rect x="195.5" y="30.5" width="9" height="7" rx="2" fill="#C9A961" />
+      <rect x="195.5" y="30.5" width="9" height="2.4" rx="1.2" fill="#fff" opacity="0.4" />
+    </g>
+  );
+  const clip = (cx: number) => (
+    <g key={cx}>
+      <rect x={cx - 3} y="42" width="6" height="7" rx="2" fill={`url(#rack-metal-${uid})`} />
+      <path d={`M${cx - 8} 48 h16 l-1.5 16 q-6.5 3 -13 0 Z`} fill={`url(#rack-metal-${uid})`} stroke="#3A3D42" strokeOpacity="0.6" strokeWidth="0.8" />
+      <path d={`M${cx - 5} 52 h10`} stroke="#fff" strokeOpacity="0.55" strokeWidth="1" strokeLinecap="round" />
+      <path d={`M${cx - 6.5} 64 l1 6 h11 l1 -6 Z`} fill="#2E3135" />
+    </g>
+  );
+
+  let body: ReactNode = null;
+  if (mount === 'suit') {
+    // The wood sits inside the garment (back layer); the hook and its brass collar show above the collar (front).
+    if (visibleHanger) body = layer === 'front' ? <>{hook}{wood}{brass}</> : null;
+    else body = layer === 'back' ? wood : <>{hook}{brass}</>;
+  } else if (layer === 'front') {
+    if (mount === 'clip') {
+      // A chrome bar with two spring clips gripping the waistband.
+      body = (
+        <>
+          <Chrome d={HOOK_PATH} uid={uid} transform={HOOK_TRANSFORM} />
+          <path d="M200 35 V41" stroke="#3A3D42" strokeWidth="3.4" strokeLinecap="round" />
+          <rect x="118" y="39.5" width="164" height="5" rx="2.5" fill={`url(#rack-metal-${uid})`} stroke="#2E3135" strokeOpacity="0.55" strokeWidth="0.8" />
+          {clip(146)}
+          {clip(254)}
+        </>
+      );
+    } else if (mount === 'hook') {
+      // An S-hook: one curl over the rail, the other through the bag's handle.
+      body = <Chrome d={S_HOOK_PATH} uid={uid} transform={HOOK_TRANSFORM} />;
+    } else {
+      // An S-hook with a small peg clip gripping the item's top edge.
+      body = (
+        <>
+          <Chrome d={S_HOOK_PATH} uid={uid} transform={HOOK_TRANSFORM} />
+          <circle cx="200" cy="49.5" r="3.6" fill="none" stroke="#5C6067" strokeWidth="1.6" />
+          <path d="M191 53 h18 l-1.5 14 q-7.5 3 -15 0 Z" fill={`url(#rack-metal-${uid})`} stroke="#3A3D42" strokeOpacity="0.6" strokeWidth="0.8" />
+          <path d="M194 57 h12" stroke="#fff" strokeOpacity="0.55" strokeWidth="1" strokeLinecap="round" />
+          <path d="M192.5 67 l1 7 h13 l1 -7 Z" fill="#2E3135" />
+        </>
+      );
+    }
+  }
+  if (!body) return null;
+  return (
+    <svg viewBox="0 0 400 120" className={cn('pointer-events-none block h-auto w-full', className)} aria-hidden overflow="visible">
       <defs>
-        <linearGradient id={`hanger-sheen-${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.34" />
-          <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.22" />
-        </linearGradient>
-        <linearGradient id={`hanger-chrome-${uid}`} x1="0" y1="0" x2="1" y2="0">
+        <linearGradient id={`rack-chrome-${uid}`} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#7D828A" />
           <stop offset="0.35" stopColor="#F4F5F7" />
           <stop offset="0.6" stopColor="#B4B8BF" />
           <stop offset="1" stopColor="#6E737B" />
         </linearGradient>
+        <linearGradient id={`rack-metal-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#F2F3F5" />
+          <stop offset="0.5" stopColor="#A9ADB4" />
+          <stop offset="1" stopColor="#5C6067" />
+        </linearGradient>
+        <linearGradient id={`rack-wood-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#EFC898" />
+          <stop offset="0.55" stopColor="#D6A266" />
+          <stop offset="1" stopColor="#B07A44" />
+        </linearGradient>
       </defs>
-      {/* Hook: dark core, chrome body, then a thin highlight along the top of the curl */}
-      <path d={hook} fill="none" stroke="#3A3D42" strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
-      <path d={hook} fill="none" stroke={`url(#hanger-chrome-${uid})`} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M93.2 10.5 A9 9 0 0 1 105.5 7.2" fill="none" stroke="#fff" strokeOpacity="0.85" strokeWidth="1" strokeLinecap="round" />
-      {/* Brass collar where the hook meets the wood */}
-      <rect x="96.5" y="31" width="7" height="6" rx="1.6" fill="#C9A961" />
-      <rect x="96.5" y="31" width="7" height="2.2" rx="1" fill="#fff" opacity="0.35" />
-      <path d={body} fill={wood ? '#B98B5B' : '#2A2B2F'} />
-      <path d={body} fill={`url(#hanger-sheen-${uid})`} />
-      <path d="M28 79 Q100 70 172 79" fill="none" stroke="#000" strokeOpacity="0.12" strokeWidth="1.2" />
+      {body}
     </svg>
   );
 }
