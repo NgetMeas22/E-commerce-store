@@ -5,7 +5,9 @@ import { storage } from './storage.js';
 
 /** Responsive widths written next to the full-size file. The web app's image loader picks from these. */
 export const IMAGE_WIDTHS = [320, 640, 960, 1600] as const;
-const MAX_EDGE = 2000;
+// Keep enough source detail for product zoom and for the segmentation pass.  The previous 2000px/84
+// WebP conversion made small details (stitching, labels) noticeably soft after a cut-out was enlarged.
+const MAX_EDGE = 2400;
 const ACCEPTED = new Set(['jpeg', 'png', 'webp', 'gif', 'heif', 'tiff']);
 
 export type ProcessedImage = {
@@ -37,7 +39,7 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
   const { data: full, info } = await sharp(input, { failOn: 'error' })
     .rotate()
     .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 84, alphaQuality: 90 })
+    .webp({ quality: 90, alphaQuality: 100, smartSubsample: false })
     .toBuffer({ resolveWithObject: true })
     .catch(() => {
       // e.g. iPhone HEIC photos: the header reads fine but the codec isn't available.
@@ -53,7 +55,7 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
   await storage.put(`${key}.webp`, full);
   await Promise.all(
     IMAGE_WIDTHS.map(async (w) => {
-      const sized = w >= info.width ? full : await sharp(full).resize({ width: w }).webp({ quality: 80, alphaQuality: 90 }).toBuffer();
+      const sized = w >= info.width ? full : await sharp(full).resize({ width: w, kernel: 'lanczos3' }).webp({ quality: 86, alphaQuality: 100, smartSubsample: false }).toBuffer();
       await storage.put(`${key}.w${w}.webp`, sized);
     }),
   );

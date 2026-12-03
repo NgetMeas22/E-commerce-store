@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { Reorder, motion, useDragControls } from 'motion/react';
-import { ClipboardPaste, GripVertical, ImagePlus, RotateCw, Star, Undo2, Wand2, X } from 'lucide-react';
+import { ClipboardPaste, GripVertical, ImagePlus, RotateCw, Scissors, Star, Undo2, Wand2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, uploadFiles, errorMessage } from '@/lib/api';
 import { uploadLoader } from '@/lib/media';
@@ -74,9 +74,9 @@ export function PhotoManager({
   };
 
   /** Make a cut-out: the server returns a new transparent asset; the original is kept for "Original". */
-  const removeBackground = async (assetId: string, quiet = false, redo = false) => {
+  const removeBackground = async (assetId: string, quiet = false, redo = false): Promise<UploadedAsset | null> => {
     const photo = latest.current.find((p) => p.assetId === assetId);
-    if (!photo || (photo.transparent && !redo) || photo.working) return;
+    if (!photo || (photo.transparent && !redo) || photo.working) return null;
     patchPhoto(assetId, { working: true });
     try {
       const r = await api<{ asset: UploadedAsset; unchanged?: boolean }>(`/admin/uploads/${assetId}/cutout`, { method: 'POST', body: redo ? { redo: true } : {} });
@@ -90,9 +90,11 @@ export function PhotoManager({
         // A redo keeps pointing at the same original; a first cut-out remembers the photo it came from.
         original: r.unchanged || redo ? photo.original : { assetId: photo.assetId, url: photo.url, blurDataUrl: photo.blurDataUrl },
       });
+      return a;
     } catch (e) {
       patchPhoto(assetId, { working: false });
       if (!quiet || !(e instanceof Error && /couldn.t find/i.test(e.message))) toast.error(errorMessage(e));
+      return null;
     }
   };
 
@@ -106,6 +108,25 @@ export function PhotoManager({
 
   const removeAll = async () => {
     for (const p of latest.current.filter((x) => !x.transparent && !x.working)) await removeBackground(p.assetId);
+  };
+
+  /** Replace one flat-lay with one cut-out for every separate item the AI can see. */
+  const splitItems = async (photo: EditorPhoto, quiet = false): Promise<UploadedAsset[] | null> => {
+    if (photo.working) return null;
+    patchPhoto(photo.assetId, { working: true });
+    try {
+      const r = await api<{ assets: UploadedAsset[] }>(`/admin/uploads/${photo.assetId}/split-items`, { method: 'POST' });
+      const items: EditorPhoto[] = r.assets.map((a) => ({ assetId: a.id, url: a.url, blurDataUrl: a.blurDataUrl, transparent: true, color: null, alt: null, original: { assetId: photo.assetId, url: photo.url, blurDataUrl: photo.blurDataUrl } }));
+      if (latest.current.length - 1 + items.length > MAX_PHOTOS) throw new Error(`A product can have up to ${MAX_PHOTOS} photos`);
+      latest.current = latest.current.flatMap((p) => (p.assetId === photo.assetId ? items : [p]));
+      onChange(latest.current);
+      if (!quiet) toast.success(`Found ${items.length} separate items`);
+      return r.assets;
+    } catch (e) {
+      patchPhoto(photo.assetId, { working: false });
+      if (!quiet) toast.error(errorMessage(e));
+      return null;
+    }
   };
 
   const addFiles = async (list: FileList | File[]) => {
@@ -130,9 +151,21 @@ export function PhotoManager({
       try {
         const { assets } = await uploadFiles<{ assets: UploadedAsset[] }>('/admin/uploads', [file]);
         const a = assets[0]!;
-        uploaded.push(a);
-        latest.current = [...latest.current, { assetId: a.id, url: a.url, blurDataUrl: a.blurDataUrl, transparent: a.transparent, color: null, alt: null }];
+        const added: EditorPhoto = { assetId: a.id, url: a.url, blurDataUrl: a.blurDataUrl, transparent: a.transparent, color: null, alt: null };
+        latest.current = [...latest.current, added];
         onChange(latest.current);
+        // One pasted flat-lay becomes one tile per item automatically. A normal single-product photo
+        // simply falls back to the usual background removal without showing an unnecessary error.
+        if (cutout && autoCutout && !a.transparent) {
+          const items = await splitItems(added, true);
+          if (items) {
+            uploaded.push(...items);
+            toast.success(`Separated ${items.length} items from ${file.name}`);
+          } else {
+            const cut = await removeBackground(a.id, true);
+            uploaded.push(cut ?? a);
+          }
+        } else uploaded.push(a);
       } catch (e) {
         toast.error(`${file.name}: ${errorMessage(e)}`);
       } finally {
@@ -140,8 +173,6 @@ export function PhotoManager({
       }
     }
     if (uploaded.length) onUploaded?.(uploaded);
-    // New photos become cut-outs straight away (photos that are already transparent are left alone).
-    if (cutout && autoCutout) for (const a of uploaded) if (!a.transparent) await removeBackground(a.id, true);
   };
 
   // Paste anywhere on the page: screenshots, or images copied from a website or Photos.
@@ -238,7 +269,7 @@ export function PhotoManager({
             >
               <span className={cn('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-300', autoCutout ? 'left-[18px]' : 'left-0.5')} />
             </button>
-            Remove backgrounds automatically
+            Separate items & remove backgrounds automatically
           </label>
           {withBackground > 0 && (
             <button
@@ -268,6 +299,7 @@ export function PhotoManager({
               onMakeMain={() => onChange([p, ...photos.filter((x) => x !== p)])}
               onCutout={() => removeBackground(p.assetId)}
               onRedo={() => removeBackground(p.assetId, false, true)}
+              onSplit={() => splitItems(p)}
               onOriginal={() => restoreOriginal(p)}
             />
           ))}
@@ -297,6 +329,7 @@ function PhotoTile({
   onCutout,
   onOriginal,
   onRedo,
+  onSplit,
 }: {
   photo: EditorPhoto;
   main: boolean;
@@ -308,6 +341,7 @@ function PhotoTile({
   onCutout: () => void;
   onOriginal: () => void;
   onRedo: () => void;
+  onSplit: () => void;
 }) {
   const controls = useDragControls();
   return (
@@ -392,6 +426,11 @@ function PhotoTile({
               </button>
             )
           ))}
+        {!photo.working && cutout && (
+          <button type="button" onClick={onSplit} title="Find and separate each item in this photo" className="glass absolute bottom-8 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white">
+            <Scissors className="h-3 w-3" /> Split items
+          </button>
+        )}
       </div>
       <select
         aria-label="Colour shown in this photo"

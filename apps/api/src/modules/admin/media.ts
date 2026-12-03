@@ -11,7 +11,7 @@ import { storage } from '../../lib/storage.js';
 import { requirePermission, userId } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { aiAvailable, generateDraft, SIZE_SYSTEMS } from '../ai/draft.js';
-import { cutoutAvailable, cutoutStatus, removeBackground } from '../../lib/cutout.js';
+import { cutoutAvailable, cutoutStatus, removeBackground, splitCutoutItems } from '../../lib/cutout.js';
 import { catalogNamesForPrompt, findSimilarProducts, freeSlug, priceGuideFor, slugCandidates, storePalette, styleExamples } from './catalog-tools.js';
 import { clip, shortDescription, shortDetails, snapColourName, stripLeadingColour } from '../ai/tidy.js';
 
@@ -113,6 +113,28 @@ mediaRouter.post('/uploads/:id/cutout', canEditProducts, cutoutLimiter, async (r
   const name = source.originalName?.replace(/\.[a-z0-9]+$/i, '') ?? 'photo';
   const asset = await prisma.mediaAsset.create({ data: { ...img, originalName: `${name.replace(/-cutout$/, '')}-cutout.png`.slice(0, 200), uploadedById: userId(req), sourceId: source.id } });
   res.status(201).json({ asset: serializeAsset(asset), sourceId: source.id });
+});
+
+/** Turn one multi-product flat-lay into separate cut-outs, ready to be used as separate product photos. */
+mediaRouter.post('/uploads/:id/split-items', canEditProducts, cutoutLimiter, async (req, res) => {
+  if (!cutoutAvailable()) throw new HttpError(503, 'Background removal is turned off.', 'CUTOUT_DISABLED');
+  const source = await prisma.mediaAsset.findUnique({ where: { id: idParam(req.params.id) } });
+  if (!source) throw notFound('Upload');
+  try {
+    const cutout = source.transparent ? await storage.get(`${source.key}.webp`) : await removeBackground(await storage.get(`${source.key}.webp`));
+    const items = await splitCutoutItems(cutout);
+    if (items.length < 2) throw new HttpError(422, 'We found one item only. Try a photo where the products do not touch.', 'ITEMS_NOT_SEPARATE');
+    const base = source.originalName?.replace(/\.[a-z0-9]+$/i, '') ?? 'photo';
+    const assets = await Promise.all(items.map(async (item, index) => {
+      const img = await processImage(item);
+      return prisma.mediaAsset.create({ data: { ...img, originalName: `${base}-item-${index + 1}.png`.slice(0, 200), uploadedById: userId(req), sourceId: source.id } });
+    }));
+    res.status(201).json({ assets: assets.map(serializeAsset), sourceId: source.id });
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    req.log.error({ err: e }, 'Splitting product items failed');
+    throw new HttpError(503, 'Item detection is not ready yet. Try again in a minute.', 'CUTOUT_UNAVAILABLE');
+  }
 });
 
 /* ---------- AI product drafts ---------- */

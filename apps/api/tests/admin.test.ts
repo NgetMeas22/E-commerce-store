@@ -147,6 +147,21 @@ describe('background removal', () => {
     expect((await admin.delete(`/api/admin/uploads/${source.id}`)).body).toEqual({ kept: true });
   });
 
+  it('separates a flat-lay with multiple products into one transparent asset per item', async () => {
+    setSegmenterForTests(fakeSegmenter);
+    const shirt = await sharp({ create: { width: 42, height: 48, channels: 3, background: '#2F5BD3' } }).png().toBuffer();
+    const trousers = await sharp({ create: { width: 38, height: 62, channels: 3, background: '#2F5BD3' } }).png().toBuffer();
+    const shoes = await sharp({ create: { width: 34, height: 18, channels: 3, background: '#2F5BD3' } }).png().toBuffer();
+    const photo = await sharp({ create: { width: 180, height: 220, channels: 3, background: '#FFFFFF' } })
+      .composite([{ input: shirt, left: 30, top: 12 }, { input: trousers, left: 90, top: 82 }, { input: shoes, left: 42, top: 178 }])
+      .png().toBuffer();
+    const source = await uploadOne(photo, 'flat-lay.png');
+    const res = await admin.post(`/api/admin/uploads/${source.id}/split-items`);
+    expect(res.status).toBe(201);
+    expect(res.body.assets).toHaveLength(3);
+    expect(res.body.assets.every((asset: { transparent: boolean; sourceId: string }) => asset.transparent && asset.sourceId === source.id)).toBe(true);
+  });
+
   it('repairs patches the model tears out of a garment on a plain backdrop, but leaves props out', async () => {
     // A cobalt garment on white, plus a red "badge" in the far corner. The fake model misses a patch at the
     // garment's left edge (as a real model can on plaid) and, correctly, ignores the badge.

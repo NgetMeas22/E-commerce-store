@@ -432,6 +432,51 @@ export async function removeBackground(input: Buffer, opts: { strong?: boolean }
     .toBuffer();
 }
 
+/**
+ * Split a finished cut-out into its separate, meaningful subjects. This is deliberately done after
+ * segmentation: the model decides what is product; connected-component analysis then separates a shirt,
+ * trousers and shoes in a single flat-lay without inventing pixels or sending the photo to a third party.
+ */
+export async function splitCutoutItems(input: Buffer): Promise<Buffer[]> {
+  const { data, info } = await sharp(input, { failOn: 'error' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width: w, height: h } = info;
+  const n = w * h;
+  const labels = new Int32Array(n).fill(-1);
+  const stack = new Int32Array(n);
+  const parts: { pixels: number[]; minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  for (let start = 0; start < n; start++) {
+    if (labels[start] >= 0 || data[start * 4 + 3]! < 96) continue;
+    const pixels: number[] = [];
+    let sp = 0;
+    stack[sp++] = start;
+    labels[start] = parts.length;
+    let minX = w, minY = h, maxX = 0, maxY = 0;
+    while (sp) {
+      const p = stack[--sp]!;
+      pixels.push(p);
+      const x = p % w, y = (p - x) / w;
+      minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) {
+        if (q >= 0 && labels[q] < 0 && data[q * 4 + 3]! >= 96) { labels[q] = parts.length; stack[sp++] = q; }
+      }
+    }
+    parts.push({ pixels, minX, minY, maxX, maxY });
+  }
+  const largest = Math.max(0, ...parts.map((p) => p.pixels.length));
+  // Ignore dust and tiny disconnected parts, but retain a shoe alongside larger garments.
+  const meaningful = parts.filter((p) => p.pixels.length >= Math.max(100, largest * 0.008));
+  if (meaningful.length < 2) return [input];
+  return Promise.all(meaningful.slice(0, 8).map(async (part) => {
+    const bw = part.maxX - part.minX + 1, bh = part.maxY - part.minY + 1;
+    const pad = Math.max(2, Math.round(Math.max(bw, bh) * 0.04));
+    return sharp(input, { failOn: 'error' })
+      .extract({ left: part.minX, top: part.minY, width: bw, height: bh })
+      .extend({ top: pad, bottom: pad, left: pad, right: pad, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png({ compressionLevel: 6 })
+      .toBuffer();
+  }));
+}
+
 /* ---------- Plain-backdrop check ---------- */
 
 /** sRGB → linear, as a lookup table (photos are up to 4 MP). */
