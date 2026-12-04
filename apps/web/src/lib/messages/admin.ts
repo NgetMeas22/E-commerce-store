@@ -276,6 +276,8 @@ export const admin = defineMessages({
     'admin.art.beanie': 'Beanie',
     'admin.art.sunglasses': 'Sunglasses',
     'admin.art.belt': 'Belt',
+    'admin.art.socks': 'Socks',
+    'admin.art.scarf': 'Scarf',
 
     // AI assist
     'admin.ai.step.photos': 'Looking at the photos',
@@ -703,6 +705,8 @@ export const admin = defineMessages({
     'admin.art.beanie': 'មួករងា',
     'admin.art.sunglasses': 'វ៉ែនតាការពារពន្លឺថ្ងៃ',
     'admin.art.belt': 'ខ្សែក្រវ៉ាត់',
+    'admin.art.socks': 'ស្រោមជើង',
+    'admin.art.scarf': 'កន្សែងបង់ក',
 
     'admin.ai.step.photos': 'កំពុងមើលរូបថត',
     'admin.ai.step.name': 'កំពុងដាក់ឈ្មោះ',

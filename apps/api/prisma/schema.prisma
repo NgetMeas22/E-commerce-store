@@ -36,6 +36,11 @@ enum LookSlot {
   BOTTOM
   SHOES
   CARRY
+  OUTER
+  NECK
+  WRIST
+  WAIST
+  SOCKS
 }
 
 model User {

@@ -308,6 +308,8 @@ function RackItem({
             }
             transition={flying ? { duration: 0.5, times: [0, 0.6, 1] } : { type: 'spring', stiffness: 260, damping: 18 }}
           >
+            {/* Soft light pooled behind the piece so black items stay readable on the dark wall */}
+            <span aria-hidden className="pointer-events-none absolute inset-x-[-8%] bottom-[8%] top-[24%] rounded-[50%] bg-[radial-gradient(closest-side,rgba(255,250,240,.26),rgba(255,250,240,.08)_60%,transparent)]" />
             <div
               ref={garment}
               className={cn(

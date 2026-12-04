@@ -3,7 +3,7 @@ import { prisma, type LookSlot, type Prisma } from '../../lib/prisma.js';
 import { productListInclude, serializeListProduct } from '../catalog/serialize.js';
 
 /** Places on the "Try the look" figure, as the web app names them (the database stores them upper-case). */
-export const LOOK_SLOTS = ['head', 'eyes', 'top', 'bottom', 'shoes', 'carry'] as const;
+export const LOOK_SLOTS = ['head', 'eyes', 'neck', 'top', 'outer', 'wrist', 'waist', 'bottom', 'socks', 'shoes', 'carry'] as const;
 export type ApiSlot = (typeof LOOK_SLOTS)[number];
 export const slotToApi = (slot: LookSlot) => slot.toLowerCase() as ApiSlot;
 export const slotFromApi = (slot: ApiSlot) => slot.toUpperCase() as LookSlot;

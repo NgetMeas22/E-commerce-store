@@ -19,6 +19,8 @@ type WishlistContext = {
   ready: boolean;
   has: (productId: string) => boolean;
   toggle: (product: Pick<ProductListItem, 'id' | 'name'>) => Promise<void>;
+  /** Save without toggling off (e.g. "Save for later" from the bag). Resolves false when it couldn't be saved. */
+  save: (product: Pick<ProductListItem, 'id' | 'name'>) => Promise<boolean>;
 };
 
 const Ctx = createContext<WishlistContext | null>(null);
@@ -112,7 +114,27 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     [ids, user, router, t],
   );
 
-  const value = useMemo(() => ({ ids, products, ready, has: (id: string) => ids.has(id), toggle }), [ids, products, ready, toggle]);
+  const save = useCallback<WishlistContext['save']>(
+    async (product) => {
+      if (ids.has(product.id)) return true;
+      try {
+        if (user) {
+          setProducts((await api<{ products: ProductListItem[] }>('/wishlist', { method: 'POST', body: { productId: product.id } })).products);
+        } else {
+          const next = [product.id, ...readLocal().filter((id) => id !== product.id)];
+          writeLocal(next);
+          setProducts((await api<{ products: ProductListItem[] }>('/wishlist/resolve', { method: 'POST', body: { productIds: next } })).products);
+        }
+        return true;
+      } catch (e) {
+        toast.error(errorMessage(e));
+        return false;
+      }
+    },
+    [ids, user],
+  );
+
+  const value = useMemo(() => ({ ids, products, ready, has: (id: string) => ids.has(id), toggle, save }), [ids, products, ready, toggle, save]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

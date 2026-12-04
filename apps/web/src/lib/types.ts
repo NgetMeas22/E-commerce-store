@@ -158,7 +158,8 @@ export type Order = {
 };
 
 /** Where a piece sits on the standing outfit figure ("Try the look"). */
-export type LookSlot = 'head' | 'eyes' | 'top' | 'bottom' | 'shoes' | 'carry';
+/** Places on the outfit figure; `outer` is a jacket or coat worn over the top. */
+export type LookSlot = 'head' | 'eyes' | 'neck' | 'top' | 'outer' | 'wrist' | 'waist' | 'bottom' | 'socks' | 'shoes' | 'carry';
 
 /** An outfit (ឈុត) built in the back office: pieces are live catalogue products in a chosen colour. */
 export type ApiLook = {

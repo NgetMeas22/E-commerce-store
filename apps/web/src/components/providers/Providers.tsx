@@ -53,10 +53,10 @@ function Alerts() {
       toastOptions={{
         classNames: {
           toast:
-            'group/toast !items-center !gap-3 !overflow-hidden !rounded-[20px] !border !border-white/80 !bg-white/90 !py-3 !pl-3.5 !pr-4 !text-[13px] !text-ink !shadow-[0_18px_50px_-18px_rgba(30,26,20,.38)] !backdrop-blur-xl before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-r-full before:bg-ink/20',
-          success: 'before:!bg-sage [&_[data-icon]]:!bg-sage/15',
-          error: 'before:!bg-danger [&_[data-icon]]:!bg-danger/10',
-          warning: 'before:!bg-amber-500 [&_[data-icon]]:!bg-amber-500/15',
+            'group/toast !items-center !gap-3 !rounded-[22px] !border !border-white/80 !bg-white/95 !py-3.5 !pl-4 !pr-12 !text-[14px] !text-ink !shadow-[0_20px_50px_-18px_rgba(30,26,20,.4),0_2px_6px_-2px_rgba(30,26,20,.08)] !backdrop-blur-xl',
+          success: '[&_[data-icon]]:!bg-sage/15',
+          error: '[&_[data-icon]]:!bg-danger/10',
+          warning: '[&_[data-icon]]:!bg-amber-500/15',
           info: '[&_[data-icon]]:!bg-ink/[0.06]',
           loading: '[&_[data-icon]]:!bg-ink/[0.05]',
           icon: '!m-0 !flex !h-9 !w-9 !shrink-0 !items-center !justify-center !rounded-xl',
@@ -65,7 +65,7 @@ function Alerts() {
           description: '!text-[12px] !leading-snug !text-stone',
           actionButton: '!h-8 !shrink-0 !rounded-full !bg-ink !px-3 !text-[12px] !font-medium !text-paper transition hover:!bg-black',
           cancelButton: '!h-8 !rounded-full !bg-ink/5 !px-3 !text-[12px] !text-ink',
-          closeButton: '!border-ink/10 !bg-white !text-ink/60 hover:!text-ink',
+          closeButton: '!left-auto !right-3 !top-1/2 !h-7 !w-7 !-translate-y-1/2 !translate-x-0 !border-0 !bg-ink/5 !text-ink/60 transition hover:!bg-ink/10 hover:!text-ink',
         },
       }}
     />

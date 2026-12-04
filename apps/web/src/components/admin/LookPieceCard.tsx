@@ -61,14 +61,23 @@ export type BuilderPiece = {
 export const SLOT_LABEL: Record<LookSlot, TranslationKey> = {
   head: 'looks.slot.head',
   eyes: 'looks.slot.eyes',
+  neck: 'looks.slot.neck',
   top: 'looks.slot.top',
+  outer: 'looks.slot.outer',
+  wrist: 'looks.slot.wrist',
+  waist: 'looks.slot.waist',
   bottom: 'looks.slot.bottom',
+  socks: 'looks.slot.socks',
   shoes: 'looks.slot.shoes',
   carry: 'looks.slot.carry',
 };
 
-/** Pieces are listed and numbered in this order everywhere ("Try the look" too). */
-const SLOT_MENU: LookSlot[] = SLOT_ORDER;
+/** The place menu, in the order pieces are listed and numbered everywhere ("Try the look" too): clothes, then accessories. */
+const CLOTHES: LookSlot[] = ['top', 'outer', 'bottom', 'shoes'];
+const SLOT_MENU: { label: TranslationKey; slots: LookSlot[] }[] = [
+  { label: 'looks.slotGroup.clothes', slots: SLOT_ORDER.filter((s) => CLOTHES.includes(s)) },
+  { label: 'looks.slotGroup.accessories', slots: SLOT_ORDER.filter((s) => !CLOTHES.includes(s)) },
+];
 
 const inputBase = 'h-10 rounded-xl border border-ink/10 bg-white/80 px-3 text-[14px] outline-none transition-[border-color,box-shadow] focus:border-ink/40 focus:shadow-[0_0_0_4px_rgba(18,18,18,0.05)]';
 const smallLabel = 'mb-1 block px-1 text-[11px] text-stone';
@@ -81,6 +90,7 @@ export function LookPieceCard({
   sizes,
   errors,
   conflict,
+  duplicateOf,
   highlighted,
   onChange,
   onSlot,
@@ -100,6 +110,8 @@ export function LookPieceCard({
   errors: Record<string, string>;
   /** Another piece already takes this place. */
   conflict: boolean;
+  /** Number of an earlier new piece in the same place: probably the other half of a pair. */
+  duplicateOf?: number | null;
   highlighted: boolean;
   onChange: (patch: Partial<BuilderPiece>, fields?: string[]) => void;
   onSlot: (slot: LookSlot) => void;
@@ -148,10 +160,14 @@ export function LookPieceCard({
           )}
         >
           {!slot && <option value="">{t('looks.place')}</option>}
-          {SLOT_MENU.map((s) => (
-            <option key={s} value={s}>
-              {t(SLOT_LABEL[s])}
-            </option>
+          {SLOT_MENU.map((group) => (
+            <optgroup key={group.label} label={t(group.label)}>
+              {group.slots.map((s) => (
+                <option key={s} value={s}>
+                  {t(SLOT_LABEL[s])}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
         {piece.slotBy === 'auto' && slot && piece.kind === 'new' && piece.draft !== 'done' && <span className="text-[11px] text-stone">{t('looks.placeGuess')}</span>}
@@ -170,6 +186,14 @@ export function LookPieceCard({
         <p role="alert" className="mt-1.5 px-1 text-[12px] text-danger">
           {slotError}
         </p>
+      )}
+      {duplicateOf && conflict && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-2xl bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+          <span className="min-w-0 flex-1">{t('looks.duplicate', { n: duplicateOf })}</span>
+          <button type="button" onClick={onRemove} className="rounded-full bg-ink px-3 py-1.5 font-medium text-paper transition hover:-translate-y-0.5">
+            {t('looks.duplicateRemove')}
+          </button>
+        </div>
       )}
 
       {existing ? <ExistingBody piece={piece} onChange={onChange} onPickExisting={onPickExisting} onUseNew={onUseNew} errors={errors} /> : <NewBody piece={piece} sizes={sizes} slot={slot} glow={glow} errors={errors} onChange={onChange} onPickExisting={onPickExisting} onUseSimilar={onUseSimilar} />}

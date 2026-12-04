@@ -39,7 +39,15 @@ const pct = (u: number, of = 1) => `${(u / of) * 100}%`;
 
 type Box = { left: number; top: number; width: number; flip?: boolean; z: number };
 
-function boxesFor(p: LookPiece): Box[] {
+/** Small pieces stand in a column beside the figure, like a flat lay: watch, belt, then socks. */
+const SIDE: Partial<Record<LookPiece['slot'], Box>> = {
+  wrist: { left: -0.17, top: 0.96, width: 0.28, z: 6 },
+  waist: { left: -0.21, top: 1.27, width: 0.33, z: 6 },
+  socks: { left: -0.2, top: 1.6, width: 0.34, z: 6 },
+};
+
+/** `layered`: the outfit also has a top, so a jacket or coat sits behind it, a little larger, and shows around it. */
+function boxesFor(p: LookPiece, layered: boolean): Box[] {
   const k = p.product.art;
   switch (p.slot) {
     case 'head':
@@ -47,8 +55,12 @@ function boxesFor(p: LookPiece): Box[] {
     case 'eyes':
       // Worn at eye height by the invisible wearer.
       return [{ left: 0.33, top: 0.03, width: 0.34, z: 5 }];
+    case 'neck':
+      return [{ left: 0.29, top: 0.2, width: 0.42, z: 5 }];
     case 'top':
       return [{ left: 0, top: 0.28, width: 1, z: 4 }];
+    case 'outer':
+      return layered ? [{ left: -0.1, top: 0.23, width: 1.2, z: 3 }] : [{ left: 0, top: 0.28, width: 1, z: 4 }];
     case 'bottom':
       return k === 'shorts' ? [{ left: 0.08, top: 0.94, width: 0.84, z: 2 }] : [{ left: 0.1, top: 1.06, width: 0.8, z: 2 }];
     case 'shoes': {
@@ -63,24 +75,36 @@ function boxesFor(p: LookPiece): Box[] {
       if (k === 'tote') return [{ left: 0.68, top: 0.92, width: 0.46, z: 6 }];
       if (k === 'backpack') return [{ left: 0.7, top: 0.84, width: 0.42, z: 6 }];
       return [{ left: 0.6, top: 0.78, width: 0.46, z: 6 }];
+    case 'wrist':
+    case 'waist':
+    case 'socks':
+      return [SIDE[p.slot]!];
   }
 }
 
-function pinFor(p: LookPiece): [number, number] {
+function pinFor(p: LookPiece, layered: boolean): [number, number] {
   switch (p.slot) {
     case 'head':
       return [0.5, 0.19];
     case 'eyes':
       return [0.62, 0.2];
+    case 'neck':
+      return [0.42, 0.44];
     case 'top':
       return [0.3, 0.74];
+    case 'outer':
+      // On the part of the jacket that shows beside the top.
+      return layered ? [0.94, 1.2] : [0.3, 0.74];
     case 'bottom':
       return p.product.art === 'shorts' ? [0.34, 1.24] : [0.33, 1.5];
     case 'shoes':
       return [0.2, 1.93];
-    case 'carry': {
-      const b = boxesFor(p)[0]!;
-      return [b.left + b.width / 2, b.top + b.width * 0.68];
+    case 'carry':
+    case 'wrist':
+    case 'waist':
+    case 'socks': {
+      const b = boxesFor(p, layered)[0]!;
+      return [b.left + b.width / 2, b.top + b.width * 0.62];
     }
   }
 }
@@ -112,12 +136,13 @@ export function LookFigure({
   onPieceHover?: (i: number | null) => void;
   pieceRefs?: React.RefObject<(HTMLElement | null)[]>;
 }) {
+  const layered = look.pieces.some((p) => p.slot === 'top');
   return (
     <div className="relative w-full" style={{ aspectRatio: `1 / ${H}` }}>
       {/* Floor shadow */}
       <span aria-hidden className="absolute -inset-x-[6%] bottom-[-1%] h-[4%] rounded-[50%] bg-[radial-gradient(closest-side,rgba(40,32,22,.28),rgba(40,32,22,0))]" />
       {look.pieces.map((p, i) =>
-        boxesFor(p).map((b, j) => (
+        boxesFor(p, layered).map((b, j) => (
           <motion.div
             key={`${p.product.id}-${j}`}
             ref={j === 0 && pieceRefs ? (el) => void (pieceRefs.current[i] = el) : undefined}
@@ -138,7 +163,7 @@ export function LookFigure({
       <AnimatePresence>
         {pins &&
           look.pieces.map((p, i) => {
-            const [x, y] = pinFor(p);
+            const [x, y] = pinFor(p, layered);
             return (
               <motion.button
                 key={`pin-${p.product.id}`}

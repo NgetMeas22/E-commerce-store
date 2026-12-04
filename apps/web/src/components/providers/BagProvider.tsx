@@ -37,7 +37,9 @@ type BagContext = Bag & {
   pending: Set<string>;
   add: (variantId: string, quantity?: number, opts?: AddOptions) => Promise<boolean>;
   update: (item: BagItem, quantity: number) => Promise<void>;
-  remove: (item: BagItem) => Promise<void>;
+  remove: (item: BagItem, opts?: { silent?: boolean }) => Promise<void>;
+  /** Swap a line to another size/colour of the same product, keeping its quantity (as much as the stock allows). */
+  change: (item: BagItem, variantId: string) => Promise<void>;
   reload: () => Promise<void>;
   clearLocal: () => void;
   /** Lines for guest checkout */
@@ -224,7 +226,7 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
   );
 
   const remove = useCallback<BagContext['remove']>(
-    async (item) => {
+    async (item, opts = {}) => {
       // Optimistic: drop the line immediately so the exit animation runs.
       setBag((b) => ({ ...b, items: b.items.filter((i) => i.id !== item.id) }));
       try {
@@ -235,7 +237,7 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
           writeLocal(next);
           setBag(next.length ? await api<Bag>('/cart/resolve', { method: 'POST', body: { items: next } }) : EMPTY);
         }
-        toast(t('removedFromBag', { name: item.product.name }), {
+        if (!opts.silent) toast(t('removedFromBag', { name: item.product.name }), {
           description: `${item.variant.color} · ${item.variant.size}`,
           action: { label: t('undo'), onClick: () => void add(item.variant.id, item.quantity, { silent: true }) },
         });
@@ -245,6 +247,41 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [user, reload, add, t],
+  );
+
+  const change = useCallback<BagContext['change']>(
+    async (item, variantId) => {
+      const target = item.product.variants.find((v) => v.id === variantId);
+      if (!target || target.id === item.variant.id) return;
+      if (target.stock <= 0) {
+        toast.error(t('sizeSoldOut'));
+        return;
+      }
+      const quantity = Math.max(1, Math.min(item.quantity, target.stock, 10));
+      await withPending(item.id, async () => {
+        try {
+          if (user) {
+            // Add the new option first, so a failure never loses the line.
+            const added = await api<Bag>('/cart/items', { method: 'POST', body: { variantId, quantity } });
+            const old = added.items.find((i) => i.variant.id === item.variant.id);
+            setBag(old ? await api<Bag>(`/cart/items/${old.id}`, { method: 'DELETE' }) : added);
+          } else {
+            const lines = readLocal().filter((l) => l.variantId !== item.variant.id);
+            const existing = lines.find((l) => l.variantId === variantId);
+            const next = existing
+              ? lines.map((l) => (l.variantId === variantId ? { ...l, quantity: Math.min(10, target.stock, l.quantity + quantity) } : l))
+              : [...lines, { variantId, quantity }];
+            writeLocal(next);
+            setBag(await api<Bag>('/cart/resolve', { method: 'POST', body: { items: next } }));
+          }
+          toast.success(t('cart.changed', { name: item.product.name, color: target.color, size: target.size }));
+        } catch (e) {
+          toast.error(errorMessage(e));
+          reload();
+        }
+      });
+    },
+    [user, reload, t],
   );
 
   const clearLocal = useCallback(() => {
@@ -264,13 +301,14 @@ export function BagProvider({ children }: { children: React.ReactNode }) {
       add,
       update,
       remove,
+      change,
       reload,
       clearLocal,
       guestLines: readLocal,
       hasVariant: (id) => bag.items.some((i) => i.variant.id === id),
       hasProduct: (id) => bag.items.some((i) => i.product.id === id),
     }),
-    [bag, ready, open, bump, pending, add, update, remove, reload, clearLocal],
+    [bag, ready, open, bump, pending, add, update, remove, change, reload, clearLocal],
   );
 
   return (

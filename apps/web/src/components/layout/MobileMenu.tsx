@@ -20,6 +20,7 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 
 /** A small drawing per category tile, so the menu reads at a glance instead of as a wall of big words. */
 const TILE_ART: Record<string, { art: ArtKind; color: string }> = {
+  '/outfits': { art: 'jacket', color: '#8B9A7A' },
   '/category/tops': { art: 'tee', color: '#EDEAE3' },
   '/category/bottoms': { art: 'jeans', color: '#2D4A7C' },
   '/category/outerwear': { art: 'coat', color: '#C9A37D' },
@@ -96,7 +97,7 @@ export function MobileMenu() {
                   const art = TILE_ART[l.href];
                   const active = isActive(pagePath, l.href);
                   return (
-                    <motion.div key={l.href} initial={{ opacity: 0, y: 18, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 0.16 + i * 0.035, duration: 0.5, ease: EASE }}>
+                    <motion.div key={l.href} className={l.href === '/outfits' ? 'col-span-2' : undefined} initial={{ opacity: 0, y: 18, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 0.16 + i * 0.035, duration: 0.5, ease: EASE }}>
                       <Link
                         href={l.href}
                         aria-current={active ? 'page' : undefined}

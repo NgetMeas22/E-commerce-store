@@ -51,7 +51,9 @@ const mood = z.string().trim().max(160);
 const createSchema = z.object({ name, mood: mood.default(''), active: z.boolean().default(true), pieces: piecesSchema });
 const updateSchema = z.object({ name: name.optional(), mood: mood.optional(), active: z.boolean().optional(), pieces: piecesSchema.optional() });
 
-const SLOT_WORD: Record<ApiSlot, string> = { head: 'hat', eyes: 'glasses', top: 'top', bottom: 'bottom', shoes: 'shoes', carry: 'bag' };
+const SLOT_WORD: Record<ApiSlot, string> = {
+  head: 'hat', eyes: 'glasses', neck: 'scarf', top: 'top', outer: 'jacket', wrist: 'watch', waist: 'belt', bottom: 'bottom', socks: 'socks', shoes: 'shoes', carry: 'bag',
+};
 
 /* ---------- Serializing ---------- */
 

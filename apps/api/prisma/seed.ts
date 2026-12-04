@@ -129,7 +129,7 @@ const categories: { slug: string; name: string; tagline: string; products: Def[]
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
-type Slot = 'HEAD' | 'EYES' | 'TOP' | 'BOTTOM' | 'SHOES' | 'CARRY';
+type Slot = 'HEAD' | 'EYES' | 'NECK' | 'TOP' | 'OUTER' | 'WRIST' | 'WAIST' | 'BOTTOM' | 'SOCKS' | 'SHOES' | 'CARRY';
 
 /** Outfits for "Try the look" (same as the curated fallback in apps/web/src/components/looks/looks.ts): product slug, colour, slot. */
 const looks: { name: string; mood: string; pieces: [slug: string, color: string, slot: Slot][] }[] = [

@@ -5,11 +5,12 @@ import { z } from 'zod';
 import { config } from '../../config.js';
 import { HttpError } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
+import { LOOK_SLOTS } from '../looks/routes.js';
 
 /** SVG art kinds the storefront can draw; the AI picks one as the fallback illustration. */
 export const ART_KINDS = [
   'tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat', 'trousers', 'jeans', 'shorts',
-  'sneaker', 'runner', 'boot', 'tote', 'backpack', 'crossbody', 'watch', 'cap', 'beanie', 'sunglasses', 'belt',
+  'sneaker', 'runner', 'boot', 'tote', 'backpack', 'crossbody', 'watch', 'cap', 'beanie', 'sunglasses', 'belt', 'socks', 'scarf',
 ] as const;
 
 export const SIZE_SYSTEMS = {
@@ -40,6 +41,7 @@ function draftSchema(categorySlugs: string[]) {
     material: z.string().describe('1-3 words, e.g. "Cotton oxford"; empty string if you cannot tell'),
     details: z.array(z.string()).describe('Exactly 3 short facts, 2-5 words each, no full stops, e.g. "Button-down collar"'),
     sizeSystem: z.enum(Object.keys(SIZE_SYSTEMS) as [keyof typeof SIZE_SYSTEMS, ...(keyof typeof SIZE_SYSTEMS)[]]),
+    slot: z.enum(LOOK_SLOTS).describe('Where it is worn in an outfit (see the slot rule)'),
     colors: z
       .array(z.object({ name: z.string().describe('Reuse a store colour name when the shade matches, else a simple common name, e.g. "Navy"'), hex: z.string().describe('#RRGGBB of the product itself, not the background') }))
       .describe('One entry per distinct colourway visible across the photos'),
@@ -71,6 +73,7 @@ BE ACCURATE
 - Colours describe the product, not the background, shadows or lighting. Reuse a name from the store's colour list when the shade matches; otherwise use a simple common name (Navy, Olive, Stone, Ecru). Hex must be the product's real colour.
 - One colours entry per distinct colourway across the photos; tag every photo with its colour.
 - sizeSystem: tops, knitwear, outerwear, joggers -> apparel; jeans, chinos, tailored trousers -> waist; shoes -> shoes; bags, watches, hats, sunglasses, belts -> one-size.
+- slot: where it is worn in an outfit. head = hats, caps, beanies; eyes = glasses; neck = scarves, ties, necklaces; top = tees, shirts, polos, knitwear, hoodies; outer = jackets, coats, blazers, overshirts worn over a top; wrist = watches, bracelets; waist = belts; bottom = trousers, jeans, shorts, skirts; socks = socks, tights; shoes = all footwear; carry = bags.
 - If the photos match a product already in the store (the same item, maybe a new colour), use that product's exact name and write "Looks like the existing <name> in a new colour." in notes.
 - Match the voice and length of the store's example listings. No hype, no emoji, no superlatives or filler ("perfect", "ultimate", "elevate", "must-have", "effortless", "timeless", "staple", "versatile").
 - If the photos are not of a sellable product, still return your best attempt and explain the problem in notes.`;
@@ -96,9 +99,9 @@ export const instructions = ({ images, categories, hint, existingProducts, examp
   (hint ? `Note from the uploader (trust it over your guesses): ${hint}\n` : '') +
   'Write the listing. Keep it short.';
 
-const keyRejected = () => new HttpError(503, `The AI key was rejected. Check ${config.ai.keyVar} in apps/api/.env.`, 'AI_AUTH');
-const busy = () => new HttpError(429, 'The AI is busy right now. Try again in a minute.', 'AI_RATE_LIMITED');
-const failed = () => new HttpError(502, 'The AI service had a problem. Try again.', 'AI_FAILED');
+export const keyRejected = () => new HttpError(503, `The AI key was rejected. Check ${config.ai.keyVar} in apps/api/.env.`, 'AI_AUTH');
+export const busy = () => new HttpError(429, 'The AI is busy right now. Try again in a minute.', 'AI_RATE_LIMITED');
+export const failed = () => new HttpError(502, 'The AI service had a problem. Try again.', 'AI_FAILED');
 const refused = () => new HttpError(422, 'The AI could not describe these photos. Fill in the details yourself.', 'AI_REFUSED');
 
 /* ---------- Claude ---------- */

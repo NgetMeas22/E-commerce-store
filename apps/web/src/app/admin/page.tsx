@@ -69,6 +69,10 @@ export default function AdminDashboard() {
   const [range, setRange] = useState<Range>('30d');
   const tz = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
   const { data, loading } = useAdminList<Analytics>('/admin/analytics', { range, tz });
+  // Each time new numbers arrive (7 days → 30 days …) the whole board is rebuilt, so every count-up, line, bar and column plays again.
+  const seen = useRef<{ data: Analytics | null; gen: number }>({ data: null, gen: 0 });
+  if (data && seen.current.data !== data) seen.current = { data, gen: seen.current.gen + 1 };
+  const gen = seen.current.gen;
   const current = RANGES.find((r) => r.value === range)!;
   const rangeLabel = t(current.label);
   const compare = t(current.compare);
@@ -112,7 +116,13 @@ export default function AdminDashboard() {
       {!data ? (
         <DashboardSkeleton />
       ) : (
-        <div className={cn('transition-opacity duration-300', loading && 'opacity-60')}>
+        <motion.div
+          key={gen}
+          className={cn('transition-[opacity,filter] duration-300', loading && 'opacity-60 blur-[1px]')}
+          initial={gen > 1 ? { opacity: 0, y: 14, scale: 0.99 } : false}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 220, damping: 26 }}
+        >
           <Kpis data={data} compare={compare} />
 
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.75fr_1fr]">
@@ -193,7 +203,7 @@ export default function AdminDashboard() {
               <RecentOrders orders={data.recentOrders} showMoney />
             </div>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   );

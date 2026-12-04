@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, Check, ClipboardPaste, ImagePlus, Plus, Shirt, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ClipboardPaste, ImagePlus, Plus, RefreshCw, Shirt, Sparkles, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError, errorMessage, uploadFiles } from '@/lib/api';
 import { can, type AdminLook, type Category, type LookSlot, type ProductListItem } from '@/lib/types';
@@ -16,6 +16,7 @@ import { useLocale } from '@/components/providers/LocaleProvider';
 import { getLenis } from '@/components/providers/SmoothScroll';
 import { startRouteProgress } from '@/components/layout/RouteProgress';
 import { ConfirmDialog } from '@/components/admin/AdminKit';
+import { AiGlow } from '@/components/admin/AiAssist';
 import { Button, Spinner } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { EmptyState, Skeleton } from '@/components/ui/Misc';
@@ -34,6 +35,8 @@ const parsePrice = (s: string) => Number(s.replace(/[$\s]/g, '').replace(',', '.
 const hexOrGrey = (hex: string) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex.toUpperCase() : '#CCCCCC');
 
 type Source = { key: string; preview: string; status: 'uploading' | 'finding' | 'done' | 'failed'; found?: number; note?: string };
+/** An AI idea for the outfit's name and one-line mood. */
+type NameIdea = { name: string; mood: string };
 type Errors = { look: Record<string, string>; pieces: Record<string, Record<string, string>> };
 const NO_ERRORS: Errors = { look: {}, pieces: {} };
 
@@ -113,6 +116,15 @@ export function LookBuilder({ id }: { id: string }) {
   const [picker, setPicker] = useState<{ open: boolean; replace?: string; query?: string }>({ open: false });
   const [hovered, setHovered] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  // AI name ideas for step 3
+  const [ideas, setIdeas] = useState<NameIdea[]>([]);
+  const [naming, setNaming] = useState(false);
+  const [nameLang, setNameLang] = useState<'en' | 'km'>(locale);
+  const [aiNamed, setAiNamed] = useState(false);
+  const [nameGlow, setNameGlow] = useState(0);
+  const autoNamed = useRef(false);
+  const latest = useRef({ name, mood, aiNamed });
+  latest.current = { name, mood, aiNamed };
   const fileInput = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const running = useRef(new Set<string>());
@@ -179,6 +191,14 @@ export function LookBuilder({ id }: { id: string }) {
   const categoryBySlug = useMemo(() => new Map(categories.map((c) => [c.slug, c])), [categories]);
 
   const slotOf = (p: BuilderPiece) => slots.get(p.key) ?? null;
+  /** A new piece that shares its place with an earlier new piece is usually the other half of a pair (two shoes, two socks): its number. */
+  const duplicateOf = (p: BuilderPiece) => {
+    const slot = slotOf(p);
+    if (!slot || p.kind !== 'new') return null;
+    const i = pieces.findIndex((x) => x.key === p.key);
+    const j = pieces.findIndex((x, k) => k < i && x.kind === 'new' && slotOf(x) === slot);
+    return j >= 0 ? j + 1 : null;
+  };
   const sizesOf = (p: BuilderPiece) => p.sizes ?? SLOT_DEFAULTS[slotOf(p) ?? 'top'].sizes;
   const artOf = (p: BuilderPiece) => p.art ?? SLOT_DEFAULTS[slotOf(p) ?? 'top'].art;
   const categoryOf = (p: BuilderPiece) => p.categoryId ?? categoryBySlug.get(SLOT_DEFAULTS[slotOf(p) ?? 'top'].category)?.id ?? categories[0]?.id ?? '';
@@ -215,7 +235,8 @@ export function LookBuilder({ id }: { id: string }) {
   /** An AI draft fills what the owner hasn't typed. It never sets the price or the stock. */
   const applyDraft = (p: BuilderPiece, d: ProductDraft): Partial<BuilderPiece> => {
     const categorySlug = categoriesRef.current.find((c) => c.id === d.categoryId)?.slug;
-    const guess = slotForArt(d.art) ?? slotForCategory(categorySlug);
+    // The AI says where it's worn (socks -> socks, jacket -> over the top); older drafts fall back to the drawing or category.
+    const guess = d.slot ?? slotForArt(d.art) ?? slotForCategory(categorySlug);
     const colour = d.colors[0];
     return {
       draft: 'done',
@@ -237,7 +258,7 @@ export function LookBuilder({ id }: { id: string }) {
     };
   };
 
-  const draftPiece = async (key: string, assetId: string) => {
+  const draftPiece = async (key: string, assetId: string, attempt = 0): Promise<void> => {
     try {
       const { draft } = await api<{ draft: ProductDraft }>('/admin/ai/product-draft', { method: 'POST', body: { assetIds: [assetId] } });
       patchPiece(key, (p) => applyDraft(p, draft));
@@ -245,6 +266,10 @@ export function LookBuilder({ id }: { id: string }) {
       if (e instanceof ApiError && e.code === 'AI_DISABLED') {
         setAi((a) => (a ? { ...a, enabled: false } : a));
         patchPiece(key, { draft: 'off' });
+      } else if (attempt < 2 && e instanceof ApiError && ['AI_RATE_LIMITED', 'AI_BUSY', 'AI_FAILED'].includes(e.code ?? '')) {
+        // A busy AI usually answers a few seconds later: try again by itself before asking the owner to.
+        await new Promise((r) => setTimeout(r, 3500 * (attempt + 1)));
+        return draftPiece(key, assetId, attempt + 1);
       } else patchPiece(key, { draft: 'failed', draftError: errorMessage(e) });
     }
   };
@@ -407,7 +432,7 @@ export function LookBuilder({ id }: { id: string }) {
     const look: Record<string, string> = {};
     const per: Record<string, Record<string, string>> = {};
     const add = (key: string, field: string, message: string) => ((per[key] ??= {})[field] ??= message);
-    if (name.trim().length < 2) look.name = t('looks.err.name');
+    if (name.trim().length < 2) look.name = ai?.enabled ? t('looks.err.nameAi') : t('looks.err.name');
     if (pieces.length < 2) look.pieces = t('looks.err.twoPieces');
     if (pieces.length > MAX_PIECES) look.pieces = t('looks.err.tooMany', { max: MAX_PIECES });
     for (const p of pieces) {
@@ -501,6 +526,8 @@ export function LookBuilder({ id }: { id: string }) {
     const problems = check();
     if (problems) {
       showErrors(problems);
+      // No name yet: let the AI offer one right away (it fills the empty field; the owner can change it).
+      if (problems.look.name && !name.trim() && ai?.enabled && !naming) void suggestNames({ auto: true });
       toast.error(Object.values(problems.look)[0] ?? t('looks.fixPieces'));
       return;
     }
@@ -511,7 +538,7 @@ export function LookBuilder({ id }: { id: string }) {
       const r = await api<{ look: AdminLook; created: { id: string }[] }>(path, { method: isNew ? 'POST' : 'PATCH', body: payload() });
       setDirty(false);
       toast.success(r.created.length ? t('looks.savedWithProducts', { count: r.created.length }) : t('looks.saved'), {
-        action: r.look.live ? { label: t('looks.viewInStore'), onClick: () => window.open(href('/') + '#looks', '_blank') } : undefined,
+        action: r.look.live ? { label: t('looks.viewInStore'), onClick: () => window.open(href('/outfits'), '_blank') } : undefined,
       });
       if (isNew) {
         startRouteProgress();
@@ -542,6 +569,72 @@ export function LookBuilder({ id }: { id: string }) {
       setDeleting(false);
     }
   };
+
+  /* ---------- AI name ideas ---------- */
+
+  /** What the AI needs to know about each piece (named pieces only). */
+  const namingPieces = () =>
+    pieces
+      .flatMap((p) => {
+        const slot = slotOf(p);
+        const existing = p.kind === 'existing' && p.product ? p.product : null;
+        const pieceName = (existing ? existing.name : p.name).trim();
+        if (!slot || pieceName.length < 2) return [];
+        const category = existing ? existing.category.slug : categories.find((c) => c.id === categoryOf(p))?.slug;
+        return [{ name: pieceName.slice(0, 80), color: p.color.trim().slice(0, 40), slot, ...(category ? { category } : {}) }];
+      })
+      .slice(0, MAX_PIECES);
+
+  /** Put an idea in the name (and mood) fields. Picked by the owner: both fields; filled automatically: the mood only when it's free. */
+  const applyIdea = (idea: NameIdea, auto = false) => {
+    setName(idea.name.slice(0, 80));
+    if (!auto || !latest.current.mood.trim() || latest.current.aiNamed) setMood(idea.mood.slice(0, 160));
+    setAiNamed(true);
+    setNameGlow(Date.now());
+    setErrors((x) => ({ ...x, look: { ...x.look, name: '' } }));
+    touch();
+  };
+
+  const suggestNames = async (opts: { auto?: boolean; lang?: 'en' | 'km' } = {}) => {
+    const list = namingPieces();
+    if (!list.length) {
+      if (!opts.auto) toast.info(t('looks.ai.needPieces'));
+      return;
+    }
+    setNaming(true);
+    try {
+      const own = latest.current.aiNamed ? '' : latest.current.name.trim();
+      const r = await api<{ suggestions: NameIdea[] }>('/admin/ai/look-name', {
+        method: 'POST',
+        body: { pieces: list, language: opts.lang ?? nameLang, current: own || undefined, lookId: isNew ? undefined : id },
+      });
+      setIdeas(r.suggestions);
+      // Nothing typed (or only an earlier AI name): use the first idea straight away, one step less. The others stay to pick from.
+      const first = r.suggestions[0];
+      if (first && (!latest.current.name.trim() || latest.current.aiNamed)) applyIdea(first, true);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'AI_DISABLED') setAi((a) => (a ? { ...a, enabled: false } : a));
+      else if (!opts.auto) toast.error(errorMessage(e));
+    } finally {
+      setNaming(false);
+    }
+  };
+
+  const changeNameLang = (lang: 'en' | 'km') => {
+    if (lang === nameLang) return;
+    setNameLang(lang);
+    if (ideas.length || latest.current.aiNamed) void suggestNames({ lang });
+  };
+
+  // A new outfit gets name ideas by itself once its pieces are ready and nobody has typed a name.
+  useEffect(() => {
+    if (!isNew || !canEdit || !ai?.enabled || autoNamed.current) return;
+    if (pieces.length < 2 || working > 0 || processing > 0 || name.trim()) return;
+    if (!namingPieces().length) return;
+    autoNamed.current = true;
+    void suggestNames({ auto: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNew, canEdit, ai, pieces, working, processing, name]);
 
   /* ---------- Preview ---------- */
 
@@ -695,6 +788,7 @@ export function LookBuilder({ id }: { id: string }) {
                       sizes={sizesOf(p)}
                       errors={errors.pieces[p.key] ?? {}}
                       conflict={conflicts.has(p.key)}
+                      duplicateOf={duplicateOf(p)}
                       highlighted={hovered === p.key}
                       onChange={(patch, fields) => changePiece(p.key, patch, fields)}
                       onSlot={(slot) => changePiece(p.key, { slot, slotBy: 'owner' }, ['slot'])}
@@ -725,29 +819,37 @@ export function LookBuilder({ id }: { id: string }) {
           <div className={cn(panel, 'space-y-4')}>
             <StepTitle n={3} title={t('looks.step3')} />
             <fieldset disabled={!canEdit} className="space-y-3">
-              <Field
-                ref={nameRef}
-                label={t('looks.outfitName')}
-                value={name}
-                maxLength={80}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setErrors((x) => ({ ...x, look: { ...x.look, name: '' } }));
-                  touch();
-                }}
-                error={errors.look.name || undefined}
-              />
-              <Field
-                label={t('looks.mood')}
-                value={mood}
-                maxLength={160}
-                onChange={(e) => {
-                  setMood(e.target.value);
-                  touch();
-                }}
-                hint={t('looks.moodHint')}
-                error={errors.look.mood}
-              />
+              <AiGlow token={nameGlow} rounded="rounded-2xl">
+                <Field
+                  ref={nameRef}
+                  label={t('looks.outfitName')}
+                  value={name}
+                  maxLength={80}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setAiNamed(false);
+                    setErrors((x) => ({ ...x, look: { ...x.look, name: '' } }));
+                    touch();
+                  }}
+                  hint={aiNamed && !errors.look.name ? t('looks.ai.filled') : undefined}
+                  error={errors.look.name || undefined}
+                />
+              </AiGlow>
+              {ai?.enabled && <NameIdeas ideas={ideas} current={name} busy={naming} lang={nameLang} onSuggest={() => void suggestNames()} onPick={(idea) => applyIdea(idea)} onLang={changeNameLang} />}
+              <AiGlow token={nameGlow} delay={0.12} rounded="rounded-2xl">
+                <Field
+                  label={t('looks.mood')}
+                  value={mood}
+                  maxLength={160}
+                  onChange={(e) => {
+                    setMood(e.target.value);
+                    setAiNamed(false);
+                    touch();
+                  }}
+                  hint={t('looks.moodHint')}
+                  error={errors.look.mood}
+                />
+              </AiGlow>
               <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-white/70 px-4 py-3 text-[14px]">
                 <span>
                   <span className="block font-medium">{t('looks.showOnHome')}</span>
@@ -827,6 +929,125 @@ export function LookBuilder({ id }: { id: string }) {
         onConfirm={remove}
         onClose={() => setConfirmDelete(false)}
       />
+    </div>
+  );
+}
+
+/** "Suggest a name" with the AI: the button, the name's language, and the ideas to tap. */
+function NameIdeas({
+  ideas,
+  current,
+  busy,
+  lang,
+  onSuggest,
+  onPick,
+  onLang,
+}: {
+  ideas: NameIdea[];
+  current: string;
+  busy: boolean;
+  lang: 'en' | 'km';
+  onSuggest: () => void;
+  onPick: (idea: NameIdea) => void;
+  onLang: (lang: 'en' | 'km') => void;
+}) {
+  const { t } = useLocale();
+  return (
+    <div className="-mt-1 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onSuggest}
+          disabled={busy}
+          className="group relative inline-flex h-9 items-center gap-1.5 overflow-hidden rounded-full bg-ink px-4 text-[12px] font-medium text-paper shadow-[0_10px_24px_-12px_rgba(30,26,20,.7)] transition hover:-translate-y-0.5 disabled:translate-y-0 disabled:opacity-70"
+        >
+          {/* A soft sheen sweeps across while the AI is thinking */}
+          {busy && (
+            <motion.span
+              aria-hidden
+              className="absolute inset-y-0 w-1/2 bg-[linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent)]"
+              initial={{ left: '-50%' }}
+              animate={{ left: '110%' }}
+              transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          )}
+          {busy ? (
+            <Spinner className="h-3.5 w-3.5" />
+          ) : ideas.length ? (
+            <RefreshCw className="h-3.5 w-3.5 transition-transform duration-500 group-hover:rotate-180" />
+          ) : (
+            <Sparkles className="h-3.5 w-3.5 text-sage" />
+          )}
+          {busy ? t('looks.ai.thinking') : ideas.length ? t('looks.ai.again') : t('looks.ai.suggest')}
+        </button>
+        <div role="radiogroup" aria-label={t('looks.ai.language')} title={t('looks.ai.language')} className="ml-auto flex rounded-full bg-paper-deep p-0.5 text-[11px] font-medium">
+          {(['km', 'en'] as const).map((l) => (
+            <button
+              key={l}
+              type="button"
+              role="radio"
+              aria-checked={lang === l}
+              disabled={busy}
+              onClick={() => onLang(l)}
+              className={cn('h-7 rounded-full px-2.5 transition', lang === l ? 'bg-white text-ink shadow-[0_2px_8px_-4px_rgba(0,0,0,.3)]' : 'text-stone hover:text-ink')}
+            >
+              {l === 'km' ? t('khmer') : 'EN'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {busy && !ideas.length && (
+        <ul aria-hidden className="space-y-1.5">
+          {[0, 1, 2].map((i) => (
+            <li key={i} className="h-[54px] animate-pulse rounded-2xl bg-white/70" style={{ animationDelay: `${i * 120}ms` }} />
+          ))}
+        </ul>
+      )}
+
+      <AnimatePresence initial={false}>
+        {ideas.length > 0 && (
+          <motion.div
+            key="ideas"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className={cn('overflow-hidden transition-opacity', busy && 'opacity-60')}
+          >
+            <p className="px-1 pb-1.5 text-[11px] text-stone">{t('looks.ai.ideas')}</p>
+            <ul className="space-y-1.5">
+              {ideas.map((idea, i) => {
+                const on = idea.name === current.trim();
+                return (
+                  <motion.li
+                    key={`${idea.name}-${i}`}
+                    initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{ type: 'spring', stiffness: 380, damping: 30, delay: i * 0.07 }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onPick(idea)}
+                      aria-pressed={on}
+                      className={cn(
+                        'w-full rounded-2xl px-3.5 py-2.5 text-left transition-[background-color,box-shadow,transform] duration-300 active:scale-[0.99]',
+                        on ? 'bg-ink text-paper shadow-[0_12px_26px_-16px_rgba(30,26,20,.8)]' : 'bg-white/80 hover:-translate-y-0.5 hover:bg-white hover:shadow-[0_10px_22px_-16px_rgba(30,26,20,.55)]',
+                      )}
+                    >
+                      <span className="flex items-center gap-1.5 text-[13px] font-semibold leading-snug">
+                        {on ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Sparkles className="h-3.5 w-3.5 shrink-0 text-sage-deep" />}
+                        <span className="min-w-0 flex-1">{idea.name}</span>
+                        {on && <span className="shrink-0 text-[10px] font-medium text-paper/60">{t('looks.ai.using')}</span>}
+                      </span>
+                      {idea.mood && <span className={cn('mt-0.5 block pl-5 text-[12px] leading-snug', on ? 'text-paper/70' : 'text-stone')}>{idea.mood}</span>}
+                    </button>
+                  </motion.li>
+                );
+              })}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

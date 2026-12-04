@@ -12,7 +12,7 @@ export type ArtKind =
   | 'trousers' | 'jeans' | 'shorts'
   | 'sneaker' | 'runner' | 'boot'
   | 'tote' | 'backpack' | 'crossbody'
-  | 'watch' | 'cap' | 'beanie' | 'sunglasses' | 'belt';
+  | 'watch' | 'cap' | 'beanie' | 'sunglasses' | 'belt' | 'socks' | 'scarf';
 
 export const HANGABLE: ArtKind[] = ['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat', 'trousers', 'jeans', 'shorts', 'tote', 'backpack', 'crossbody'];
 
@@ -480,6 +480,49 @@ const DRAW: Record<ArtKind, (p: Palette) => ReactNode> = {
       {[0, 1, 2].map((i) => <circle key={i} cx={262 + i * 22} cy={128 + i * 12} r="4" fill={p.darker} />)}
     </>
   ),
+  socks: (p) => {
+    // A pair of crew socks side by side: ribbed cuff, heel and toe in a deeper shade.
+    const SOCK = 'M116 64 L202 64 L202 262 Q204 290 236 292 L304 294 Q344 296 344 334 Q344 372 302 374 L168 374 Q114 372 114 318 Z';
+    const sock = (dx: number, dy: number, back: boolean) => (
+      <g transform={`translate(${dx} ${dy})`}>
+        <path d={SOCK} fill={back ? p.dark : p.base} stroke={p.outline} strokeWidth="1.5" strokeLinejoin="round" />
+        <path d={SOCK} fill={`url(#${p.sheenId})`} />
+        <path d="M114 300 Q114 372 168 374 Q148 340 158 300 Z" fill={p.darker} opacity="0.35" />
+        <path d="M300 294 Q344 296 344 334 Q344 372 302 374 Q320 334 300 294 Z" fill={p.darker} opacity="0.35" />
+        <path d="M116 64 L202 64 L202 116 L116 116 Z" fill={back ? p.darker : p.dark} opacity="0.55" />
+        {Array.from({ length: 8 }, (_, i) => 126 + i * 10.5).map((x) => (
+          <Line key={x} d={`M${x} 68 L${x} 112`} p={p} w={1.4} />
+        ))}
+        <path d={SOCK} fill={`url(#${p.shadeId})`} />
+      </g>
+    );
+    return (
+      <>
+        {sock(42, -26, true)}
+        {sock(0, 0, false)}
+      </>
+    );
+  },
+  scarf: (p) => (
+    <>
+      {/* Back tail, the loop around the neck, then the front tail with fringe */}
+      <path d="M206 112 L272 98 L306 356 L240 368 Z" fill={p.dark} stroke={p.outline} strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M206 112 L272 98 L306 356 L240 368 Z" fill={`url(#${p.shadeId})`} />
+      <Body d="M104 118 Q110 58 200 52 Q290 58 296 118 Q292 132 270 128 Q258 92 200 90 Q142 92 130 128 Q108 132 104 118 Z" p={p} />
+      <Body d="M146 104 L222 112 L214 382 L138 382 Z" p={p} />
+      {[312, 334].map((y) => (
+        <path key={y} d={`M${139 + (y - 104) * 0.01} ${y} L${215 - (y - 104) * 0.03} ${y} L${215 - (y - 104) * 0.03} ${y + 10} L${139} ${y + 10} Z`} fill={p.darker} opacity="0.5" />
+      ))}
+      {Array.from({ length: 9 }, (_, i) => 144 + i * 8.5).map((x) => (
+        <Line key={x} d={`M${x} 384 L${x - 1} 410`} p={p} w={2.4} color={p.dark} />
+      ))}
+      {Array.from({ length: 8 }, (_, i) => 246 + i * 8).map((x) => (
+        <Line key={x} d={`M${x} 368 L${x + 2} 392`} p={p} w={2.2} color={p.darker} />
+      ))}
+      <Line d="M160 150 Q176 240 166 330" p={p} w={1.2} />
+      <Line d="M196 140 Q206 230 198 320" p={p} w={1.2} />
+    </>
+  ),
 };
 
 /* ------------------------------- Back views -------------------------------- */
@@ -668,7 +711,7 @@ export const HANG_TOP: Record<string, number> = {
   tee: 48, ringer: 48, polo: 46, shirt: 46, sweater: 48, hoodie: 44, jacket: 46, coat: 48,
   trousers: 34, jeans: 34, shorts: 90,
   tote: 33, backpack: 29, crossbody: 26,
-  watch: 20, cap: 113, beanie: 91, sunglasses: 186, belt: 84, sneaker: 172, runner: 166, boot: 60,
+  watch: 20, cap: 113, beanie: 91, sunglasses: 186, belt: 84, sneaker: 172, runner: 166, boot: 60, socks: 40, scarf: 52,
 };
 
 /** y (item units) where each mount meets the item's top edge. */

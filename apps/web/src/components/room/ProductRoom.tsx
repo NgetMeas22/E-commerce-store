@@ -160,6 +160,8 @@ const TONES: Record<string, [string, string, string]> = {
   bags: ['#f9fbf5', '#e9eee1', '#cfd6c3'],
   watches: ['#f8f8f9', '#e8e9ec', '#d3d5da'],
   accessories: ['#fffaf2', '#f4ecdf', '#e6dccb'],
+  /** Outfits: a soft sage studio, the colour of the outfit pages. */
+  outfits: ['#fbfcf8', '#eef0e8', '#dde2d4'],
 };
 
 /**

@@ -26,7 +26,7 @@ import { can } from '@/lib/types';
 import { categoryName } from '@/lib/i18n';
 import { plural } from '@/components/admin/AdminKit';
 
-const ARTS: ArtKind[] = ['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat', 'trousers', 'jeans', 'shorts', 'sneaker', 'runner', 'boot', 'tote', 'backpack', 'crossbody', 'watch', 'cap', 'beanie', 'sunglasses', 'belt'];
+const ARTS: ArtKind[] = ['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat', 'trousers', 'jeans', 'shorts', 'sneaker', 'runner', 'boot', 'tote', 'backpack', 'crossbody', 'watch', 'cap', 'beanie', 'sunglasses', 'belt', 'socks', 'scarf'];
 type VariantRow = { color: string; colorHex: string; size: string; stock: number };
 type Form = {
   name: string; slug: string; description: string; price: string; compareAt: string; categoryId: string; art: string;
@@ -406,7 +406,7 @@ function ProductEditor({ id }: { id: string }) {
         )}
       </AnimatePresence>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_340px]">
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <fieldset disabled={!canEdit} className="min-w-0 space-y-6">
           {/* Photos + AI */}
           <section className={panel}>
@@ -414,7 +414,7 @@ function ProductEditor({ id }: { id: string }) {
               <h2 className="text-lg font-semibold tracking-tight">{t('admin.editor.photos')}</h2>
               <p className="text-right text-[12px] text-stone">{t('admin.editor.coverHint')}</p>
             </div>
-            <div className="mt-4 grid items-start gap-4 lg:grid-cols-[1fr_280px]">
+            <div className="mt-4 grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_280px]">
               <PhotoManager photos={form.photos} onChange={(photos) => patch({ photos })} colors={colours.map(([n]) => n)} onUploaded={onUploaded} disabled={!canEdit} cutout={cutoutEnabled} />
               <AiAssist
                 assetIds={form.photos.map((p) => p.assetId)}

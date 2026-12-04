@@ -141,7 +141,7 @@ export function ShopView({ title, subtitle, activeCategory, categories, products
               action={<Button onClick={clearAll}>{t('shop.clearFilters')}</Button>}
             />
           ) : s.view === 'rack' ? (
-            <div data-nav-theme="dark" className="-mx-4 overflow-hidden rounded-none bg-stage pb-6 pt-10 sm:mx-0 sm:rounded-[var(--radius-panel)]">
+            <div data-nav-theme="dark" className="-mx-4 overflow-hidden rounded-none bg-[radial-gradient(ellipse_at_50%_0%,#3b3a40_0%,#26262a_55%,#1b1b1e_100%)] pb-6 pt-10 sm:mx-0 sm:rounded-[var(--radius-panel)]">
               <Rack entries={toRackEntries(products, false, 60)} />
             </div>
           ) : (

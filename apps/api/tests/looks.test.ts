@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { loginAs, signedIn, type Agent } from './helpers.js';
+import { setLookNamerForTests, type LookNameInput } from '../src/modules/ai/look-name.js';
 
 const app = createApp();
 
@@ -299,5 +300,74 @@ describe('editing outfits', () => {
 
     const actions = (await prisma.auditLog.findMany({ where: { entityType: 'Look' }, select: { action: true } })).map((l) => l.action);
     expect(actions).toEqual(expect.arrayContaining(['look.created', 'look.updated', 'look.reordered', 'look.deleted']));
+  });
+
+  it('has a place for a jacket over the top, socks and the other small pieces', async () => {
+    const res = await admin.post('/api/admin/looks').send({
+      name: 'Test Look Layers',
+      pieces: [
+        { productId: await productId('linen-shirt'), slot: 'top' },
+        { productId: await productId('trench-coat'), slot: 'outer' },
+        { newProduct: newProduct('Test Look Socks', { art: 'sneaker' }), color: 'Cobalt', slot: 'socks' },
+      ],
+    });
+    expect(res.status).toBe(201);
+    expect((res.body.look as LookBody).pieces.map((p) => p.slot)).toEqual(['top', 'outer', 'socks']);
+    const dup = await admin.post('/api/admin/looks').send({
+      name: 'Test Look Two Jackets',
+      pieces: [
+        { productId: await productId('trench-coat'), slot: 'outer' },
+        { productId: await productId('wool-overcoat'), slot: 'outer' },
+      ],
+    });
+    expect(dup.status).toBe(400);
+    expect(dup.body.error.details.fields['pieces.1.slot']).toContain('both the jacket');
+  });
+});
+
+describe('AI outfit names', () => {
+  afterEach(() => setLookNamerForTests(null));
+  const pieces = [
+    { name: 'Linen Shirt', color: 'Sky', slot: 'top' },
+    { name: 'Crew Socks', color: 'White', slot: 'socks' },
+  ];
+
+  it('is off without an AI key, and only for people who edit the catalogue', async () => {
+    const off = await admin.post('/api/admin/ai/look-name').send({ pieces });
+    expect(off.status).toBe(503);
+    expect(off.body.error.code).toBe('AI_DISABLED');
+    setLookNamerForTests(async () => ({ suggestions: [] }));
+    expect((await customer.post('/api/admin/ai/look-name').send({ pieces })).status).toBe(403);
+  });
+
+  it('suggests up to three new names, in the language asked for', async () => {
+    let received: LookNameInput | null = null;
+    setLookNamerForTests(async (input) => {
+      received = input;
+      return {
+        suggestions: [
+          { name: '"Studio Day"', mood: 'Already used by a seeded outfit.' },
+          { name: 'Morning Ferry', mood: 'Linen shirt and white socks for the river breeze.' },
+          { name: 'morning ferry', mood: 'The same idea again.' },
+          { name: 'Temple Walk.', mood: '“Light layers for a long, slow walk.”' },
+          { name: 'Night Market', mood: 'Easy pieces for warm evenings out.' },
+          { name: 'One Too Many', mood: 'Only three are kept.' },
+        ],
+      };
+    });
+    const res = await admin.post('/api/admin/ai/look-name').send({ pieces, language: 'km', current: ' ferry ' });
+    expect(res.status).toBe(200);
+    expect(res.body.suggestions).toEqual([
+      { name: 'Morning Ferry', mood: 'Linen shirt and white socks for the river breeze.' },
+      { name: 'Temple Walk', mood: 'Light layers for a long, slow walk.' },
+      { name: 'Night Market', mood: 'Easy pieces for warm evenings out.' },
+    ]);
+    expect(received!).toMatchObject({ language: 'km', current: 'ferry' });
+    expect(received!.taken).toContain('Studio Day');
+    expect(received!.pieces[1]).toMatchObject({ name: 'Crew Socks', slot: 'socks' });
+
+    const bad = await admin.post('/api/admin/ai/look-name').send({ pieces: [{ name: 'Mystery', slot: 'tail' }] });
+    expect(bad.status).toBe(400);
+    expect((await admin.post('/api/admin/ai/look-name').send({ pieces: [] })).status).toBe(400);
   });
 });

@@ -78,7 +78,9 @@ export function ProductCard({
       }}
     >
       <Tilt max={5} className="rounded-[var(--radius-card)]">
-      <div className="relative aspect-[4/5] overflow-hidden rounded-[var(--radius-card)] bg-paper-deep shadow-[0_0_0_rgba(0,0,0,0)] transition-[background-color,box-shadow] duration-500 group-hover:bg-sand group-hover:shadow-[0_30px_50px_-28px_rgba(40,30,20,.45)]">
+      {/* translateZ(0) + flat: the card is one plane inside the tilt, so its layers stack by z-index (the size tray stays on top
+          of the picture and gets the clicks) instead of being depth-sorted with the picture's 3D colour turn. */}
+      <div className="relative aspect-[4/5] overflow-hidden rounded-[var(--radius-card)] bg-paper-deep shadow-[0_0_0_rgba(0,0,0,0)] [transform-style:flat] [transform:translateZ(0)] transition-[background-color,box-shadow] duration-500 group-hover:bg-sand group-hover:shadow-[0_30px_50px_-28px_rgba(40,30,20,.45)]">
         {/* Whole-card link (synchronised hit area) */}
         <Link href={`/product/${product.slug}?color=${encodeURIComponent(color)}`} className="absolute inset-0 z-10" aria-label={`${product.name}, ${color}`} />
 
@@ -86,7 +88,7 @@ export function ProductCard({
           // Real photo: edge to edge, a slow zoom on hover, and the next photo of this colour cross-fades in.
           <motion.div
             ref={artRef}
-            className="absolute inset-0"
+            className="pointer-events-none absolute inset-0"
             animate={{ scale: hover ? 1.045 : 1 }}
             transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
           >
@@ -102,7 +104,7 @@ export function ProductCard({
         ) : (
           <motion.div
             ref={artRef}
-            className="absolute inset-[9%] origin-top"
+            className="pointer-events-none absolute inset-[9%] origin-top"
             animate={hover ? { y: -10, rotate: [0, -1.6, 1.2, -0.6, 0], scale: 1.04 } : { y: 0, rotate: 0, scale: 1 }}
             transition={hover ? { duration: 1.1, ease: 'easeOut' } : { type: 'spring', stiffness: 200, damping: 20 }}
           >

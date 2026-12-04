@@ -1,4 +1,4 @@
-import type { Address, Order, OrderStatus, Pagination, ProductImage, User } from './types';
+import type { Address, LookSlot, Order, OrderStatus, Pagination, ProductImage, User } from './types';
 
 export type AdminProductRow = {
   id: string;
@@ -70,6 +70,8 @@ export type ProductDraft = {
   details: string[];
   colors: { name: string; hex: string }[];
   sizes: string[];
+  /** Where it goes on the outfit figure (the AI decides from the photo). */
+  slot?: LookSlot;
   images: { assetId: string; color: string | null; alt: string | null }[];
   notes: string;
   /** Existing products that look like this one, same category first. */

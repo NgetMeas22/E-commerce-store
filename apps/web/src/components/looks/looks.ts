@@ -79,7 +79,7 @@ export type LookPiece = { slot: Slot; product: ProductListItem; color: string; h
 export type Look = { id: string; name: string; mood: string; pieces: LookPiece[] };
 
 /** Order pieces are listed in ("In this look") and numbered on the figure. */
-export const SLOT_ORDER: Slot[] = ['top', 'bottom', 'shoes', 'carry', 'head', 'eyes'];
+export const SLOT_ORDER: Slot[] = ['top', 'outer', 'bottom', 'shoes', 'carry', 'head', 'eyes', 'neck', 'wrist', 'waist', 'socks'];
 
 export const sortPieces = <T extends { slot: Slot }>(pieces: T[]) => [...pieces].sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot));
 
@@ -126,21 +126,28 @@ export function fromApi(built: ApiLook[]): Look[] {
 
 /** Where a garment goes on the figure, from its illustration kind (null: it has no place, e.g. a watch). */
 export function slotForArt(art: string): Slot | null {
-  if (['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat'].includes(art)) return 'top';
+  if (['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie'].includes(art)) return 'top';
+  if (['jacket', 'coat'].includes(art)) return 'outer';
   if (['trousers', 'jeans', 'shorts'].includes(art)) return 'bottom';
   if (['sneaker', 'runner', 'boot'].includes(art)) return 'shoes';
   if (['tote', 'backpack', 'crossbody'].includes(art)) return 'carry';
   if (['cap', 'beanie'].includes(art)) return 'head';
   if (art === 'sunglasses') return 'eyes';
+  if (art === 'scarf') return 'neck';
+  if (art === 'watch') return 'wrist';
+  if (art === 'belt') return 'waist';
+  if (art === 'socks') return 'socks';
   return null;
 }
 
 /** Where a garment goes, from its category when the illustration doesn't say (tops and outerwear → top…). */
 export function slotForCategory(slug: string | null | undefined): Slot | null {
-  if (slug === 'tops' || slug === 'outerwear') return 'top';
+  if (slug === 'tops') return 'top';
+  if (slug === 'outerwear') return 'outer';
   if (slug === 'bottoms') return 'bottom';
   if (slug === 'shoes') return 'shoes';
   if (slug === 'bags') return 'carry';
+  if (slug === 'watches') return 'wrist';
   return null;
 }
 
@@ -156,6 +163,11 @@ export const SLOT_DEFAULTS: Record<Slot, { art: string; category: string; sizes:
   carry: { art: 'tote', category: 'bags', sizes: ONE },
   head: { art: 'cap', category: 'accessories', sizes: ONE },
   eyes: { art: 'sunglasses', category: 'accessories', sizes: ONE },
+  outer: { art: 'jacket', category: 'outerwear', sizes: APPAREL },
+  neck: { art: 'scarf', category: 'accessories', sizes: ONE },
+  wrist: { art: 'watch', category: 'watches', sizes: ONE },
+  waist: { art: 'belt', category: 'accessories', sizes: ['S', 'M', 'L'] },
+  socks: { art: 'socks', category: 'accessories', sizes: ONE },
 };
 
 /** Size chips offered for each kind of piece (the owner can add others). */
@@ -166,4 +178,9 @@ export const SIZE_CHOICES: Record<Slot, string[]> = {
   carry: ONE,
   head: [...ONE, 'S', 'M', 'L'],
   eyes: ONE,
+  outer: ['XXS', ...APPAREL, 'XXL'],
+  neck: ONE,
+  wrist: [...ONE, 'S', 'M', 'L'],
+  waist: [...ONE, 'S', 'M', 'L', 'XL', '30', '32', '34', '36'],
+  socks: [...ONE, 'S', 'M', 'L', '35–38', '39–42', '43–46'],
 };

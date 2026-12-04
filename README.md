@@ -226,3 +226,52 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 - **Photo storage** is local disk (`apps/api/uploads`, git-ignored; change it with `UPLOAD_DIR`). `apps/api/src/lib/storage.ts` is a three-method interface, so an S3-compatible bucket can replace it for production. iPhone HEIC photos can't be decoded by the bundled image library; export them as JPG first.
 - **Payments** are simulated in `apps/api/src/modules/orders/payment.ts`. To swap in Stripe, replace `chargeCard()` with a PaymentIntent confirmation. The order flow around it stays the same.
 - **Production:** set `NODE_ENV=production`, a long random `JWT_SECRET`, a `DATA_ENCRYPTION_KEY` (32 random bytes, base64) and `SMTP_URL`/`MAIL_FROM` on the API; set `API_URL` (and `NODE_ENV=production`) for the web app; serve both over HTTPS behind the same domain, and run `npm run db:migrate` on deploy. Every variable is listed in `apps/api/.env.example`.
+
+
+
+
+មុនពេលសាក ត្រូវធ្វើ 2 យ៉ាង
+ដំណើរការ npm run db:migrate ដើម្បីបន្ថែម table សម្រាប់ឈុត។ បើមិនធ្វើទេ ទំព័រ /admin/looks នឹងចេញ error 500។ ទំព័រដើមមិនខូចទេ ព្រោះវាប្រើឈុតដែលមានស្រាប់ជំនួស។
+Restart npm run dev ម្តង ព្រោះខ្ញុំបានដំឡើង font ខ្មែរ package ថ្មី។
+អ្វីដែលបានធ្វើ
+ទំព័រចូលគណនី (រូប 1): សម្លៀកបំពាក់ខាងឆ្វេងនៅជិតៗគ្នាជាក្រុមមួយ ហើយអណ្តែតជា 3D ដូចរូប 2៖ ផ្អៀងតាម mouse មានពន្លឺតាម pointer ទំនិញនៅឆ្ងាយព្រិល ហើយដាក់ mouse លើណាវាមកមុខ។ លើទូរស័ព្ទមានទំនិញ 3 មុខអណ្តែតពីលើ form។ ប៊ូតុងប្តូរភាសាដែលធ្លាប់ធ្លាក់មកកណ្តាលទំព័រ ឥឡូវនៅជ្រុងខាងលើស្តាំវិញ ហើយមានតំណត្រឡប់ទៅហាងនៅខាងឆ្វេង។
+Font ខ្មែរ: ប្រើ Kantumruy Pro លើគ្រប់ទំព័រ។ វាផ្ទុកតែពេលទំព័រមានអក្សរខ្មែរ។ ក្បាលអត្ថបទខ្មែរលែងកាត់ ឬជាន់គ្នាទៀតហើយ។
+ការបកប្រែ: ទំព័រទាំងអស់ (ហាង កន្ត្រក ទូទាត់ប្រាក់ គណនី ផ្ទាំងគ្រប់គ្រង) បកប្រែជាខ្មែរ/អង់គ្លេស ប្រហែល 800 ឃ្លា ក្នុង lib/messages/។ មិនបានបកប្រែ៖ ទិន្នន័យក្នុង database (ឈ្មោះផលិតផល ពណ៌) និងសារ error ដែល API ផ្ញើមកជាអង់គ្លេស។ ការស្វែងរកផលិតផលនៅតែរកបានតែពាក្យអង់គ្លេស។
+ម៉ឺនុយទូរស័ព្ទ (រូប 5): ជួរអក្សរធំៗត្រូវបានប្តូរជាប្រអប់តូចៗ 2 ជួរ ដែលនីមួយៗមានរូបអណ្តែតតូចមួយ។ ទំព័រផ្សេងទៀតក៏បានកែឱ្យសមនឹងអេក្រង់ទូរស័ព្ទដែរ៖ footer ទំព័រផលិតផល ការស្វែងរក checkout និងតារាងក្នុងផ្ទាំងគ្រប់គ្រង។
+ដាក់ចូលកន្ត្រក: ទំនិញហោះជាខ្សែកោងទៅប៊ូតុងកន្ត្រក មានស្នាមតាមក្រោយ ពេលដល់ប៊ូតុងកន្ត្រកលោតចេញ "+1" ហើយសារជូនដំណឹងមានរូបទំនិញ។ ប្រសិនបើ navbar លាក់ពេល scroll វានឹងលេចមកវិញ ដើម្បីទទួលទំនិញ។
+សារជូនដំណឹង (alert): រចនាដូចគ្នាទាំងអស់ មានពណ៌តាមប្រភេទ (បៃតង = ជោគជ័យ ក្រហម = បញ្ហា លឿង = ព្រមាន) បង្ហាញម្តងច្រើនបំផុត 3 ហើយនៅពីលើ dock លើទូរស័ព្ទ។ សារទាំងអស់ជាខ្មែរ។
+របៀបបន្ថែមសម្លៀកបំពាក់ជាឈុត (ដូចរូប 4)
+ចូលផ្ទាំងគ្រប់គ្រង រួចចុច «បង្កើតឈុតថ្មី» ក្នុងទំព័រផលិតផល ឬម៉ឺនុយ «ឈុតសម្លៀកបំពាក់»។
+ផ្ទុកឡើង រូបតែមួយសន្លឹក ដែលដាក់អាវ ខោ ស្បែកជើង កាបូបរួមគ្នា (ទាញទម្លាក់ ចុចជ្រើស ឬ Ctrl+V)។
+ប្រព័ន្ធកាត់ចេញជាមុខៗ ហើយបង្ហាញជាកាតទាំងអស់ភ្លាមៗ។ AI បំពេញឈ្មោះ ប្រភេទ ទំហំ និងពណ៌ ហើយដាក់ទីតាំងលើតួ (អាវ ខោ ស្បែកជើង…) ដោយខ្លួនឯង។
+អ្នកបញ្ចូលតែ តម្លៃ និង ចំនួនស្តុកក្នុងមួយទំហំ ប៉ុណ្ណោះ (AI មិនដែលកំណត់តម្លៃ ឬស្តុកទេ)។ បើមុខណាមានលក់ក្នុងហាងរួចហើយ ចុច «ប្រើផលិតផលដែលមានក្នុងហាង»។
+ដាក់ឈ្មោះឈុត រួចចុច «រក្សាទុកឈុត» តែម្តង។ ផលិតផលទាំងអស់ និងឈុត ត្រូវបានបង្កើតព្រមគ្នា ហើយបង្ហាញនៅផ្នែក «Try the look» លើទំព័រដើម។
+ហេតុអ្វី Super Admin ចូល Dashboard មិនបាន?
+នេះជាច្បាប់សុវត្ថិភាពរបស់ project មិនមែនជា bug ទេ៖ Super Admin ត្រូវ បើកការផ្ទៀងផ្ទាត់ពីរជំហាន (2FA) សិន ទើបចូលផ្ទាំងគ្រប់គ្រងបាន។ ពីមុនប្រព័ន្ធបញ្ជូនទៅទំព័រ Security ដោយមិនពន្យល់ ឥឡូវវាប្រាប់ច្បាស់ពីមូលហេតុ និងជំហាន៖
+
+ដំឡើង Google Authenticator លើទូរស័ព្ទ។
+ស្កេន QR code។
+វាយលេខកូដ 6 ខ្ទង់ ហើយរក្សាទុកលេខកូដបម្រុង។
+ចុចប៊ូតុង «បើកផ្ទាំងគ្រប់គ្រង»។
+Bakong (ការបង់ប្រាក់ពិត)
+ឥឡូវការបង់ប្រាក់នៅជាការសាកល្បង (chargeCard() ក្នុង apps/api/src/modules/orders/payment.ts)។ ដើម្បីប្រើ Bakong KHQR ពិត៖
+
+គណនី: បើកគណនី Bakong តាមធនាគាររបស់អ្នក (account ID ដូចជា yourshop@aclb)។ ចុះឈ្មោះយក API token នៅ api-bakong.nbc.gov.kh។ ឯកសារពីអ្នកផ្សេង (មិនមែន NBC) និយាយថា token ត្រូវប្តូរថ្មីរៀងរាល់ ~90 ថ្ងៃ។ សាកលើ server សាកល្បង sit-api-bakong.nbc.gov.kh សិន។
+API: ដំឡើង bakong-khqr (npm) ហើយបង្កើត KHQR មានចំនួនប្រាក់ រូបិយប័ណ្ណ (USD/KHR) និងលេខបញ្ជាទិញ។ វាផ្តល់ qr និង md5។ រក្សាទុក md5 ក្នុង Order ដែលមានស្ថានភាព PENDING។
+ផ្ទាំង checkout: បង្ហាញ QR ហើយសួរ API រៀងរាល់ 3–5 វិនាទី។
+ពិនិត្យការបង់ប្រាក់: API ហៅ POST /v1/check_transaction_by_md5 ជាមួយ token។ ពេលបង់រួច និងចំនួនប្រាក់ត្រូវគ្នា ទើបប្តូរជា PAID ក្នុង transaction។ កុំជឿទិន្នន័យពី browser ដាច់ខាត។
+QR ផុតកំណត់: លុបចោលការបញ្ជាទិញ ហើយបង្វិលស្តុកវិញ។
+ខ្ញុំមិនទាន់បញ្ជាក់ថា API នេះទទួល request ពី server នៅក្រៅប្រទេសកម្ពុជាឬអត់ទេ ដូច្នេះត្រូវសាកពី server របស់អ្នកមុន។ ពេលអ្នកមាន account ID និង token ខ្ញុំអាចសរសេរ code នេះឱ្យបាន។
+
+ចំណុចផ្សេងទៀត
+ប្រទេសលំនាំដើម: checkout នៅតែដាក់ Thailand ជាលំនាំដើម (Cambodia នៅលើគេក្នុងបញ្ជី)។ ចង់ឱ្យខ្ញុំប្តូរទៅ Cambodia ទេ? ជាការកែតែមួយពាក្យ។
+Lint: npm run lint មិនដំណើរការទេ ព្រោះ repo គ្មាន ESLint ឬ config តាំងពីមុនមក។ ខ្ញុំមិនបានបន្ថែមវាទេ។
+Commit: commit 15136b5 របស់អ្នកមានការកែប្រែមួយផ្នែករួចហើយ។ នៅសល់ 34 file មិនទាន់ commit ទេ ហើយខ្ញុំមិនបាន commit អ្វីទាំងអស់។
+Sources (Bakong):
+
+Bakong Open API document (Scribd copy)
+KHQR API tester
+helmab/bakong (token renewal note)
+bakong-open-api gem
+ts-khqr README
+bakong-khqr (PyPI)

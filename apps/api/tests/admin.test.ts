@@ -310,7 +310,7 @@ describe('AI product drafts', () => {
       received = input;
       return {
         name: 'Cobalt Overshirt', description: 'A boxy overshirt in brushed cotton.', categorySlug: 'outerwear', art: 'jacket', material: 'Brushed cotton',
-        details: ['Boxy fit', 'Two chest pockets'], sizeSystem: 'apparel',
+        details: ['Boxy fit', 'Two chest pockets'], sizeSystem: 'apparel', slot: 'outer',
         colors: [{ name: 'Cobalt', hex: '2f5bd3' }, { name: 'cobalt', hex: '#000000' }, { name: 'Ecru', hex: 'not-a-hex' }],
         images: [{ index: 0, color: 'Cobalt', alt: 'Front view' }, { index: 1, color: 'Unknown colour', alt: 'Back view' }],
         notes: 'Material is a guess.',
@@ -331,7 +331,7 @@ describe('AI product drafts', () => {
     const outerwear = await prisma.category.findFirstOrThrow({ where: { slug: 'outerwear' } });
     const { draft } = res.body;
     // Names say what the item is; the colour lives in the colours list.
-    expect(draft).toMatchObject({ name: 'Overshirt', slug: 'overshirt', categoryId: outerwear.id, art: 'jacket', sizes: ['XS', 'S', 'M', 'L', 'XL'] });
+    expect(draft).toMatchObject({ name: 'Overshirt', slug: 'overshirt', categoryId: outerwear.id, art: 'jacket', slot: 'outer', sizes: ['XS', 'S', 'M', 'L', 'XL'] });
     // Duplicate names are dropped, hexes are normalised, unknown image colours become untagged.
     expect(draft.colors).toEqual([{ name: 'Cobalt', hex: '#2F5BD3' }, { name: 'Ecru', hex: expect.stringMatching(/^#[0-9A-F]{6}$/) }]);
     expect(draft.images).toEqual([{ assetId: a.id, color: 'Cobalt', alt: 'Front view' }, { assetId: b.id, color: null, alt: 'Back view' }]);
@@ -347,6 +347,7 @@ describe('AI product drafts', () => {
       categorySlug: 'tops', art: 'shirt', material: '  Cotton   oxford  ',
       details: ['Button-down collar.', '- Single chest pocket', 'Button-down collar', 'Curved hem', 'Box pleat at the back', 'Locker loop'],
       sizeSystem: 'apparel',
+      slot: 'top',
       colors: [{ name: 'navy blue', hex: '#1F2A44' }],
       images: [{ index: 0, color: 'navy blue', alt: 'Front view of the shirt' }],
       notes: '',
@@ -384,7 +385,7 @@ describe('AI product drafts', () => {
 
   const fakeDraft = (name: string, categorySlug: string, colors: { name: string; hex: string }[]) => ({
     name, description: 'A drafted product for the duplicate checks.', categorySlug, art: 'shirt' as const, material: '', details: ['Button-down collar'],
-    sizeSystem: 'apparel' as const, colors, images: [{ index: 0, color: colors[0]!.name, alt: 'Front' }], notes: '',
+    sizeSystem: 'apparel' as const, slot: 'top' as const, colors, images: [{ index: 0, color: colors[0]!.name, alt: 'Front' }], notes: '',
   });
 
   it('gives the draft a free slug, spots the existing product and adds a price guide', async () => {

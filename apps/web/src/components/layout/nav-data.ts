@@ -2,6 +2,7 @@ import type { TranslationKey } from '@/lib/i18n';
 
 export const NAV_LINKS = [
   { href: '/shop', label: 'Shop all', key: 'shopAll' },
+  { href: '/outfits', label: 'Outfits', key: 'outfits' },
   { href: '/category/tops', label: 'Tops', key: 'tops' },
   { href: '/category/bottoms', label: 'Bottoms', key: 'bottoms' },
   { href: '/category/outerwear', label: 'Outerwear', key: 'outerwear' },

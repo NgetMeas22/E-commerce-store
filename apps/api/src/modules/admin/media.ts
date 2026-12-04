@@ -11,6 +11,8 @@ import { storage } from '../../lib/storage.js';
 import { requirePermission, userId } from '../../middleware/auth.js';
 import { config } from '../../config.js';
 import { aiAvailable, generateDraft, SIZE_SYSTEMS } from '../ai/draft.js';
+import { lookNamesAvailable, suggestLookNames } from '../ai/look-name.js';
+import { LOOK_SLOTS } from '../looks/routes.js';
 import { cutoutAvailable, cutoutStatus, removeBackground, splitCutoutItems } from '../../lib/cutout.js';
 import { catalogNamesForPrompt, findSimilarProducts, freeSlug, priceGuideFor, slugCandidates, storePalette, styleExamples } from './catalog-tools.js';
 import { clip, shortDescription, shortDetails, snapColourName, stripLeadingColour } from '../ai/tidy.js';
@@ -220,6 +222,8 @@ mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, re
       details: shortDetails(raw.details),
       colors,
       sizes: [...SIZE_SYSTEMS[raw.sizeSystem]],
+      /** Where it goes on the outfit figure, for the outfit builder. */
+      slot: raw.slot,
       images: ordered.map((a, i) => {
         const tag = raw.images.find((x) => x.index === i);
         return { assetId: a.id, color: tag ? colorNamed(tag.color) : null, alt: tag ? clip(tag.alt, 120) || null : null };
@@ -231,4 +235,40 @@ mediaRouter.post('/ai/product-draft', canEditProducts, aiLimiter, async (req, re
       priceGuide,
     },
   });
+});
+
+/* ---------- AI outfit names ---------- */
+
+/** Three name ideas (with a one-line mood each) for an outfit, from its pieces. The owner picks one or types their own. */
+mediaRouter.post('/ai/look-name', canEditProducts, aiLimiter, async (req, res) => {
+  if (!lookNamesAvailable()) {
+    throw new HttpError(503, 'AI suggestions are off. Add GEMINI_API_KEY (or ANTHROPIC_API_KEY) to apps/api/.env and restart the API.', 'AI_DISABLED');
+  }
+  const data = body(
+    req,
+    z.object({
+      pieces: z
+        .array(
+          z.object({
+            name: z.string().trim().min(1).max(80),
+            color: z.string().trim().max(40).default(''),
+            slot: z.enum(LOOK_SLOTS),
+            category: z.string().trim().max(60).optional(),
+          }),
+        )
+        .min(1, 'Add a piece first')
+        .max(LOOK_SLOTS.length),
+      language: z.enum(['en', 'km']).default('en'),
+      current: z.string().trim().max(80).optional(),
+      /** The outfit being edited: its own name doesn't count as taken. */
+      lookId: id.optional(),
+    }),
+  );
+  const others = await prisma.look.findMany({ where: data.lookId ? { id: { not: data.lookId } } : {}, select: { name: true }, take: 200 });
+  // The owner's saved outfits teach the AI the shop's voice (their edits to past ideas count too).
+  const saved = await prisma.look.findMany({ where: { mood: { not: '' } }, orderBy: { updatedAt: 'desc' }, take: 6, select: { name: true, mood: true, items: { select: { product: { select: { name: true } } }, take: 6 } } });
+  const examples = saved.map((l) => ({ name: l.name, mood: l.mood, pieces: l.items.map((i) => i.product.name) }));
+  const suggestions = await suggestLookNames({ pieces: data.pieces, language: data.language, current: data.current || undefined, taken: others.map((l) => l.name), examples });
+  if (!suggestions.length) throw new HttpError(502, 'The AI had no new ideas this time. Try again.', 'AI_FAILED');
+  res.json({ suggestions });
 });
