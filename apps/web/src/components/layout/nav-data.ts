@@ -1,13 +1,15 @@
+import type { TranslationKey } from '@/lib/i18n';
+
 export const NAV_LINKS = [
-  { href: '/shop', label: 'Shop all' },
-  { href: '/category/tops', label: 'Tops' },
-  { href: '/category/bottoms', label: 'Bottoms' },
-  { href: '/category/outerwear', label: 'Outerwear' },
-  { href: '/category/shoes', label: 'Shoes' },
-  { href: '/category/bags', label: 'Bags' },
-  { href: '/category/watches', label: 'Watches' },
-  { href: '/category/accessories', label: 'Accessories' },
-];
+  { href: '/shop', label: 'Shop all', key: 'shopAll' },
+  { href: '/category/tops', label: 'Tops', key: 'tops' },
+  { href: '/category/bottoms', label: 'Bottoms', key: 'bottoms' },
+  { href: '/category/outerwear', label: 'Outerwear', key: 'outerwear' },
+  { href: '/category/shoes', label: 'Shoes', key: 'shoes' },
+  { href: '/category/bags', label: 'Bags', key: 'bags' },
+  { href: '/category/watches', label: 'Watches', key: 'watches' },
+  { href: '/category/accessories', label: 'Accessories', key: 'accessories' },
+] satisfies { href: string; label: string; key: TranslationKey }[];
 
 export const isActive = (pathname: string, href: string) =>
-  href === '/shop' ? pathname === '/shop' : pathname === href || pathname.startsWith(href + '/');
+  href.includes('?') ? false : href === '/shop' ? pathname === '/shop' : pathname === href || pathname.startsWith(href + '/');

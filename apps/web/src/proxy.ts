@@ -27,6 +27,14 @@ function contentSecurityPolicy(nonce: string) {
 }
 
 type SessionUser = { permissions: string[]; twoFactorSetupRequired: boolean };
+type Locale = 'km' | 'en';
+
+const localePath = (pathname: string, locale: Locale) => (locale === 'en' ? (pathname === '/' ? '/en' : `${pathname}/en`) : pathname);
+const localeOf = (pathname: string): { locale: Locale; pathname: string } => {
+  if (pathname === '/en') return { locale: 'en', pathname: '/' };
+  if (pathname.endsWith('/en')) return { locale: 'en', pathname: pathname.slice(0, -3) || '/' };
+  return { locale: 'km', pathname };
+};
 
 /** Apply Set-Cookie headers to a Cookie header string, so this same request sees the refreshed session. */
 function mergeCookies(cookieHeader: string, setCookies: string[]) {
@@ -85,9 +93,22 @@ async function resolveSession(request: NextRequest) {
 export async function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const csp = contentSecurityPolicy(nonce);
-  const { pathname, search } = request.nextUrl;
+  const { pathname: visiblePath, search } = request.nextUrl;
+  const parsed = localeOf(visiblePath);
+  const pathname = parsed.pathname;
+  const requestedLocale = parsed.locale;
+  const cookieLocale = request.cookies.get('krama_locale')?.value;
+  const preferredLocale: Locale = cookieLocale ? (cookieLocale === 'en' ? 'en' : 'km') : requestedLocale;
   const requestHeaders = new Headers(request.headers);
   let setCookies: string[] = [];
+
+  // Persist the selection and keep all ordinary links in the selected language. English always has
+  // `/en` at the very end; Khmer retains the existing URL with no prefix/suffix.
+  if (visiblePath !== localePath(pathname, preferredLocale)) {
+    const target = new URL(request.url);
+    target.pathname = localePath(pathname, preferredLocale);
+    return NextResponse.redirect(target);
+  }
 
   // Server-side gate for private areas. Server components check permissions again per page.
   if (pathname.startsWith('/account') || pathname.startsWith('/admin')) {
@@ -95,22 +116,28 @@ export async function proxy(request: NextRequest) {
     setCookies = session.setCookies;
     requestHeaders.set('cookie', session.cookieHeader);
     let target: string | null = null;
-    if (!session.user) target = `/login?next=${encodeURIComponent(pathname + search)}`;
+    if (!session.user) target = `${localePath('/login', requestedLocale)}?next=${encodeURIComponent(localePath(pathname, requestedLocale) + search)}`;
     else if (pathname.startsWith('/admin')) {
-      if (!session.user.permissions.includes('admin:access')) target = '/account';
-      else if (session.user.twoFactorSetupRequired) target = '/account/security?setup=2fa';
+      if (!session.user.permissions.includes('admin:access')) target = localePath('/account', requestedLocale);
+      else if (session.user.twoFactorSetupRequired) target = `${localePath('/account/security', requestedLocale)}?setup=2fa`;
     }
     if (target) {
       const res = NextResponse.redirect(new URL(target, request.url));
       for (const c of setCookies) res.headers.append('set-cookie', c);
+      if (!cookieLocale) res.cookies.set('krama_locale', requestedLocale, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' });
       return res;
     }
   }
 
   requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('x-krama-locale', requestedLocale);
   requestHeaders.set('content-security-policy', csp);
-  const res = NextResponse.next({ request: { headers: requestHeaders } });
+  // Render the existing route internally; the browser keeps the public trailing `/en` URL.
+  const internal = request.nextUrl.clone();
+  internal.pathname = pathname;
+  const res = requestedLocale === 'en' ? NextResponse.rewrite(internal, { request: { headers: requestHeaders } }) : NextResponse.next({ request: { headers: requestHeaders } });
   res.headers.set('content-security-policy', csp);
+  if (!cookieLocale) res.cookies.set('krama_locale', requestedLocale, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' });
   for (const c of setCookies) res.headers.append('set-cookie', c);
   return res;
 }

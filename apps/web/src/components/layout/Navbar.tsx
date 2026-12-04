@@ -13,6 +13,9 @@ import { useUI } from '@/components/providers/UIProvider';
 import { AnimatedNumber } from '@/components/ui/Misc';
 import { NAV_LINKS, isActive } from './nav-data';
 import { Avatar } from '@/components/account/Avatar';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { useLocale } from '@/components/providers/LocaleProvider';
+import { stripLocale } from '@/lib/i18n';
 
 /** Detects whether the navbar sits over a dark section (data-nav-theme="dark"). */
 function useNavTheme(pathname: string) {
@@ -38,15 +41,17 @@ function useNavTheme(pathname: string) {
 
 export function Navbar() {
   const pathname = usePathname();
+  const pagePath = stripLocale(pathname);
   const { scrollY } = useScroll();
   const [hidden, setHidden] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
-  const dark = useNavTheme(pathname);
+  const dark = useNavTheme(pagePath);
   const bag = useBag();
   const wishlist = useWishlist();
   const { user } = useAuth();
   const { setSearchOpen, setMenuOpen } = useUI();
-  const inBackOffice = pathname.startsWith('/admin');
+  const { t } = useLocale();
+  const inBackOffice = pagePath.startsWith('/admin');
 
   useMotionValueEvent(scrollY, 'change', (y) => {
     const prev = scrollY.getPrevious() ?? 0;
@@ -56,7 +61,7 @@ export function Navbar() {
 
   // Auth screens own their two-column layout. A floating shop navbar over it caused the sign-in form
   // to be visually cut off at laptop/tablet widths.
-  if (pathname.startsWith('/checkout') || pathname === '/login' || pathname === '/register' || pathname === '/forgot-password' || pathname === '/reset-password') return null;
+  if (pagePath.startsWith('/checkout') || pagePath === '/login' || pagePath === '/register' || pagePath === '/forgot-password' || pagePath === '/reset-password') return null;
 
   const pill = dark ? 'glass-dark text-white' : 'glass text-ink';
 
@@ -79,11 +84,11 @@ export function Navbar() {
         {/* Centre pill navigation (reference: FIT category tabs) */}
         {inBackOffice ? (
           <div className={cn('pointer-events-auto hidden h-12 items-center rounded-full px-5 text-[13px] font-semibold sm:flex', pill)}>
-            Back office <span className="ml-2 h-1.5 w-1.5 rounded-full bg-sage" />
+            {t('backOffice')} <span className="ml-2 h-1.5 w-1.5 rounded-full bg-sage" />
           </div>
         ) : <nav aria-label="Main" className={cn('pointer-events-auto hidden h-12 items-center rounded-full p-1 xl:flex', pill)} onMouseLeave={() => setHovered(null)}>
           {NAV_LINKS.map((l) => {
-            const active = isActive(pathname, l.href);
+            const active = isActive(pagePath, l.href);
             return (
               <Link
                 key={l.href}
@@ -105,7 +110,7 @@ export function Navbar() {
                     transition={{ type: 'spring', stiffness: 420, damping: 36 }}
                   />
                 )}
-                <span className="relative">{l.label}</span>
+                <span className="relative">{t(l.key)}</span>
               </Link>
             );
           })}
@@ -113,6 +118,7 @@ export function Navbar() {
 
         {/* Actions */}
         <div className={cn('pointer-events-auto flex h-12 items-center gap-0.5 rounded-full p-1', pill)}>
+          <LanguageSwitcher dark={dark} className="hidden sm:flex" />
           {!inBackOffice && <button
             onClick={() => setSearchOpen(true)}
             className={cn('flex h-10 items-center gap-2 rounded-full px-3 text-[13px] transition', dark ? 'hover:bg-white/10' : 'hover:bg-black/5')}

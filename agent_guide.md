@@ -28,17 +28,20 @@ krama/
 │  │  │  ├─ app.ts              Express app wiring
 │  │  │  ├─ config.ts           Env parsing + defaults
 │  │  │  ├─ modules/            auth, catalog, cart, wishlist, addresses, orders, admin, ai
+│  │  │  │  ├─ auth/            Password, 2FA, sessions, Google OAuth, email OTP (social-otp.ts)
+│  │  │  │  ├─ admin/           Products, orders, customers, inventory, audit, media, analytics
+│  │  │  │  └─ ai/              Product draft generation/tidying (used by admin media routes)
 │  │  │  ├─ middleware/         auth, security, errors
-│  │  │  ├─ lib/                prisma, validation, permissions, crypto, storage, images, mail
+│  │  │  ├─ lib/                prisma, validation, permissions, crypto, storage, images, mail, sessions, ai-config, google, email-domain, cutout
 │  │  │  └─ generated/prisma/   Prisma client (generated, git-ignored)
 │  │  └─ tests/                 Vitest + Supertest integration tests
 │  └─ web/
 │     ├─ next.config.ts         Rewrites /api to API_URL, security headers
 │     └─ src/
-│        ├─ app/                Routes, layouts, server actions
-│        ├─ components/         rack, fitting, home, product, shop, cart, admin, layout, ui
-│        ├─ lib/                API clients, types, session helpers
-│        └─ proxy.ts            Next 16 request middleware: CSP, session gate
+│        ├─ app/                Routes, layouts, server actions (App Router)
+│        ├─ components/         rack, fitting, home, product, shop, cart, checkout, account, admin, layout, providers, ui, room, looks, shoes
+│        ├─ lib/                API clients, types, session/auth-cookies, i18n, media, server-api
+│        └─ proxy.ts            Next 16 request proxy: CSP nonce, locale routing, session gate
 ├─ docker-compose.yml           Local Postgres (creates krama + krama_test)
 ├─ scripts/preflight.mjs        Creates env files, validates DATABASE_URL
 ├─ docs/                        PLAN.md, screenshots, motion demo
@@ -53,6 +56,7 @@ krama/
 | Backend | Node.js, Express 5, TypeScript, zod, pino, helmet, express-rate-limit, bcryptjs, jsonwebtoken, otplib |
 | Database | PostgreSQL + Prisma 7 with `@prisma/adapter-pg` |
 | Images / AI | sharp, multer, onnxruntime-node (background removal), Anthropic SDK / Google GenAI (product drafts) |
+| Auth extras | Google OAuth/OIDC + PKCE, email OTP login codes, nodemailer/SMTP, disposable-email-domains |
 | Tests | Vitest + Supertest (API), Playwright walkthrough (docs) |
 
 ## 4. Commands
@@ -90,11 +94,12 @@ Run from the repository root unless noted.
 4. Next rewrites `/api/:path*` to the Express API at `API_URL` (default `http://localhost:4000`).
 5. Express resolves the session, validates input with zod, runs Prisma queries, returns JSON.
 
-### Auth-aware pages
+### Auth-aware pages and locale routing
 
 `src/proxy.ts` runs on page requests (not API, static assets, or prefetches). It:
 
-- Generates a per-request CSP nonce.
+- Generates a per-request CSP nonce and forwards it as `x-nonce`.
+- Handles locale routing: Khmer is the default clean URL, English uses a trailing `/en` (e.g. `/shop/en`). It persists `krama_locale`, redirects to the preferred locale, sets `x-krama-locale`, and rewrites English public URLs to internal routes.
 - Resolves the session for `/account` and `/admin`, refreshing an expired access token.
 - Redirects unauthenticated users to `/login`, users without `admin:access` to `/account`, and super admins without two-factor to `/account/security?setup=2fa`.
 - Server components check permissions again per page/layout.
@@ -104,6 +109,7 @@ Run from the repository root unless noted.
 - `attachSession` reads the access cookie and verifies it against a DB `Session` row on every request.
 - If the access token is missing/expired but a refresh cookie exists, `requireFreshAccess` returns `401 TOKEN_EXPIRED` for protected endpoints (except auth/refresh paths).
 - The browser client catches `TOKEN_EXPIRED`, calls `/api/auth/refresh`, and retries once.
+- Auth supports password login, Google OAuth callback, and email OTP routes under `/api/auth/*`.
 
 ## 6. API conventions (`apps/api`)
 
@@ -143,12 +149,15 @@ Run from the repository root unless noted.
 - **API calls:**
   - Server components use `src/lib/server-api.ts`.
   - Client components use `src/lib/api.ts` (`api`, `uploadFiles`, `ApiError`, auto token refresh).
+  - `api.ts` refreshes the catalog on successful mutating admin catalog/inventory/category requests via `refreshCatalog()`.
 - **Global state** is React context in `src/components/providers/`:
   - `AuthProvider` — user/session
   - `BagProvider` — cart, guest bag, merge on login
   - `WishlistProvider` — guest localStorage wishlist, merge on login
   - `UIProvider` — overlays/drawers
-- **Catalogue cache invalidation:** after admin catalogue writes, `src/app/actions/catalog.ts` calls `refreshCatalog()` → `updateTag(CATALOG_TAG)`.
+  - `LocaleProvider` — `km`/`en` locale, message lookup, locale switch cookie + route
+- **i18n/routing:** `src/lib/i18n.ts` defines locales and path helpers; `proxy.ts` enforces locale URL shape and sets `x-krama-locale`; `layout.tsx` reads the header for `<html lang>`.
+- **Catalogue cache invalidation:** `src/app/actions/catalog.ts` exports `refreshCatalog()` (permission-checked) which calls `updateTag(CATALOG_TAG)`. Use it after admin catalogue changes.
 - **Design tokens** live in `src/app/globals.css` (ink, paper, sand, stone, sage, stage). Use existing classes and patterns; do not invent a parallel design system.
 - **Motion** uses `motion/react`. Respect `prefers-reduced-motion`; the shared `MotionConfig` already sets `reducedMotion="user"`.
 - **Images** use `next/image`; uploaded photos are served from `/api/uploads/...`.
@@ -168,10 +177,10 @@ Run from the repository root unless noted.
 
 See `apps/api/prisma/schema.prisma` for the full model.
 
-- `User` — roles `CUSTOMER`, `STAFF`, `ADMIN`, `SUPER_ADMIN`; email verification, lockout, two-factor fields, Google ID.
+- `User` — roles `CUSTOMER`, `STAFF`, `ADMIN`, `SUPER_ADMIN`; email verification, lockout, two-factor fields, `googleId`, optional `avatarUrl`.
 - `Category` → `Product` → `ProductVariant` / `ProductImage`.
 - `ProductVariant` is the stock unit: product + colour + size, unique SKU.
-- `MediaAsset` — uploaded/processed WebP photos, optionally cut-outs with a `sourceId`.
+- `MediaAsset` — uploaded/processed WebP photos; cut-outs can point to a `sourceId` original.
 - `CartItem` — unique per user+variant.
 - `WishlistItem` — unique per user+product.
 - `Order` / `OrderItem` — line items keep snapshots of name, price, colour, size and image.
@@ -187,6 +196,8 @@ See `apps/api/prisma/schema.prisma` for the full model.
 - **Sessions:** every request checks the DB session row, so sign-out/revocation/role changes apply immediately.
 - **Passwords:** bcrypt cost 12 (4 in tests), minimum 10 characters, common-password rejection, lockout after 5 failures for 15 minutes.
 - **Two-factor:** TOTP for any account; required for `SUPER_ADMIN` before back-office access. Secrets encrypted with AES-256-GCM.
+- **Google sign-in:** OAuth/OIDC + PKCE; enabled only when Google env vars are configured. Redirect URI must match exactly.
+- **Email OTP:** one-time 6-digit login codes; disposable/undeliverable email domains are rejected before sending/using codes.
 - **CSRF:** `originCheck` middleware requires same-origin `Origin`/`Referer` on cookie-authenticated state changes.
 - **Authorization:** `requirePermission(...)` in routes; the web only mirrors permissions to hide buttons.
 - **CSP:** set per request in `src/proxy.ts` with a nonce; API uses helmet with a strict JSON/image policy.
@@ -201,7 +212,11 @@ Do not commit secrets. `.env`, `.env.local`, uploads and models are git-ignored.
 - Required in practice: `DATABASE_URL`, `JWT_SECRET`.
 - `TEST_DATABASE_URL` must differ from `DATABASE_URL`; tests wipe it.
 - Production also requires `DATA_ENCRYPTION_KEY` (32 random bytes, base64).
-- Optional: SMTP, Google OAuth, AI keys (`GEMINI_API_KEY` / `ANTHROPIC_API_KEY`), logging, uploads, background removal.
+- Optional: `WEB_ORIGIN`, `EXTRA_ALLOWED_ORIGINS`, `LOG_LEVEL`.
+- Email: `SMTP_URL` or `SMTP_EMAIL` + `SMTP_APP_PASSWORD`, `MAIL_FROM`.
+- Google OAuth: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`.
+- AI drafts: `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`, optional `AI_PROVIDER`, `GEMINI_MODEL`, `AI_MODEL`.
+- Uploads/background removal: `UPLOAD_DIR`, `BG_REMOVAL`, `BG_MODEL`.
 
 `apps/web/.env.local`:
 
@@ -213,6 +228,7 @@ API_URL=http://localhost:4000
 
 - `npm test` runs API integration tests. The suite creates/migrates/seeds `TEST_DATABASE_URL` and refuses to run if it equals `DATABASE_URL`.
 - Tests use a fake AI generator and throwaway upload folder; never real API keys or your photos.
+- Current API test files include `api.test.ts`, `admin.test.ts`, `security.test.ts`, `ai-config.test.ts`, `ai-models.test.ts`, `social-otp.test.ts`.
 - Test helpers live in `apps/api/tests/helpers.ts` (cookie-keeping browser, TOTP, mail outbox).
 - `npm run typecheck` checks both apps.
 - Web lint: `npm run lint -w apps/web`.
@@ -236,6 +252,8 @@ npm run lint -w apps/web  # if you touched web code
 - **Order snapshots:** never derive historical order lines by joining live products.
 - **Stock:** use transactions; prevent overselling.
 - **Images:** uploaded photos and background-removal models are local disk by default; change through `UPLOAD_DIR` / `MODEL_DIR` or the storage interface.
+- **AI drafts:** admin product drafts are generated in `apps/api/src/modules/ai/*` and exposed via admin media routes; they require AI env config and never set prices.
+- **Locale routing:** public English URLs end with `/en`; `proxy.ts` rewrites them internally. Preserve this when adding links/redirects.
 - **Payments are simulated.** Replace `chargeCard()` in `apps/api/src/modules/orders/payment.ts` for a real provider.
 - **Next docs:** read `node_modules/next/dist/docs/` before changing Next APIs.
 - **Do not commit unless the user explicitly asks.**
@@ -249,7 +267,9 @@ npm run lint -w apps/web  # if you touched web code
 | Change permissions | `apps/api/src/lib/permissions.ts`, `apps/api/src/middleware/auth.ts` |
 | Change schema | `apps/api/prisma/schema.prisma`, `apps/api/prisma/migrations/` |
 | Change demo data | `apps/api/prisma/seed.ts` |
-| Change auth/session | `apps/api/src/lib/sessions.ts`, `apps/api/src/modules/auth/routes.ts`, `apps/web/src/proxy.ts` |
+| Change auth/session | `apps/api/src/lib/sessions.ts`, `apps/api/src/modules/auth/routes.ts`, `apps/api/src/modules/auth/social-otp.ts`, `apps/web/src/proxy.ts` |
+| Change i18n/locale routing | `apps/web/src/lib/i18n.ts`, `apps/web/src/components/providers/LocaleProvider.tsx`, `apps/web/src/proxy.ts` |
+| Change AI product drafts | `apps/api/src/modules/ai/`, `apps/api/src/modules/admin/media.ts`, `apps/web/src/components/admin/` |
 | Change shop UI | `apps/web/src/app/shop/`, `apps/web/src/components/shop/` |
 | Change product page | `apps/web/src/app/product/[slug]/`, `apps/web/src/components/product/` |
 | Change home animations | `apps/web/src/components/rack/`, `fitting/`, `looks/`, `shoes/`, `home/` |

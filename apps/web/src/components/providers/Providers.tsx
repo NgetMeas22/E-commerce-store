@@ -9,6 +9,7 @@ import { BagProvider } from './BagProvider';
 import { WishlistProvider } from './WishlistProvider';
 import { SmoothScroll } from './SmoothScroll';
 import { UIProvider } from './UIProvider';
+import { LocaleProvider } from './LocaleProvider';
 
 /** Tell people when the connection drops or comes back (actions would fail silently otherwise). */
 function ConnectionAlerts() {
@@ -28,6 +29,7 @@ function ConnectionAlerts() {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user" transition={{ type: 'spring', stiffness: 260, damping: 30 }}>
+      <LocaleProvider>
       <AuthProvider>
         <WishlistProvider>
           <BagProvider>
@@ -38,6 +40,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           </BagProvider>
         </WishlistProvider>
       </AuthProvider>
+      </LocaleProvider>
       <ConnectionAlerts />
       <Toaster
         position="bottom-center"

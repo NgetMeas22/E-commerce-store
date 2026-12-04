@@ -25,8 +25,8 @@ export function AdminShell({ user: initialUser, children }: { user: User; childr
   const user = useAuth().user ?? initialUser;
   return (
     <div className="mx-auto max-w-[1440px] px-4 pb-20 pt-24 sm:px-8 md:pt-28">
-      <div className="flex flex-col gap-6 lg:flex-row">
-        <nav aria-label="Admin" className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto lg:w-56 lg:flex-col">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <nav aria-label="Admin" className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto lg:sticky lg:top-28 lg:max-h-[calc(100dvh-8rem)] lg:w-56 lg:flex-col lg:overflow-y-auto">
           <p className="eyebrow hidden px-4 pb-3 text-stone lg:block">Back office</p>
           {LINKS.filter((l) => can(user, l.permission)).map((l) => {
             const active = l.href === '/admin' ? pathname === '/admin' : pathname.startsWith(l.href);

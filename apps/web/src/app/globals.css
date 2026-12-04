@@ -59,6 +59,13 @@
     min-height: 100dvh;
     overflow-x: hidden;
   }
+  html:lang(km) body,
+  html:lang(km) input,
+  html:lang(km) textarea,
+  html:lang(km) select,
+  html:lang(km) button {
+    font-family: 'Noto Sans Khmer', 'Khmer OS System', 'Khmer OS', var(--font-geist-sans), sans-serif;
+  }
   ::selection {
     background: var(--color-ink);
     color: var(--color-paper);

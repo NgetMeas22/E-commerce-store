@@ -26,9 +26,11 @@ const introScript = `try{if(sessionStorage.getItem('krama.intro'))document.docum
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Set by src/proxy.ts. The CSP only runs inline scripts that carry this request's nonce.
-  const nonce = (await headers()).get('x-nonce') ?? undefined;
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get('x-nonce') ?? undefined;
+  const locale = requestHeaders.get('x-krama-locale') === 'en' ? 'en' : 'km';
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
+    <html lang={locale === 'km' ? 'km' : 'en'} className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: introScript }} />
       </head>

@@ -33,6 +33,7 @@ type Form = {
 // Start at zero deliberately: inventory is always entered by the owner, never guessed by AI.
 const PLACEHOLDER_VARIANT: VariantRow = { color: 'Black', colorHex: '#1C1C1E', size: 'M', stock: 0 };
 const EMPTY: Form = { name: '', slug: '', description: '', price: '', compareAt: '', categoryId: '', art: 'tee', material: '', details: '', featured: false, isNew: true, active: true, variants: [PLACEHOLDER_VARIANT], photos: [] };
+const IMPORT_QUEUE_KEY = 'krama.product-import-queue';
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 const textarea = 'w-full rounded-2xl border border-ink/10 bg-white/70 p-4 text-[15px] outline-none transition-[border-color,box-shadow] duration-200 hover:border-ink/25 focus:border-ink/50 focus:shadow-[0_0_0_4px_rgba(18,18,18,0.06)]';
 /** Panels lift a touch on hover. */
@@ -84,6 +85,7 @@ function ProductEditor({ id }: { id: string }) {
   const [cutoutEnabled, setCutoutEnabled] = useState(false);
   const [aiTrigger, setAiTrigger] = useState(0);
   const [autoFill, setAutoFill] = useState(true);
+  const [queuedItems, setQueuedItems] = useState(0);
   const nameRef = useRef<HTMLInputElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -118,6 +120,23 @@ function ProductEditor({ id }: { id: string }) {
         .catch((e) => toast.error(errorMessage(e)));
   }, [id, isNew]);
 
+  // A single flat-lay can hold several products. The first item opens here; remaining cut-outs wait
+  // safely in this browser so the owner can create the next listing without uploading the photo again.
+  useEffect(() => {
+    if (!isNew) return;
+    try {
+      const queued = JSON.parse(localStorage.getItem(IMPORT_QUEUE_KEY) ?? '[]') as UploadedAsset[];
+      const next = queued.shift();
+      if (!next) return;
+      localStorage.setItem(IMPORT_QUEUE_KEY, JSON.stringify(queued));
+      setQueuedItems(queued.length);
+      setForm((f) => (f ? { ...f, photos: [{ assetId: next.id, url: next.url, blurDataUrl: next.blurDataUrl, transparent: next.transparent, color: null, alt: null }], variants: [{ ...PLACEHOLDER_VARIANT, color: next.suggestedColor.name, colorHex: next.suggestedColor.hex }] } : f));
+      toast.info(`Next item is ready. ${queued.length ? `${queued.length} more item${queued.length === 1 ? '' : 's'} will follow.` : 'This is the last item.'}`);
+    } catch {
+      localStorage.removeItem(IMPORT_QUEUE_KEY);
+    }
+  }, [isNew]);
+
   if (!form) return <Skeleton className="h-[600px]" />;
   // Functional updates: uploads finish asynchronously and must not overwrite edits made meanwhile.
   const patch = (p: Partial<Form>) => setForm((f) => (f ? { ...f, ...p } : f));
@@ -132,6 +151,28 @@ function ProductEditor({ id }: { id: string }) {
    * the AI drafts the listing straight away, so the owner doesn't have to press anything.
    */
   const onUploaded = (assets: UploadedAsset[]) => {
+    const splitItems = assets.length > 1 && assets.every((asset) => asset.sourceId);
+    if (isNew && splitItems) {
+      const [first, ...rest] = assets;
+      if (first) {
+        try {
+          localStorage.setItem(IMPORT_QUEUE_KEY, JSON.stringify(rest));
+        } catch {}
+        setQueuedItems(rest.length);
+        setForm((f) =>
+          f
+            ? {
+                ...f,
+                photos: [{ assetId: first.id, url: first.url, blurDataUrl: first.blurDataUrl, transparent: first.transparent, color: null, alt: null }],
+                variants: [{ ...PLACEHOLDER_VARIANT, color: first.suggestedColor.name, colorHex: first.suggestedColor.hex }],
+              }
+            : f,
+        );
+        toast.success(`${assets.length} items found. Create this product first; the other ${rest.length} are queued automatically.`);
+        if (autoFill && aiEnabled) setAiTrigger(Date.now());
+      }
+      return;
+    }
     setForm((f) => {
       if (!f || !isNew || f.variants.length !== 1 || f.variants[0]!.color !== PLACEHOLDER_VARIANT.color || f.variants[0]!.colorHex !== PLACEHOLDER_VARIANT.colorHex) return f;
       const c = assets[0]!.suggestedColor;
@@ -237,8 +278,8 @@ function ProductEditor({ id }: { id: string }) {
         await api<{ product: ProductDetail }>('/admin/products', { method: 'POST', body });
         toast.success('Product created');
         startRouteProgress();
-        // Creation is complete: return to the catalogue instead of unexpectedly leaving the owner on Edit.
-        router.push('/admin/products');
+        // Continue directly to the next separated item when a multi-product photo created a queue.
+        router.push(queuedItems ? '/admin/products/new?queue=1' : '/admin/products');
       } else {
         await api(`/admin/products/${id}`, { method: 'PATCH', body });
         toast.success('Product saved');
@@ -334,6 +375,12 @@ function ProductEditor({ id }: { id: string }) {
           )}
         </div>
       </div>
+
+      {isNew && queuedItems > 0 && (
+        <p className="mt-4 rounded-2xl border border-sage/25 bg-sage/10 px-4 py-3 text-[13px] text-ink/80">
+          <strong>{queuedItems} item{queuedItems === 1 ? '' : 's'} queued.</strong> Save this product and the next separated item will open automatically. You only upload once.
+        </p>
+      )}
 
       {!canEdit && (
         <p className="mt-5 rounded-2xl bg-white/70 px-5 py-3 text-[14px] text-stone">You can view this product. Changing details, photos or prices needs an admin. Stock can be changed in Inventory.</p>

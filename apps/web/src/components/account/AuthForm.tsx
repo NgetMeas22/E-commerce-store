@@ -18,6 +18,7 @@ import { Field } from '@/components/ui/Field';
 import { ProductArt } from '@/components/product/ProductArt';
 import { PasswordStrength } from './PasswordStrength';
 import { cn } from '@/lib/utils';
+import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
@@ -149,20 +150,23 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
         <div aria-hidden className="absolute inset-x-[12%] top-[50%] h-px bg-gradient-to-r from-transparent via-white/30 to-transparent" />
         <p className="absolute left-12 top-12 text-[11px] font-semibold uppercase tracking-[0.24em] text-white/45">KRAMA · The collection</p>
         {[
-          { art: 'tee' as const, c: '#252527', x: '8%', y: '22%', w: '23%', r: -10, d: 0 },
-          { art: 'trousers' as const, c: '#3A3B3E', x: '43%', y: '12%', w: '18%', r: 7, d: 0.08 },
-          { art: 'shorts' as const, c: '#D9D0B9', x: '67%', y: '19%', w: '18%', r: -4, d: 0.16 },
-          { art: 'jacket' as const, c: '#647451', x: '61%', y: '44%', w: '24%', r: 6, d: 0.24 },
-          { art: 'runner' as const, c: '#E8E2D4', x: '33%', y: '57%', w: '30%', r: -8, d: 0.32 },
-          { art: 'watch' as const, c: '#66724E', x: '-4%', y: '59%', w: '21%', r: -13, d: 0.4 },
-          { art: 'tote' as const, c: '#D8CBAF', x: '73%', y: '66%', w: '20%', r: 9, d: 0.48 },
+          // Look 01 — one complete outfit, kept together on the left.
+          { art: 'tee' as const, c: '#F0EEE8', x: '19%', y: '23%', w: '24%', r: -5, d: 0 },
+          { art: 'jeans' as const, c: '#284477', x: '25%', y: '47%', w: '17%', r: 1, d: 0.06 },
+          { art: 'runner' as const, c: '#F2F0E9', x: '15%', y: '70%', w: '25%', r: -3, d: 0.12 },
+          { art: 'tote' as const, c: '#DDD3BC', x: '40%', y: '47%', w: '14%', r: 8, d: 0.18 },
+          // Look 02 — one complete outfit, kept together on the right.
+          { art: 'coat' as const, c: '#C9A37D', x: '59%', y: '21%', w: '22%', r: 5, d: 0.24 },
+          { art: 'trousers' as const, c: '#393B3F', x: '65%', y: '47%', w: '17%', r: -2, d: 0.3 },
+          { art: 'boot' as const, c: '#232426', x: '57%', y: '71%', w: '25%', r: 2, d: 0.36 },
         ].map((g) => (
           <motion.div
-            key={g.art}
+            key={`${g.art}-${g.x}`}
             className="absolute origin-center drop-shadow-[0_24px_30px_rgba(0,0,0,.58)]"
             style={{ left: g.x, top: g.y, width: g.w }}
             initial={{ y: 34, opacity: 0, rotate: g.r - 7, scale: 0.9 }}
             animate={{ y: [0, -7, 0], opacity: 1, rotate: g.r, scale: 1 }}
+            whileHover={{ y: -20, rotate: g.r * 0.35, scale: 1.13, zIndex: 10, filter: 'brightness(1.16)' }}
             transition={{ delay: 0.16 + g.d, duration: 1.15, y: { delay: 1.1 + g.d, duration: 5.5 + g.d * 2, repeat: Infinity, ease: 'easeInOut' } }}
           >
             <ProductArt kind={g.art} color={g.c} shadow={false} />
@@ -175,7 +179,8 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
       </div>
 
       {/* Form */}
-      <div className="flex items-center justify-center px-5 pb-28 pt-28 sm:px-10">
+      <div className="relative flex items-center justify-center px-5 pb-28 pt-28 sm:px-10">
+        <LanguageSwitcher className="absolute right-5 top-5 sm:right-10" />
         <div className="w-full max-w-[420px]">
           {challenge || twoFactorCookie ? (
             <TwoFactorStep

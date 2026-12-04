@@ -49,6 +49,8 @@ export type InventoryList = { variants: InventoryRow[]; pagination: Pagination; 
 /** An uploaded photo as returned by POST /admin/uploads. */
 export type UploadedAsset = {
   id: string;
+  /** Present when this is one item split from a multi-product photo. */
+  sourceId?: string | null;
   url: string;
   width: number;
   height: number;
