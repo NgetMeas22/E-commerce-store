@@ -8,12 +8,14 @@ import type { Order, OrderStatus, ProductImage } from '@/lib/types';
 import { can } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useLocale } from '@/components/providers/LocaleProvider';
+import { categoryName, type Translate, type TranslationKey } from '@/lib/i18n';
 import { Skeleton } from '@/components/ui/Misc';
 import { ButtonLink } from '@/components/ui/Button';
 import { StatusPill, statusLabel } from '@/components/account/StatusPill';
 import { ProductThumb } from '@/components/product/ProductMedia';
 import { Avatar } from '@/components/account/Avatar';
-import { Tabs, useAdminList } from '@/components/admin/AdminKit';
+import { Tabs, dateLocale, plural, useAdminList } from '@/components/admin/AdminKit';
 import { BarList, ColumnChart, Legend, SegmentedBar, Sparkline, STATUS_VIZ, TrendChart, VIZ } from '@/components/admin/charts';
 
 type Range = '7d' | '30d' | '90d' | '12m';
@@ -42,29 +44,34 @@ type Analytics = {
   recentOrders: Order[];
 };
 
-const RANGES: { value: Range; label: string; compare: string }[] = [
-  { value: '7d', label: '7 days', compare: 'previous 7 days' },
-  { value: '30d', label: '30 days', compare: 'previous 30 days' },
-  { value: '90d', label: '90 days', compare: 'previous 90 days' },
-  { value: '12m', label: '12 months', compare: 'previous 12 months' },
+const RANGES: { value: Range; label: TranslationKey; compare: TranslationKey }[] = [
+  { value: '7d', label: 'admin.dash.range.7d', compare: 'admin.dash.compare.7d' },
+  { value: '30d', label: 'admin.dash.range.30d', compare: 'admin.dash.compare.30d' },
+  { value: '90d', label: 'admin.dash.range.90d', compare: 'admin.dash.compare.90d' },
+  { value: '12m', label: 'admin.dash.range.12m', compare: 'admin.dash.compare.12m' },
 ];
 const STATUS_ORDER: OrderStatus[] = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED'];
 
 const money = (cents: number) => formatPrice(cents, { compact: true });
 const moneyAxis = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(cents / 100);
 const count = (n: number) => Math.round(n).toLocaleString('en-US');
+const ordersText = (t: Translate, n: number) => plural(t, Math.round(n), 'admin.count.ordersOne', 'admin.count.orders', { count: count(n) });
+const itemsText = (t: Translate, n: number) => plural(t, Math.round(n), 'admin.count.itemsOne', 'admin.count.items', { count: count(n) });
 
-function greeting() {
+function greeting(t: Translate) {
   const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  return t(h < 12 ? 'admin.dash.morning' : h < 18 ? 'admin.dash.afternoon' : 'admin.dash.evening');
 }
 
 export default function AdminDashboard() {
   const { user } = useAuth();
+  const { t, locale } = useLocale();
   const [range, setRange] = useState<Range>('30d');
   const tz = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
   const { data, loading } = useAdminList<Analytics>('/admin/analytics', { range, tz });
   const current = RANGES.find((r) => r.value === range)!;
+  const rangeLabel = t(current.label);
+  const compare = t(current.compare);
   const canCreate = can(user, 'products:write');
 
   return (
@@ -73,20 +80,24 @@ export default function AdminDashboard() {
         <div className="flex items-center gap-3 sm:gap-4">
           {user && <Avatar name={user.name} url={user.avatarUrl} className="h-11 w-11 text-sm ring-4 ring-white shadow-[0_10px_24px_-14px_rgba(30,26,20,.45)] sm:h-14 sm:w-14" />}
           <div>
-            <p className="eyebrow text-stone">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} <span className="ml-1 inline-flex items-center gap-1 text-sage-deep"><span className="h-1.5 w-1.5 rounded-full bg-sage" /> Live overview</span></p>
-            <h1 className="mt-2 text-[clamp(32px,4vw,52px)] font-semibold leading-none tracking-[-0.045em]">
-              {greeting()}
-              {user ? `, ${user.name.split(' ')[0]}` : ''}
+            <p className="eyebrow text-stone">
+              {new Date().toLocaleDateString(dateLocale(locale), { weekday: 'long', month: 'long', day: 'numeric' })}{' '}
+              <span className="ml-1 inline-flex items-center gap-1 text-sage-deep">
+                <span className="h-1.5 w-1.5 rounded-full bg-sage" /> {t('admin.dash.live')}
+              </span>
+            </p>
+            <h1 className="mt-2 text-[clamp(28px,4vw,52px)] font-semibold leading-none tracking-[-0.045em]">
+              {user ? t('admin.dash.greetingNamed', { greeting: greeting(t), name: user.name.split(' ')[0]! }) : greeting(t)}
             </h1>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <ButtonLink href="/" variant="outline" target="_blank">
-            <Store className="h-4 w-4" /> View store
+            <Store className="h-4 w-4" /> {t('admin.nav.viewStore')}
           </ButtonLink>
           {canCreate && (
             <ButtonLink href="/admin/products/new?ai=1">
-              <Sparkles className="h-4 w-4" /> Add a product with AI
+              <Sparkles className="h-4 w-4" /> {t('addWithAi')}
             </ButtonLink>
           )}
         </div>
@@ -94,78 +105,78 @@ export default function AdminDashboard() {
 
       {/* One filter row, scoping everything below it. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <Tabs layoutId="dash-range" value={range} onChange={setRange} items={RANGES.map((r) => ({ value: r.value, label: r.label }))} />
-        <p className="mt-6 text-[12px] text-stone">Compared with the {current.compare}</p>
+        <Tabs layoutId="dash-range" value={range} onChange={setRange} items={RANGES.map((r) => ({ value: r.value, label: t(r.label) }))} />
+        <p className="mt-3 text-[12px] text-stone sm:mt-6">{t('admin.dash.comparedWith', { period: compare })}</p>
       </div>
 
       {!data ? (
         <DashboardSkeleton />
       ) : (
         <div className={cn('transition-opacity duration-300', loading && 'opacity-60')}>
-          <Kpis data={data} compare={current.compare} />
+          <Kpis data={data} compare={compare} />
 
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.75fr_1fr]">
             <Card
-              title={data.canSeeRevenue ? 'Revenue' : 'Orders'}
-              subtitle={data.canSeeRevenue ? `${money(data.kpis.revenueCents ?? 0)} in the last ${current.label}` : `${count(data.kpis.orders)} orders in the last ${current.label}`}
-              action={<Legend items={[{ label: 'This period', color: VIZ.accent }, { label: 'Previous period', color: VIZ.muted }]} />}
+              title={t(data.canSeeRevenue ? 'admin.word.revenue' : 'admin.word.orders')}
+              subtitle={t('admin.dash.inLast', { value: data.canSeeRevenue ? money(data.kpis.revenueCents ?? 0) : ordersText(t, data.kpis.orders), range: rangeLabel })}
+              action={<Legend items={[{ label: t('admin.word.thisPeriod'), color: VIZ.accent }, { label: t('admin.word.previousPeriod'), color: VIZ.muted }]} />}
             >
               <TrendChart
-                label={data.canSeeRevenue ? 'Revenue over time' : 'Orders over time'}
+                label={t(data.canSeeRevenue ? 'admin.dash.revenueOverTime' : 'admin.dash.ordersOverTime')}
                 unit={data.unit}
                 points={data.series.map((b) => (data.canSeeRevenue ? { date: b.date, value: b.revenueCents ?? 0, prev: b.prevRevenueCents ?? 0 } : { date: b.date, value: b.orders, prev: b.prevOrders }))}
-                format={data.canSeeRevenue ? money : (n) => `${count(n)} orders`}
+                format={data.canSeeRevenue ? money : (n) => ordersText(t, n)}
                 formatAxis={data.canSeeRevenue ? moneyAxis : count}
               />
             </Card>
             <Card
-              title="Order status"
-              subtitle={`${count(Object.values(data.statuses).reduce((s, n) => s + n, 0))} orders placed`}
-              action={<CardLink href="/admin/orders">All orders</CardLink>}
+              title={t('admin.dash.orderStatus')}
+              subtitle={t('admin.dash.ordersPlaced', { orders: ordersText(t, Object.values(data.statuses).reduce((s, n) => s + n, 0)) })}
+              action={<CardLink href="/admin/orders">{t('admin.dash.allOrders')}</CardLink>}
             >
               <SegmentedBar
-                label="Orders by status"
-                parts={STATUS_ORDER.map((s) => ({ key: s, label: statusLabel(s), value: data.statuses[s], color: STATUS_VIZ[s].color, text: STATUS_VIZ[s].text }))}
+                label={t('admin.dash.ordersByStatus')}
+                parts={STATUS_ORDER.map((s) => ({ key: s, label: statusLabel(s, t), value: data.statuses[s], color: STATUS_VIZ[s].color, text: STATUS_VIZ[s].text }))}
               />
             </Card>
           </div>
 
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             {data.canSeeRevenue && (
-              <Card title="Orders" subtitle={`${count(data.kpis.orders)} orders · ${count(data.kpis.itemsSold)} items`}>
+              <Card title={t('admin.word.orders')} subtitle={`${ordersText(t, data.kpis.orders)} · ${itemsText(t, data.kpis.itemsSold)}`}>
                 {/* Fills the card, so it matches the taller "Sales by category" card beside it. */}
                 <ColumnChart
                   fill
-                  label="Orders per period"
+                  label={t('admin.dash.ordersPerPeriod')}
                   unit={data.unit}
                   points={data.series.map((b) => ({ date: b.date, value: b.orders, prev: b.prevOrders }))}
-                  format={(n) => `${count(n)} ${Math.round(n) === 1 ? 'order' : 'orders'}`}
+                  format={(n) => ordersText(t, n)}
                   details={(i) => {
                     const b = data.series[i]!;
                     const revenue = b.revenueCents ?? 0;
                     return [
-                      { label: 'Revenue', value: money(revenue) },
-                      { label: 'Average order', value: b.orders ? money(revenue / b.orders) : '—' },
+                      { label: t('admin.word.revenue'), value: money(revenue) },
+                      { label: t('admin.word.averageOrder'), value: b.orders ? money(revenue / b.orders) : '—' },
                     ];
                   }}
                 />
               </Card>
             )}
-            <Card title="Sales by category" subtitle={data.canSeeRevenue ? 'Revenue, excluding cancelled orders' : 'Items sold'}>
+            <Card title={t('admin.dash.salesByCategory')} subtitle={t(data.canSeeRevenue ? 'admin.dash.revenueNote' : 'admin.dash.itemsSold')}>
               {data.categories.length ? (
                 <BarList
-                  label="Sales by category"
-                  shareLabel={data.canSeeRevenue ? 'of revenue' : 'of items'}
+                  label={t('admin.dash.salesByCategory')}
+                  shareLabel={t(data.canSeeRevenue ? 'admin.dash.ofRevenue' : 'admin.dash.ofItems')}
                   items={data.categories.map((c) => ({
                     key: c.name,
-                    label: c.name,
+                    label: categoryName(t, c.slug, c.name),
                     value: data.canSeeRevenue ? (c.revenueCents ?? 0) : c.units,
-                    detail: data.canSeeRevenue ? `${count(c.units)} ${c.units === 1 ? 'item' : 'items'}` : undefined,
+                    detail: data.canSeeRevenue ? itemsText(t, c.units) : undefined,
                   }))}
-                  format={data.canSeeRevenue ? money : (n) => `${count(n)} items`}
+                  format={data.canSeeRevenue ? money : (n) => itemsText(t, n)}
                 />
               ) : (
-                <Empty text="No sales in this period yet." />
+                <Empty text={t('admin.dash.noSales')} />
               )}
             </Card>
             {!data.canSeeRevenue && <TopProducts data={data} />}
@@ -261,7 +272,8 @@ function CountUp({ value, format }: { value: number; format: (n: number) => stri
 
 function Delta({ now, before, compare, upIsGood = true, delay = 0 }: { now: number; before: number; compare: string; upIsGood?: boolean; delay?: number }) {
   const reduce = useReducedMotion();
-  if (!before) return <p className="text-[12px] text-stone">{now ? `New vs the ${compare}` : `No change vs the ${compare}`}</p>;
+  const { t } = useLocale();
+  if (!before) return <p className="text-[12px] text-stone">{t(now ? 'admin.dash.newVs' : 'admin.dash.noChangeVs', { period: compare })}</p>;
   const change = (now - before) / before;
   const up = change >= 0;
   const good = up === upIsGood;
@@ -275,9 +287,9 @@ function Delta({ now, before, compare, upIsGood = true, delay = 0 }: { now: numb
         className={cn('inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-semibold tabular-nums', good ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger')}
       >
         <Icon className={cn('h-3.5 w-3.5 transition-transform duration-300', up ? 'group-hover:-translate-y-px group-hover:translate-x-px' : 'group-hover:translate-x-px group-hover:translate-y-px')} aria-hidden />
-        {Math.abs(change * 100).toFixed(change !== 0 && Math.abs(change) < 0.1 ? 1 : 0)}%<span className="sr-only">{up ? ' up' : ' down'}</span>
+        {Math.abs(change * 100).toFixed(change !== 0 && Math.abs(change) < 0.1 ? 1 : 0)}%<span className="sr-only"> {t(up ? 'admin.dash.up' : 'admin.dash.down')}</span>
       </motion.span>
-      vs the {compare}
+      {t('admin.dash.vs', { period: compare })}
     </p>
   );
 }
@@ -336,27 +348,28 @@ function TiltTile({ index, children }: { index: number; children: React.ReactNod
 type Tile = { label: string; icon: typeof Receipt; value: number; prev?: number; format: (n: number) => string; spark?: number[]; upIsGood?: boolean };
 
 function Kpis({ data, compare }: { data: Analytics; compare: string }) {
+  const { t: tr } = useLocale();
   const k = data.kpis;
   const tiles: Tile[] = data.canSeeRevenue
     ? [
-        { label: 'Revenue', icon: DollarSign, value: k.revenueCents ?? 0, prev: k.prevRevenueCents ?? 0, format: money, spark: data.series.map((b) => b.revenueCents ?? 0) },
-        { label: 'Orders', icon: Receipt, value: k.orders, prev: k.prevOrders, format: count, spark: data.series.map((b) => b.orders) },
-        { label: 'Average order value', icon: PackageCheck, value: k.aovCents ?? 0, prev: k.prevAovCents ?? 0, format: money },
-        { label: 'New customers', icon: Users, value: k.newCustomers, prev: k.prevNewCustomers, format: count },
+        { label: tr('admin.word.revenue'), icon: DollarSign, value: k.revenueCents ?? 0, prev: k.prevRevenueCents ?? 0, format: money, spark: data.series.map((b) => b.revenueCents ?? 0) },
+        { label: tr('admin.word.orders'), icon: Receipt, value: k.orders, prev: k.prevOrders, format: count, spark: data.series.map((b) => b.orders) },
+        { label: tr('admin.dash.aov'), icon: PackageCheck, value: k.aovCents ?? 0, prev: k.prevAovCents ?? 0, format: money },
+        { label: tr('admin.dash.newCustomers'), icon: Users, value: k.newCustomers, prev: k.prevNewCustomers, format: count },
       ]
     : [
-        { label: 'Orders', icon: Receipt, value: k.orders, prev: k.prevOrders, format: count, spark: data.series.map((b) => b.orders) },
-        { label: 'Items sold', icon: Package, value: k.itemsSold, prev: k.prevItemsSold, format: count },
-        { label: 'New customers', icon: Users, value: k.newCustomers, prev: k.prevNewCustomers, format: count },
-        { label: 'Low-stock variants', icon: AlertTriangle, value: data.lowStockCount, format: count },
+        { label: tr('admin.word.orders'), icon: Receipt, value: k.orders, prev: k.prevOrders, format: count, spark: data.series.map((b) => b.orders) },
+        { label: tr('admin.dash.itemsSold'), icon: Package, value: k.itemsSold, prev: k.prevItemsSold, format: count },
+        { label: tr('admin.dash.newCustomers'), icon: Users, value: k.newCustomers, prev: k.prevNewCustomers, format: count },
+        { label: tr('admin.dash.lowStockVariants'), icon: AlertTriangle, value: data.lowStockCount, format: count },
       ];
   return (
     <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {tiles.map((t, i) => (
         <TiltTile key={t.label} index={i}>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-[13px] text-stone">{t.label}</p>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-paper text-stone transition-[transform,background-color,color] duration-500 ease-[var(--ease-spring)] group-hover:-rotate-12 group-hover:scale-110 group-hover:bg-ink group-hover:text-paper">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper text-stone transition-[transform,background-color,color] duration-500 ease-[var(--ease-spring)] group-hover:-rotate-12 group-hover:scale-110 group-hover:bg-ink group-hover:text-paper">
               <t.icon className="h-4 w-4" aria-hidden />
             </span>
           </div>
@@ -374,7 +387,7 @@ function Kpis({ data, compare }: { data: Analytics; compare: string }) {
             {t.prev !== undefined ? (
               <Delta now={t.value} before={t.prev} compare={compare} upIsGood={t.upIsGood ?? true} delay={0.7 + i * 0.08} />
             ) : (
-              <p className="text-[12px] text-stone">Right now, across all products</p>
+              <p className="text-[12px] text-stone">{tr('admin.dash.rightNow')}</p>
             )}
           </div>
         </TiltTile>
@@ -414,12 +427,17 @@ function Thumb({ children }: { children: React.ReactNode }) {
 const thumbZoom = 'transition-transform duration-500 ease-[var(--ease-out-expo)] group-hover:scale-110';
 
 function TopProducts({ data }: { data: Analytics }) {
+  const { t } = useLocale();
   const valueOf = (p: Analytics['topProducts'][number]) => (data.canSeeRevenue ? (p.revenueCents ?? 0) : p.units);
   const max = Math.max(...data.topProducts.map(valueOf), 1);
   return (
-    <Card title="Top products" subtitle={data.canSeeRevenue ? 'By revenue' : 'By items sold'} action={<CardLink href="/admin/products">Products</CardLink>}>
+    <Card
+      title={t('admin.dash.topProducts')}
+      subtitle={t(data.canSeeRevenue ? 'admin.dash.byRevenue' : 'admin.dash.byItemsSold')}
+      action={<CardLink href="/admin/products">{t('admin.nav.products')}</CardLink>}
+    >
       {data.topProducts.length === 0 ? (
-        <Empty text="No sales in this period yet." />
+        <Empty text={t('admin.dash.noSales')} />
       ) : (
         <ol className="space-y-1">
           {data.topProducts.map((p, i) => {
@@ -439,11 +457,11 @@ function TopProducts({ data }: { data: Analytics }) {
                     ) : (
                       <span className="truncate font-medium">{p.name}</span>
                     )}
-                    <span className="shrink-0 font-semibold tabular-nums">{data.canSeeRevenue ? money(value) : `${count(value)} sold`}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{data.canSeeRevenue ? money(value) : t('admin.count.sold', { count: count(value) })}</span>
                   </div>
                   <div className="mt-1.5 flex items-center gap-2">
                     <Meter value={value} max={max} index={i} />
-                    {data.canSeeRevenue && <span className="w-14 shrink-0 text-right text-[11px] tabular-nums text-stone">{count(p.units)} sold</span>}
+                    {data.canSeeRevenue && <span className="min-w-14 shrink-0 whitespace-nowrap text-right text-[11px] tabular-nums text-stone">{t('admin.count.sold', { count: count(p.units) })}</span>}
                   </div>
                 </div>
               </li>
@@ -458,8 +476,9 @@ function TopProducts({ data }: { data: Analytics }) {
 /** Low stock is 3 or fewer; one pip per unit left. Decorative: the pill beside it states the number. */
 function StockMeter({ stock, index }: { stock: number; index: number }) {
   const reduce = useReducedMotion();
+  const { t } = useLocale();
   return (
-    <span aria-hidden className="flex gap-[3px]" title={`${stock} of 3`}>
+    <span aria-hidden className="flex gap-[3px]" title={t('admin.dash.ofThree', { count: stock })}>
       {[0, 1, 2].map((p) => (
         <motion.span
           key={p}
@@ -476,14 +495,19 @@ function StockMeter({ stock, index }: { stock: number; index: number }) {
 }
 
 function LowStock({ data }: { data: Analytics }) {
+  const { t } = useLocale();
   return (
     <Card
-      title="Low stock"
-      subtitle={data.lowStockCount ? `${count(data.lowStockCount)} variants at 3 or fewer` : 'Everything is well stocked'}
-      action={<CardLink href="/admin/inventory?stock=low">Inventory</CardLink>}
+      title={t('admin.dash.lowStock')}
+      subtitle={
+        data.lowStockCount
+          ? t('admin.dash.lowStockCount', { variants: plural(t, data.lowStockCount, 'admin.count.variantsOne', 'admin.count.variants', { count: count(data.lowStockCount) }) })
+          : t('admin.dash.wellStocked')
+      }
+      action={<CardLink href="/admin/inventory?stock=low">{t('admin.nav.inventory')}</CardLink>}
     >
       {data.lowStock.length === 0 ? (
-        <Empty text="Nothing is running low." />
+        <Empty text={t('admin.dash.nothingLow')} />
       ) : (
         <ul className="space-y-1 text-[14px]">
           {data.lowStock.map((v, i) => (
@@ -509,7 +533,7 @@ function LowStock({ data }: { data: Analytics }) {
                     v.stock === 0 ? 'bg-danger/10 text-danger' : 'bg-amber-100 text-amber-800',
                   )}
                 >
-                  {v.stock === 0 ? 'Sold out' : `${v.stock} left`}
+                  {v.stock === 0 ? t('soldOut') : t('admin.dash.left', { count: v.stock })}
                 </span>
               </span>
             </li>
@@ -521,10 +545,11 @@ function LowStock({ data }: { data: Analytics }) {
 }
 
 function RecentOrders({ orders, showMoney }: { orders: Order[]; showMoney: boolean }) {
+  const { t, locale } = useLocale();
   return (
-    <Card title="Recent orders" action={<CardLink href="/admin/orders">All orders</CardLink>}>
+    <Card title={t('admin.dash.recentOrders')} action={<CardLink href="/admin/orders">{t('admin.dash.allOrders')}</CardLink>}>
       {orders.length === 0 ? (
-        <Empty text="No orders yet." />
+        <Empty text={t('admin.word.noOrdersYet')} />
       ) : (
         <div className="-mx-1 overflow-x-auto">
           <table className="w-full min-w-[560px] text-left text-[14px]">
@@ -533,7 +558,7 @@ function RecentOrders({ orders, showMoney }: { orders: Order[]; showMoney: boole
                 <tr key={o.id} className="group border-t border-ink/5 transition-colors duration-200 first:border-t-0 hover:bg-white/80">
                   <td className="py-3 pl-1 shadow-[inset_0_0_0_0_transparent] transition-shadow duration-300 group-hover:shadow-[inset_3px_0_0_0_var(--color-sage)]">
                     <span className="block pl-2 font-medium">{o.number}</span>
-                    <span className="pl-2 text-[12px] text-stone">{new Date(o.createdAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+                    <span className="pl-2 text-[12px] text-stone">{new Date(o.createdAt).toLocaleString(dateLocale(locale), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
                   </td>
                   <td className="py-3">
                     <span className="block max-w-[200px] truncate">{o.shipping.fullName}</span>

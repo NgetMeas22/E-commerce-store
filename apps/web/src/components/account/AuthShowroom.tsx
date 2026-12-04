@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { motion, useMotionTemplate, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
-import { Move3d } from 'lucide-react';
 import { ProductArt, type ArtKind } from '@/components/product/ProductArt';
 import { cn } from '@/lib/utils';
 

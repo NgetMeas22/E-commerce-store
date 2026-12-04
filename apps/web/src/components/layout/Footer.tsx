@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import type { TranslationKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { Reveal } from '@/components/ui/Misc';
 
 const COLUMNS: { title: TranslationKey; links: [TranslationKey, string][] }[] = [
   {
@@ -79,8 +80,8 @@ export function Footer() {
             </button>
           </form>
         </div>
-        {COLUMNS.map((col) => (
-          <div key={col.title}>
+        {COLUMNS.map((col, i) => (
+          <Reveal key={col.title} delay={i * 0.06} y={18}>
             <p className="eyebrow text-white/40">{t(col.title)}</p>
             <ul className="mt-3 space-y-0.5 sm:mt-4">
               {col.links.map(([label, href]) => (
@@ -92,7 +93,7 @@ export function Footer() {
                 </li>
               ))}
             </ul>
-          </div>
+          </Reveal>
         ))}
       </div>
       <motion.p

@@ -26,6 +26,9 @@ import { ColorChange } from '@/components/ui/ColorChange';
 import { Button } from '@/components/ui/Button';
 import { Rating } from '@/components/ui/Misc';
 import { WishlistButton } from '@/components/product/WishlistButton';
+import { useT } from '@/components/providers/LocaleProvider';
+import { categoryName } from '@/lib/i18n';
+import { sizeLabel } from '@/components/shop/labels';
 
 export type RackEntry = { key: string; product: ProductListItem; color: string; hex: string };
 
@@ -74,6 +77,7 @@ export function Rack({ entries, className, showHint = true }: { entries: RackEnt
   const [viewing, setViewing] = useState<number | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const hovered = entries.find((e) => e.key === hoverKey);
+  const t = useT();
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -157,28 +161,28 @@ export function Rack({ entries, className, showHint = true }: { entries: RackEnt
                 >
                   <span className="truncate text-[15px] font-semibold tracking-[-0.01em] text-white">{hovered.product.name}</span>
                   <span className="font-serif text-[19px] text-[#d9cfb9]">{formatPrice(hovered.product.priceCents)}</span>
-                  <span className="hidden text-[12px] text-white/45 sm:inline">{hovered.color} · click to look closer</span>
+                  <span className="hidden truncate text-[12px] text-white/45 sm:inline">{t('shop.rack.lookCloserColour', { color: hovered.color })}</span>
                 </motion.p>
               ) : (
                 <motion.p
                   key="hint"
-                  className="absolute inset-0 flex items-center text-[12px] tracking-wide text-white/45"
+                  className="absolute inset-0 flex items-center text-[12px] leading-snug tracking-wide text-white/45 [&:lang(km)]:tracking-normal"
                   initial={{ y: 14, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   exit={{ y: -14, opacity: 0 }}
                   transition={{ duration: 0.25, ease: EASE }}
                 >
-                  <span className="hidden md:inline">Hover a piece · Click to look closer · Double-click to add to bag · Drag to slide the rack</span>
-                  <span className="md:hidden">Tap to look closer · Double-tap to add · Swipe the rack</span>
+                  <span className="hidden md:inline">{t('shop.rack.hintDesktop')}</span>
+                  <span className="line-clamp-2 md:hidden">{t('shop.rack.hintTouch')}</span>
                 </motion.p>
               )}
             </AnimatePresence>
           </div>
-          <div className="flex gap-2">
-            <button onClick={() => slideBy(520)} aria-label="Slide rack left" className="glass-dark flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:-translate-x-0.5 hover:bg-white/15 active:scale-90">
+          <div className="flex shrink-0 gap-2">
+            <button onClick={() => slideBy(520)} aria-label={t('shop.rack.slideLeft')} className="glass-dark flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:-translate-x-0.5 hover:bg-white/15 active:scale-90">
               <ArrowLeft className="h-4 w-4" />
             </button>
-            <button onClick={() => slideBy(-520)} aria-label="Slide rack right" className="glass-dark flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:translate-x-0.5 hover:bg-white/15 active:scale-90">
+            <button onClick={() => slideBy(-520)} aria-label={t('shop.rack.slideRight')} className="glass-dark flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:translate-x-0.5 hover:bg-white/15 active:scale-90">
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -210,6 +214,7 @@ function RackItem({
   onView: () => void;
 }) {
   const bag = useBag();
+  const t = useT();
   const { product, hex, color } = entry;
   const garment = useRef<HTMLDivElement>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -293,7 +298,7 @@ function RackItem({
                 add();
               }
             }}
-            aria-label={`${product.name}, ${color}, ${formatPrice(product.priceCents, { compact: true })}. Press Enter to look closer, A to add to bag.`}
+            aria-label={t('shop.rack.itemLabel', { name: product.name, color, price: formatPrice(product.priceCents, { compact: true }) })}
             style={{ transformOrigin: `50% ${hangerRest(ITEM_W_CSS, `${RAIL_H / 2}px`)}` }}
             className="group relative block w-full rounded-3xl outline-offset-4"
             animate={
@@ -398,8 +403,9 @@ function HungPiece({
  */
 function RackSpotlight({ entries, index, onIndex, onClose }: { entries: RackEntry[]; index: number | null; onIndex: (i: number) => void; onClose: () => void }) {
   const entry = index !== null ? entries[index] : undefined;
+  const t = useT();
   return (
-    <Stage open={!!entry} onClose={onClose} label={entry ? `${entry.product.name} spotlight` : 'Spotlight'} className="bg-stage text-white">
+    <Stage open={!!entry} onClose={onClose} label={entry ? t('shop.rack.spotlightNamed', { name: entry.product.name }) : t('shop.rack.spotlight')} className="bg-stage text-white">
       {entry && index !== null && <SpotlightBody entries={entries} index={index} onIndex={onIndex} onClose={onClose} />}
     </Stage>
   );
@@ -415,6 +421,7 @@ const hungTop = (width: string) => `calc(${RAIL_TOP_CSS} - ${hangerRest(width)})
 function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntry[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
   const bag = useBag();
   const reduce = useReducedMotion();
+  const t = useT();
   const entry = entries[index]!;
   const { product } = entry;
   const [dir, setDir] = useState(0);
@@ -505,11 +512,11 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
 
       {/* Top bar */}
       <div className="absolute inset-x-4 top-4 z-30 flex items-center justify-between md:inset-x-8 md:top-6">
-        <p className="eyebrow text-white/50">
-          The Rack · <span className="tabular-nums text-white">{String(index + 1).padStart(2, '0')}</span> / {String(n).padStart(2, '0')}
+        <p className="eyebrow min-w-0 text-white/50">
+          {t('shop.rack.title')} · <span className="tabular-nums text-white">{String(index + 1).padStart(2, '0')}</span> / {String(n).padStart(2, '0')}
         </p>
-        <button onClick={onClose} aria-label="Close" className="group glass-dark flex h-11 items-center gap-2 rounded-full px-4 text-[13px] font-medium transition hover:bg-white/15 active:scale-95">
-          Close <X className="h-4 w-4 transition-transform group-hover:rotate-90" />
+        <button onClick={onClose} className="group glass-dark flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[13px] font-medium transition hover:bg-white/15 active:scale-95">
+          {t('close')} <X className="h-4 w-4 transition-transform group-hover:rotate-90" />
         </button>
       </div>
 
@@ -522,7 +529,7 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
           key={`${s}-${e.key}`}
           type="button"
           onClick={() => go(d)}
-          aria-label={`${d < 0 ? 'Previous' : 'Next'}: ${e.product.name}`}
+          aria-label={t(d < 0 ? 'shop.rack.prevNamed' : 'shop.rack.nextNamed', { name: e.product.name })}
           className={cn(
             'group/ghost absolute z-10 hidden w-[min(22vh,200px)] origin-top opacity-25 blur-[3px] transition duration-500 hover:opacity-60 hover:blur-[1px] md:block',
             s === 'left' ? 'left-[7vw] -rotate-3' : 'right-[7vw] rotate-3',
@@ -539,7 +546,7 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
           key={d}
           type="button"
           onClick={() => go(d)}
-          aria-label={d < 0 ? 'Previous piece' : 'Next piece'}
+          aria-label={t(d < 0 ? 'shop.prevPiece' : 'shop.nextPiece')}
           className={cn(
             'glass-dark absolute top-[42%] z-30 flex h-12 w-12 items-center justify-center rounded-full text-white transition hover:bg-white/15 active:scale-90',
             d < 0 ? 'left-3 hover:-translate-x-0.5 md:left-8' : 'right-3 hover:translate-x-0.5 md:right-8',
@@ -602,11 +609,11 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
                   transition={{ type: 'spring', stiffness: 90, damping: 15 }}
                 >
                   <div ref={artRef} className="drop-shadow-[0_50px_50px_rgba(0,0,0,.7)] [backface-visibility:hidden]">
-                    <HungPiece product={product} color={color} hex={hex} photo={photo} sizes="420px" title={`${product.name} in ${color}`} />
+                    <HungPiece product={product} color={color} hex={hex} photo={photo} sizes="420px" title={t('shop.nameInColor', { name: product.name, color })} />
                   </div>
                   {canTurn && (
                     <div className="absolute inset-0 drop-shadow-[0_50px_50px_rgba(0,0,0,.7)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
-                      <HungPiece product={product} color={color} hex={hex} photo={null} view="back" sizes="420px" title={`Back of the ${product.name} in ${color}`} />
+                      <HungPiece product={product} color={color} hex={hex} photo={null} view="back" sizes="420px" title={t('shop.backOf', { name: product.name, color })} />
                     </div>
                   )}
                 </motion.div>
@@ -616,7 +623,7 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
 
             {/* Colour tags hanging from the rail on strings */}
             {product.colors.length > 1 && (
-              <div className="absolute left-full top-0 hidden gap-3 md:flex" role="radiogroup" aria-label="Colour">
+              <div className="absolute left-full top-0 hidden gap-3 md:flex" role="radiogroup" aria-label={t('colour')}>
                 {product.colors.map((c, i) => (
                   <ColourTag key={c.name} name={c.name} hex={c.hex} active={c.name === color} soldOut={!c.inStock} index={i} onPick={() => pickColor(c.name)} />
                 ))}
@@ -630,7 +637,7 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
       <div className="absolute inset-x-0 bottom-0 z-30 px-4 pb-5 md:pb-8">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={entry.product.id} className="text-center" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.35, ease: EASE }}>
-            <p className="eyebrow text-white/45">{product.category.name}</p>
+            <p className="eyebrow text-white/45">{categoryName(t, product.category.slug, product.category.name)}</p>
             <h2 className="display mt-1.5 text-[clamp(30px,4.4vw,60px)] uppercase">{product.name}</h2>
             <div className="mt-2 flex items-center justify-center gap-3 text-[14px]">
               <span className="font-serif text-[22px] text-[#d9cfb9]">{formatPrice(product.priceCents)}</span>
@@ -642,16 +649,16 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
         </AnimatePresence>
         {/* Phones: the colour tags sit in a row here instead of hanging beside the piece */}
         {product.colors.length > 1 && (
-          <div className="mt-3 flex justify-center gap-2 md:hidden" role="radiogroup" aria-label="Colour">
+          <div className="mt-3 flex flex-wrap justify-center gap-2 md:hidden" role="radiogroup" aria-label={t('colour')}>
             {product.colors.map((c) => (
               <button
                 key={c.name}
                 type="button"
                 role="radio"
                 aria-checked={c.name === color}
-                aria-label={c.name}
+                aria-label={c.inStock ? c.name : t('shop.colourSoldOut', { name: c.name })}
                 onClick={() => pickColor(c.name)}
-                className={cn('relative h-9 w-6 rounded-[4px] ring-1 transition active:scale-90', c.name === color ? 'ring-2 ring-white' : 'ring-white/20', !c.inStock && 'opacity-40')}
+                className={cn('relative h-10 w-7 rounded-[4px] ring-1 transition active:scale-90', c.name === color ? 'ring-2 ring-white' : 'ring-white/20', !c.inStock && 'opacity-40')}
                 style={{ background: c.hex }}
               >
                 <span className="absolute left-1/2 top-1 h-1 w-1 -translate-x-1/2 rounded-full bg-stage/80" />
@@ -661,7 +668,7 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
         )}
         <div className="glass-dark mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center justify-center gap-2 rounded-[26px] p-2 md:rounded-full">
           {canTurn && (
-            <div className="flex rounded-full bg-white/5 p-1" role="radiogroup" aria-label="Side">
+            <div className="flex rounded-full bg-white/5 p-1" role="radiogroup" aria-label={t('shop.rack.side')}>
               {(['front', 'back'] as const).map((s) => (
                 <button
                   key={s}
@@ -669,15 +676,15 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
                   role="radio"
                   aria-checked={side === s}
                   onClick={() => side !== s && turn()}
-                  className={cn('relative h-8 rounded-full px-3.5 text-[12px] font-medium capitalize transition-colors', side === s ? 'text-ink' : 'text-white/70 hover:text-white')}
+                  className={cn('relative h-8 rounded-full px-3.5 text-[12px] font-medium transition-colors', side === s ? 'text-ink' : 'text-white/70 hover:text-white')}
                 >
                   {side === s && <motion.span layoutId="spot-side" className="absolute inset-0 rounded-full bg-white" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
-                  <span className="relative">{s}</span>
+                  <span className="relative">{t(s === 'front' ? 'shop.rack.front' : 'shop.rack.back')}</span>
                 </button>
               ))}
             </div>
           )}
-          <div className="flex flex-wrap justify-center gap-1" role="radiogroup" aria-label="Size">
+          <div className="flex flex-wrap justify-center gap-1" role="radiogroup" aria-label={t('size')}>
             {sizes.map(({ s, ok }) => (
               <button
                 key={s}
@@ -691,23 +698,23 @@ function SpotlightBody({ entries, index, onIndex, onClose }: { entries: RackEntr
                   size === s ? 'bg-white text-ink' : ok ? 'bg-white/8 text-white hover:-translate-y-0.5 hover:bg-white/15' : 'cursor-not-allowed text-white/25 line-through',
                 )}
               >
-                {s}
+                {sizeLabel(t, s)}
               </button>
             ))}
           </div>
           <Button variant="light" onClick={add} disabled={!variant} loading={variant ? bag.pending.has(variant.id) : false} className="group/add">
-            {variant ? `Add to bag · ${formatPrice(product.priceCents, { compact: true })}` : 'Select a size'}
+            {variant ? t('shop.addToBagPrice', { price: formatPrice(product.priceCents, { compact: true }) }) : t('shop.selectSize')}
           </Button>
           <WishlistButton product={product} className="!border-white/15 !bg-white/10 !text-white" />
         </div>
         <div className="mt-3 flex items-center justify-center gap-5 text-[12px] text-white/50">
           {canTurn && (
             <button type="button" onClick={turn} className="hidden items-center gap-1.5 transition hover:text-white md:inline-flex">
-              <RotateCw className="h-3.5 w-3.5" /> Turn it round (F)
+              <RotateCw className="h-3.5 w-3.5" /> {t('shop.rack.turn')}
             </button>
           )}
-          <Link href={`/product/${product.slug}?color=${encodeURIComponent(color)}`} className="group/fd inline-flex items-center gap-1 transition hover:text-white">
-            View full details <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover/fd:-translate-y-0.5 group-hover/fd:translate-x-0.5" />
+          <Link href={`/product/${product.slug}?color=${encodeURIComponent(color)}`} className="group/fd inline-flex items-center gap-1 py-1.5 transition hover:text-white">
+            {t('shop.viewFullDetails')} <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover/fd:-translate-y-0.5 group-hover/fd:translate-x-0.5" />
           </Link>
         </div>
       </div>
@@ -723,13 +730,14 @@ function ColourTag({ name, hex, active, soldOut, index, onPick }: { name: string
     target.set(d);
     setTimeout(() => target.set(0), 90);
   };
+  const t = useT();
   const stringLen = 46 + (index % 3) * 18 + (active ? 26 : 0);
   return (
     <motion.button
       type="button"
       role="radio"
       aria-checked={active}
-      aria-label={`${name}${soldOut ? ' (sold out)' : ''}`}
+      aria-label={soldOut ? t('shop.colourSoldOut', { name }) : name}
       title={name}
       onClick={() => {
         onPick();

@@ -136,7 +136,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ number: 
 
       <Modal open={confirm} onClose={() => setConfirm(false)} label={t('account.cancelOrder')} className="max-w-md p-6 sm:p-7">
         <h3 className="pr-10 text-xl font-semibold tracking-tight">{t('account.cancelTitle', { number: order.number })}</h3>
-        <p className="mt-2 text-[14px] text-stone">{t('account.cancelBody', { amount: formatPrice(order.totalCents), brand: order.payment.brand })}</p>
+        <p className="mt-2 text-[14px] text-stone">{t('account.cancelBody', { amount: formatPrice(order.totalCents), brand: order.payment.brand ?? t('cart.card') })}</p>
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row">
           <Button variant="outline" onClick={() => setConfirm(false)} className="sm:flex-1">
             {t('account.keepOrder')}

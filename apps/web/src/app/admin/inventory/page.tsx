@@ -7,12 +7,14 @@ import { toast } from 'sonner';
 import { api, errorMessage } from '@/lib/api';
 import type { Category } from '@/lib/types';
 import type { InventoryList, InventoryRow } from '@/lib/admin-types';
-import { cn, pluralize } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { categoryName } from '@/lib/i18n';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { ProductThumb } from '@/components/product/ProductMedia';
 import { Button, Spinner } from '@/components/ui/Button';
 import { Badge, Skeleton } from '@/components/ui/Misc';
 import {
-  BulkBar, ConfirmDialog, DataTable, FilterSelect, PageHeader, Pager, SearchBox, Tabs, Toolbar, useAdminList, useListParams, useSelection,
+  BulkBar, ConfirmDialog, DataTable, FilterSelect, PageHeader, Pager, SearchBox, Tabs, Toolbar, categoryLabel, plural, useAdminList, useListParams, useSelection,
   type Column,
 } from '@/components/admin/AdminKit';
 
@@ -27,6 +29,8 @@ export default function AdminInventoryPage() {
 }
 
 function AdminInventory() {
+  const { t } = useLocale();
+  const variants = (n: number) => plural(t, n, 'admin.count.variantsOne', 'admin.count.variants');
   const [params, set] = useListParams(DEFAULTS);
   const { data, setData, loading, error, reload } = useAdminList<InventoryList>('/admin/inventory', params);
   const [selected, setSelected] = useSelection(data?.variants.map((v) => v.id));
@@ -48,7 +52,7 @@ function AdminInventory() {
     setSaving(true);
     try {
       const r = await api<{ updated: number }>('/admin/inventory/bulk', { method: 'POST', body: { ids: [...selected], mode: bulk.mode, value: Math.trunc(Number(bulk.value)) } });
-      toast.success(`Stock updated for ${pluralize(r.updated, 'variant')}`);
+      toast.success(t('admin.inventory.updatedFor', { variants: variants(r.updated) }));
       setBulk(null);
       setSelected(new Set());
       reload();
@@ -62,7 +66,7 @@ function AdminInventory() {
   const columns: Column<InventoryRow>[] = [
     {
       key: 'product',
-      header: 'Product',
+      header: t('admin.word.product'),
       sort: 'product',
       cell: (v) => (
         <Link href={`/admin/products/${v.product.id}`} className="flex items-center gap-3">
@@ -72,46 +76,51 @@ function AdminInventory() {
             <span className="flex items-center gap-1.5 text-[12px] text-stone">
               <span className="h-3 w-3 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]" style={{ background: v.colorHex }} />
               {v.color} · {v.size}
-              {!v.product.active && <Badge tone="dark" className="ml-1 h-5">Archived</Badge>}
+              {!v.product.active && <Badge tone="dark" className="ml-1 h-5">{t('admin.word.archived')}</Badge>}
             </span>
           </span>
         </Link>
       ),
     },
-    { key: 'category', header: 'Category', className: 'text-stone', cell: (v) => v.product.category },
-    { key: 'sku', header: 'SKU', sort: 'sku', className: 'font-mono text-[12px] text-stone', cell: (v) => v.sku },
-    { key: 'status', header: 'Status', cell: (v) => (v.stock === 0 ? <Badge tone="sale">Sold out</Badge> : v.stock <= 3 ? <Badge tone="warn">Low</Badge> : <Badge tone="sage">In stock</Badge>) },
-    { key: 'stock', header: 'Stock', sort: 'stock', cell: (v) => <StockCell key={v.id} row={v} onSave={saveStock} /> },
+    { key: 'category', header: t('admin.word.category'), className: 'text-stone whitespace-nowrap', cell: (v) => categoryLabel(t, v.product.category) },
+    { key: 'sku', header: t('admin.inventory.sku'), sort: 'sku', className: 'font-mono text-[12px] text-stone', cell: (v) => v.sku },
+    {
+      key: 'status',
+      header: t('admin.word.status'),
+      className: 'whitespace-nowrap',
+      cell: (v) => (v.stock === 0 ? <Badge tone="sale">{t('soldOut')}</Badge> : v.stock <= 3 ? <Badge tone="warn">{t('admin.word.low')}</Badge> : <Badge tone="sage">{t('admin.word.inStock')}</Badge>),
+    },
+    { key: 'stock', header: t('stock'), sort: 'stock', cell: (v) => <StockCell key={v.id} row={v} onSave={saveStock} /> },
   ];
 
   return (
     <div className="pb-24">
-      <PageHeader title="Inventory" description="Stock for every colour and size. Edit a number and press Enter to save." />
+      <PageHeader title={t('admin.inventory.title')} description={t('admin.inventory.description')} />
       <Tabs
         layoutId="inventory-tabs"
         value={params.stock}
         onChange={(stock) => set({ stock })}
         items={[
-          { value: 'all', label: 'All', count: data?.counts.all },
-          { value: 'out', label: 'Sold out', count: data?.counts.out },
-          { value: 'low', label: 'Low (1–3)', count: data?.counts.low },
-          { value: 'in', label: 'In stock', count: data?.counts.in },
+          { value: 'all', label: t('admin.word.all'), count: data?.counts.all },
+          { value: 'out', label: t('soldOut'), count: data?.counts.out },
+          { value: 'low', label: t('admin.inventory.lowRange'), count: data?.counts.low },
+          { value: 'in', label: t('admin.word.inStock'), count: data?.counts.in },
         ]}
       />
       <Toolbar>
-        <SearchBox value={params.q} onChange={(q) => set({ q })} placeholder="Product, colour or SKU" />
-        <FilterSelect label="Category" value={params.category} onChange={(category) => set({ category })}>
-          <option value="">All categories</option>
+        <SearchBox value={params.q} onChange={(q) => set({ q })} placeholder={t('admin.inventory.search')} />
+        <FilterSelect label={t('admin.word.category')} value={params.category} onChange={(category) => set({ category })}>
+          <option value="">{t('admin.word.allCategories')}</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name}
+              {categoryName(t, c.slug, c.name)}
             </option>
           ))}
         </FilterSelect>
       </Toolbar>
       {error && <p className="mt-4 rounded-2xl bg-danger/10 px-4 py-3 text-[14px] text-danger">{error}</p>}
       <DataTable
-        label="Inventory"
+        label={t('admin.inventory.title')}
         columns={columns}
         rows={data?.variants}
         rowKey={(v) => v.id}
@@ -121,24 +130,24 @@ function AdminInventory() {
         onSort={(sort, dir) => set({ sort, dir })}
         selected={selected}
         onSelect={setSelected}
-        empty={params.q || params.category || params.stock !== 'all' ? 'No variants match these filters.' : 'No products yet.'}
+        empty={t(params.q || params.category || params.stock !== 'all' ? 'admin.inventory.noMatch' : 'admin.word.noProductsYet')}
       />
       <Pager pagination={data?.pagination} onPage={(page) => set({ page: String(page) })} onLimit={(limit) => set({ limit: String(limit) })} />
 
       <BulkBar count={selected.size} onClear={() => setSelected(new Set())}>
         <Button size="sm" variant="ghost" onClick={() => setBulk({ mode: 'set', value: '' })}>
-          Set stock…
+          {t('admin.inventory.setStock')}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setBulk({ mode: 'add', value: '' })}>
-          <PackagePlus className="h-4 w-4" /> Add / remove…
+          <PackagePlus className="h-4 w-4" /> {t('admin.inventory.addRemove')}
         </Button>
       </BulkBar>
 
       <ConfirmDialog
         open={!!bulk}
-        title={bulk?.mode === 'set' ? `Set stock for ${pluralize(selected.size, 'variant')}` : `Adjust stock for ${pluralize(selected.size, 'variant')}`}
-        body={bulk?.mode === 'set' ? 'Every selected variant will have exactly this many in stock.' : 'Use a negative number to remove stock (never goes below zero).'}
-        confirmLabel="Update stock"
+        title={t(bulk?.mode === 'set' ? 'admin.inventory.setTitle' : 'admin.inventory.adjustTitle', { variants: variants(selected.size) })}
+        body={t(bulk?.mode === 'set' ? 'admin.inventory.setBody' : 'admin.inventory.adjustBody')}
+        confirmLabel={t('admin.inventory.update')}
         loading={saving}
         onConfirm={runBulk}
         onClose={() => setBulk(null)}
@@ -146,12 +155,12 @@ function AdminInventory() {
         <input
           autoFocus
           type="number"
-          aria-label={bulk?.mode === 'set' ? 'New stock' : 'Amount to add'}
+          aria-label={t(bulk?.mode === 'set' ? 'admin.inventory.newStock' : 'admin.inventory.amount')}
           min={bulk?.mode === 'set' ? 0 : undefined}
           value={bulk?.value ?? ''}
           onChange={(e) => setBulk((b) => (b ? { ...b, value: e.target.value } : b))}
           onKeyDown={(e) => e.key === 'Enter' && bulk?.value !== '' && runBulk()}
-          placeholder={bulk?.mode === 'set' ? 'e.g. 12' : 'e.g. 10 or -2'}
+          placeholder={t(bulk?.mode === 'set' ? 'admin.inventory.setPlaceholder' : 'admin.inventory.adjustPlaceholder')}
           className="mt-4 h-12 w-full rounded-2xl border border-ink/10 bg-white px-4 text-[16px] outline-none focus:border-ink/40"
         />
       </ConfirmDialog>
@@ -161,6 +170,7 @@ function AdminInventory() {
 
 /** Inline stock editor: Enter or blur saves, Escape reverts. */
 function StockCell({ row, onSave }: { row: InventoryRow; onSave: (row: InventoryRow, stock: number) => Promise<void> }) {
+  const t = useT();
   const [value, setValue] = useState(String(row.stock));
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const dirty = value !== String(row.stock);
@@ -170,7 +180,7 @@ function StockCell({ row, onSave }: { row: InventoryRow; onSave: (row: Inventory
     const n = Number(value);
     if (!dirty) return;
     if (value === '' || !Number.isInteger(n) || n < 0) {
-      toast.error('Stock must be a whole number, 0 or more');
+      toast.error(t('admin.inventory.wholeNumber'));
       setValue(String(row.stock));
       return;
     }
@@ -190,7 +200,7 @@ function StockCell({ row, onSave }: { row: InventoryRow; onSave: (row: Inventory
       <input
         type="number"
         min={0}
-        aria-label={`Stock for ${row.product.name}, ${row.color}, ${row.size}`}
+        aria-label={t('admin.inventory.stockFor', { name: row.product.name, color: row.color, size: row.size })}
         value={value}
         onChange={(e) => {
           setValue(e.target.value);

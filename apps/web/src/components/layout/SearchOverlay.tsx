@@ -160,7 +160,11 @@ export function SearchOverlay() {
                   </div>
                 </div>
               )}
-              {hint && <p className="p-4 text-[14px] text-stone">{hint}</p>}
+              {hint && (
+                <motion.p key={hint} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="p-4 text-[14px] text-stone">
+                  {hint}
+                </motion.p>
+              )}
               <ul id="search-results" role="listbox">
                 {results.map((p, i) => (
                   <motion.li key={p.id} role="option" id={`sr-${i}`} aria-selected={active === i} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.03 }}>

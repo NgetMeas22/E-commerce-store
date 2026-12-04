@@ -16,6 +16,9 @@ import { Swatches } from '@/components/ui/Selectors';
 import { ColorChange } from '@/components/ui/ColorChange';
 import { Button } from '@/components/ui/Button';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useT } from '@/components/providers/LocaleProvider';
+import { categoryName, type TranslationKey } from '@/lib/i18n';
+import { sizeLabel } from '@/components/shop/labels';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -78,17 +81,18 @@ function aspectOf(entry: RackEntry) {
   return (f.h * 440) / (f.w * 400);
 }
 
-/** Size label and grid layout for the size system a product uses. */
-function sizeSystem(sizes: string[]) {
+/** Size label (a translation key) and grid layout for the size system a product uses. */
+function sizeSystem(sizes: string[]): { label: TranslationKey | null; cols: number } {
   if (sizes.length === 1 && /one size/i.test(sizes[0]!)) return { label: null, cols: 1 };
   const numbers = sizes.every((s) => /^\d+$/.test(s));
-  if (numbers && Number(sizes[0]) >= 35) return { label: 'Shoe size (EU)', cols: 4 };
-  if (numbers) return { label: 'Waist', cols: 5 };
-  return { label: 'Size', cols: 5 };
+  if (numbers && Number(sizes[0]) >= 35) return { label: 'shop.room.shoeSize', cols: 4 };
+  if (numbers) return { label: 'shop.room.waist', cols: 5 };
+  return { label: 'size', cols: 5 };
 }
 
 /** The item drawn edge to edge in its box: a cut-out photo, a framed photo card, or the cropped drawing (front or back). */
 function RoomArt({ entry, color, hex, flip, back }: { entry: RackEntry; color?: string; hex?: string; flip?: boolean; back?: boolean }) {
+  const t = useT();
   const c = color ?? entry.color;
   const h = hex ?? entry.hex;
   const photo = pickImage(entry.product.images, c);
@@ -105,7 +109,7 @@ function RoomArt({ entry, color, hex, flip, back }: { entry: RackEntry; color?: 
   const f = frameOf(entry.product.art);
   const art = (view: 'front' | 'back') => (
     <span className="absolute" style={{ left: `${(-f.x / f.w) * 100}%`, top: `${(-f.y / f.h) * 100}%`, width: `${100 / f.w}%`, aspectRatio: '400 / 440' }}>
-      <ProductArt kind={entry.product.art} color={h} view={view} shadow={false} title={`${entry.product.name} in ${c}${view === 'back' ? ', back' : ''}`} />
+      <ProductArt kind={entry.product.art} color={h} view={view} shadow={false} title={t(view === 'back' ? 'shop.nameInColorBack' : 'shop.nameInColor', { name: entry.product.name, color: c })} />
     </span>
   );
   const box = { aspectRatio: `${(f.w * 400).toFixed(1)} / ${(f.h * 440).toFixed(1)}` };
@@ -183,6 +187,7 @@ export function ProductRoom({
   const desktop = useMediaQuery('(min-width: 768px)', true);
   const reduce = useReducedMotion();
   const bag = useBag();
+  const t = useT();
   const spots = desktop ? DESKTOP : MOBILE;
   const entries = useMemo(() => (mixed ? mixedEntries(products, spots.length) : toRackEntries(products, true, spots.length)), [products, spots.length, mixed]);
   const [current, setCurrent] = useState(0);
@@ -255,7 +260,8 @@ export function ProductRoom({
   const system = product ? sizeSystem(product.sizes) : null;
   const canTurn = !!product && !pickImage(product.images, color) && hasBackView(product.art);
   const [c0, c1, c2] = TONES[tone ?? ''] ?? TONES.shoes!;
-  const noun = mixed ? 'piece' : tone === 'shoes' ? 'pair' : 'piece';
+  const pairs = !mixed && tone === 'shoes';
+  const categoryOf = (p: ProductListItem) => categoryName(t, p.category.slug, p.category.name);
 
   const add = async () => {
     if (!product || !variant) return;
@@ -312,11 +318,11 @@ export function ProductRoom({
                 <span className="font-semibold tabular-nums">{formatPrice(entry.product.priceCents)}</span>
                 <span className="text-stone">
                   {entry.color}
-                  {mixed ? ` · ${entry.product.category.name}` : ''}
+                  {mixed ? ` · ${categoryOf(entry.product)}` : ''}
                 </span>
               </p>
-              <button type="button" onClick={() => openAt(shown)} className="pointer-events-auto group/vd mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium underline-offset-4 hover:underline">
-                Look closer <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/vd:translate-x-1" />
+              <button type="button" onClick={() => openAt(shown)} className="pointer-events-auto group/vd mt-2 inline-flex items-center gap-1.5 py-1.5 text-[13px] font-medium underline-offset-4 hover:underline">
+                {t('shop.lookCloser')} <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/vd:translate-x-1" />
               </button>
             </motion.div>
           )}
@@ -358,7 +364,7 @@ export function ProductRoom({
 
         {focus === null && (
           <p className="pointer-events-none absolute bottom-5 left-5 z-[60] hidden items-center gap-2 text-[12px] text-stone md:left-[5%] md:flex">
-            <Move3d className="h-4 w-4" /> Move to tilt the room · hover a {noun} · click to look closer
+            <Move3d className="h-4 w-4" /> {t(pairs ? 'shop.room.hintPair' : 'shop.room.hintPiece')}
           </p>
         )}
 
@@ -375,7 +381,7 @@ export function ProductRoom({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
               >
-                Close <X className="h-4 w-4 transition-transform duration-300 group-hover/close:rotate-90" />
+                {t('close')} <X className="h-4 w-4 transition-transform duration-300 group-hover/close:rotate-90" />
               </motion.button>
 
               <motion.div
@@ -387,7 +393,7 @@ export function ProductRoom({
                 transition={{ duration: 0.55, ease: EASE, delay: 0.1 }}
               >
                 <p className="eyebrow text-stone">
-                  {pad(focus! + 1)} / {pad(entries.length)} · {product.category.name}
+                  {pad(focus! + 1)} / {pad(entries.length)} · {categoryOf(product)}
                 </p>
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div key={product.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3 }}>
@@ -397,7 +403,7 @@ export function ProductRoom({
                 </AnimatePresence>
                 <div className="mt-4 hidden md:block">
                   <p className="mb-2 text-[12px] text-stone">
-                    Colour · <span className="text-ink">{color}</span>
+                    {t('colour')} · <span className="text-ink">{color}</span>
                   </p>
                   <Swatches
                     size="sm"
@@ -412,7 +418,7 @@ export function ProductRoom({
                 </div>
                 {system.label && (
                   <>
-                    <p className="eyebrow mt-5 text-stone">{system.label}</p>
+                    <p className="eyebrow mt-5 text-stone">{t(system.label)}</p>
                     <div className={cn('mt-2 grid gap-1.5', system.cols === 4 ? 'grid-cols-4' : 'grid-cols-5')}>
                       {sizesFor(product, color).map(({ s, ok }) => (
                         <button
@@ -427,7 +433,7 @@ export function ProductRoom({
                             !ok && 'cursor-not-allowed text-stone/50 line-through hover:translate-y-0',
                           )}
                         >
-                          {s}
+                          {sizeLabel(t, s)}
                         </button>
                       ))}
                     </div>
@@ -435,18 +441,18 @@ export function ProductRoom({
                 )}
                 <div className="mt-4 flex gap-2">
                   <Button className="flex-1" onClick={add} disabled={!variant} loading={variant ? bag.pending.has(variant.id) : false}>
-                    {variant ? `Add to bag · ${formatPrice(product.priceCents, { compact: true })}` : system.label ? 'Select a size' : 'Sold out'}
+                    {variant ? t('shop.addToBagPrice', { price: formatPrice(product.priceCents, { compact: true }) }) : system.label ? t('shop.selectSize') : t('soldOut')}
                   </Button>
                   <WishlistButton product={product} size="md" />
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-3">
                   <Link href={`/product/${product.slug}?color=${encodeURIComponent(color)}`} className="group/fd inline-flex items-center gap-1 text-[13px] text-stone transition hover:text-ink">
-                    View full details <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover/fd:-translate-y-0.5 group-hover/fd:translate-x-0.5" />
+                    {t('shop.viewFullDetails')} <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover/fd:-translate-y-0.5 group-hover/fd:translate-x-0.5" />
                   </Link>
                   {canTurn && (
                     <button type="button" onClick={() => setBack((b) => !b)} className="group/turn inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1.5 text-[12px] font-medium transition hover:bg-white">
                       <RotateCw className="h-3.5 w-3.5 transition-transform duration-500 group-hover/turn:rotate-180" />
-                      {back ? 'Show the front' : 'Turn around'}
+                      {back ? t('shop.room.showFront') : t('shop.room.turnAround')}
                     </button>
                   )}
                 </div>
@@ -467,7 +473,7 @@ export function ProductRoom({
                       key={e.key}
                       type="button"
                       onClick={() => openAt(i)}
-                      aria-label={`${e.product.name} in ${e.color}`}
+                      aria-label={t('shop.nameInColor', { name: e.product.name, color: e.color })}
                       className={cn(
                         'flex h-12 w-12 items-center justify-center rounded-xl p-1.5 transition duration-300 hover:-translate-y-1',
                         i === focus ? 'bg-white shadow-[0_8px_20px_-10px_rgba(0,0,0,.4)] ring-1 ring-ink' : 'bg-white/50 hover:bg-white',
@@ -480,13 +486,13 @@ export function ProductRoom({
                   ))}
                 </div>
                 <div className="glass flex items-center gap-1 rounded-full p-1">
-                  <button type="button" onClick={() => step(-1)} aria-label={`Previous ${noun}`} className="flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white active:scale-90">
+                  <button type="button" onClick={() => step(-1)} aria-label={t(pairs ? 'shop.prevPair' : 'shop.prevPiece')} className="flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white active:scale-90">
                     <ArrowLeft className="h-4 w-4" />
                   </button>
                   <span className="px-1 text-[12px] tabular-nums">
                     {pad(focus! + 1)} / {pad(entries.length)}
                   </span>
-                  <button type="button" onClick={() => step(1)} aria-label={`Next ${noun}`} className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-paper transition hover:bg-black active:scale-90">
+                  <button type="button" onClick={() => step(1)} aria-label={t(pairs ? 'shop.nextPair' : 'shop.nextPiece')} className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-paper transition hover:bg-black active:scale-90">
                     <ArrowRight className="h-4 w-4" />
                   </button>
                 </div>
@@ -534,6 +540,7 @@ function FloatingItem({
   onHover: (on: boolean) => void;
   onOpen: () => void;
 }) {
+  const t = useT();
   // Only shoes face either way; garments, bags and watches always face the front.
   const flip = ['sneaker', 'runner', 'boot'].includes(entry.product.art) && index % 3 === 1;
   const blur = spot.z < 0 ? Math.min(5.5, -spot.z / 120) : 0;
@@ -578,7 +585,11 @@ function FloatingItem({
         type="button"
         ref={heroRef as React.RefObject<HTMLButtonElement | null> | undefined}
         tabIndex={mode === 'away' ? -1 : 0}
-        aria-label={isHero ? `${entry.product.name}: drag to turn` : `${entry.product.name} in ${entry.color}, ${formatPrice(entry.product.priceCents, { compact: true })}. Look closer`}
+        aria-label={
+          isHero
+            ? t('shop.room.dragToTurn', { name: entry.product.name })
+            : t('shop.room.itemLabel', { name: entry.product.name, color: entry.color, price: formatPrice(entry.product.priceCents, { compact: true }) })
+        }
         onClick={() => mode === 'gallery' && onOpen()}
         onPointerEnter={(e) => mode === 'gallery' && e.pointerType === 'mouse' && onHover(true)}
         onPointerLeave={() => mode === 'gallery' && onHover(false)}

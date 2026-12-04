@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, LockKeyhole, TriangleAlert } from 'lucide-react';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { passwordProblem } from '@/lib/password';
+import { useT } from '@/components/providers/LocaleProvider';
 import { AuthCard } from '@/components/account/AuthCard';
 import { PasswordStrength } from '@/components/account/PasswordStrength';
 import { Button, ButtonLink } from '@/components/ui/Button';
@@ -21,6 +22,7 @@ export default function ResetPasswordPage() {
 
 function ResetPassword() {
   const token = useSearchParams().get('token') ?? '';
+  const t = useT();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [errors, setErrors] = useState<{ password?: string; confirm?: string; form?: string }>({});
@@ -29,9 +31,9 @@ function ResetPassword() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const problem = passwordProblem(password) ?? (password ? null : 'Choose a new password');
+    const problem = passwordProblem(password, {}, t) ?? (password ? null : t('account.errNewPassword'));
     if (problem) return setErrors({ password: problem });
-    if (password !== confirm) return setErrors({ confirm: 'Passwords don’t match' });
+    if (password !== confirm) return setErrors({ confirm: t('account.errMismatch') });
     setBusy(true);
     setErrors({});
     try {
@@ -48,36 +50,36 @@ function ResetPassword() {
 
   if (state === 'done') {
     return (
-      <AuthCard icon={<CheckCircle2 className="h-6 w-6 text-sage-deep" />} title="Password changed" intro="For your security we signed you out everywhere. Sign in with your new password.">
+      <AuthCard icon={<CheckCircle2 className="h-6 w-6 text-sage-deep" />} title={t('account.passwordChangedTitle')} intro={t('account.passwordChangedIntro')}>
         <ButtonLink href="/login" size="lg" className="w-full">
-          Sign in
+          {t('signIn')}
         </ButtonLink>
       </AuthCard>
     );
   }
   if (state === 'invalid') {
     return (
-      <AuthCard icon={<TriangleAlert className="h-6 w-6 text-danger" />} title="Link expired" intro="This reset link is invalid, was already used, or is more than 30 minutes old.">
+      <AuthCard icon={<TriangleAlert className="h-6 w-6 text-danger" />} title={t('account.linkExpired')} intro={t('account.linkExpiredIntro')}>
         <ButtonLink href="/forgot-password" size="lg" className="w-full">
-          Send a new link
+          {t('account.sendNewLink')}
         </ButtonLink>
       </AuthCard>
     );
   }
   return (
-    <AuthCard icon={<LockKeyhole className="h-6 w-6 text-sage-deep" />} title="Choose a new password">
+    <AuthCard icon={<LockKeyhole className="h-6 w-6 text-sage-deep" />} title={t('account.chooseNewPassword')}>
       <form onSubmit={submit} noValidate className="space-y-3">
-        <Field label="New password" type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
+        <Field label={t('account.newPassword')} type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
         <PasswordStrength password={password} />
-        <Field label="Confirm new password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={errors.confirm} />
+        <Field label={t('account.confirmNewPassword')} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={errors.confirm} />
         {errors.form && <p role="alert" className="rounded-2xl bg-danger/10 px-4 py-3 text-[13px] text-danger">{errors.form}</p>}
         <Button type="submit" size="lg" className="w-full" loading={busy}>
-          Save new password
+          {t('account.saveNewPassword')}
         </Button>
       </form>
       <p className="mt-6 text-center text-[13px] text-stone">
-        <Link href="/login" className="underline-offset-2 hover:text-ink hover:underline">
-          Back to sign in
+        <Link href="/login" className="inline-flex min-h-9 items-center underline-offset-2 hover:text-ink hover:underline">
+          {t('account.backToSignIn')}
         </Link>
       </p>
     </AuthCard>

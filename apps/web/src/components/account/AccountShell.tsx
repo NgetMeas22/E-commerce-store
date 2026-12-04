@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { api, errorMessage } from '@/lib/api';
-import type { TranslationKey } from '@/lib/i18n';
+import { stripLocale, type TranslationKey } from '@/lib/i18n';
 import { can, type User } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { ButtonLink } from '@/components/ui/Button';
@@ -26,7 +26,8 @@ const LINKS: { href: string; label: TranslationKey; icon: typeof UserIcon }[] = 
 
 /** Account chrome. The server layout has already confirmed there is a signed-in user. */
 export function AccountShell({ initialUser, children }: { initialUser: User; children: React.ReactNode }) {
-  const pathname = usePathname();
+  // English URLs end in `/en`; compare against the route without it.
+  const pathname = stripLocale(usePathname());
   const t = useT();
   const { user: live } = useAuth();
   const user = live ?? initialUser;

@@ -149,7 +149,7 @@ function AdminProducts() {
                 <ButtonLink href="/admin/products/new" variant="outline">
                   <Plus className="h-4 w-4" /> {t('admin.products.new')}
                 </ButtonLink>
-                <ButtonLink href="/admin/looks/new" variant="outline" aria-describedby="new-outfit-hint" title={t('admin.products.newOutfitHint')}>
+                <ButtonLink href="/admin/looks/new" variant="outline" aria-describedby="new-outfit-hint">
                   <Layers className="h-4 w-4" /> {t('admin.products.newOutfit')}
                 </ButtonLink>
                 <ButtonLink href="/admin/products/new?ai=1">
@@ -157,10 +157,8 @@ function AdminProducts() {
                 </ButtonLink>
               </div>
               <p id="new-outfit-hint" className="flex max-w-sm items-start gap-1.5 px-1 text-[12px] leading-snug text-stone sm:text-right">
-                <Layers className="mt-0.5 h-3 w-3 shrink-0 sm:hidden" aria-hidden />
-                <span>
-                  <span className="font-medium text-ink-soft">{t('admin.products.newOutfit')}:</span> {t('admin.products.newOutfitHint')}
-                </span>
+                <Layers className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                <span>{t('admin.products.newOutfitHint')}</span>
               </p>
             </div>
           )

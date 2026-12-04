@@ -15,6 +15,7 @@ import { SizePills, Swatches } from '@/components/ui/Selectors';
 import { Button } from '@/components/ui/Button';
 import { ColorChange } from '@/components/ui/ColorChange';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 
 type Tab = { slug: string; name: string };
 
@@ -26,6 +27,7 @@ type Tab = { slug: string; name: string };
 export function FittingRoom({ products, tabs }: { products: ProductListItem[]; tabs: Tab[] }) {
   const bag = useBag();
   const wishlist = useWishlist();
+  const t = useT();
   const [tab, setTab] = useState(tabs[0]?.slug ?? '');
   const list = useMemo(() => products.filter((p) => p.category.slug === tab), [products, tab]);
   const [index, setIndex] = useState(0);
@@ -83,7 +85,8 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
   const photo = pickImage(product.images, color);
   const framed = !!photo && !photo.transparent;
   const variant = product.variants.find((v) => v.color === color && v.size === size);
-  const tabName = tabs.find((t) => t.slug === tab)?.name ?? '';
+  const tabName = tabs.find((x) => x.slug === tab)?.name ?? '';
+  const saved = wishlist.has(product.id);
 
   const add = () => {
     if (!variant) return;
@@ -103,7 +106,7 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
   }
 
   return (
-    <section ref={sectionRef} aria-label="Fitting room" className="grain relative isolate overflow-hidden bg-[linear-gradient(180deg,#efe9df_0%,#f5f2ec_55%,#e9e1d3_100%)] pb-8 pt-24 md:pt-28">
+    <section ref={sectionRef} aria-label={t('home.fittingRoom')} className="grain relative isolate overflow-hidden bg-[linear-gradient(180deg,#efe9df_0%,#f5f2ec_55%,#e9e1d3_100%)] pb-8 pt-24 md:pt-28">
       {/* Ambient light: window glow + foliage blobs */}
       <div aria-hidden className="pointer-events-none absolute -left-40 top-10 -z-10 h-[520px] w-[520px] rounded-full bg-[#9fb18c]/35 blur-[90px]" />
       <div aria-hidden className="pointer-events-none absolute -right-32 bottom-0 -z-10 h-[460px] w-[460px] rounded-full bg-[#b6c49f]/30 blur-[90px]" />
@@ -111,17 +114,17 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
 
       {/* Category pills */}
       <div className="relative z-20 flex justify-center px-4">
-        <div role="tablist" aria-label="Fitting room categories" className="glass no-scrollbar flex max-w-full gap-0.5 overflow-x-auto rounded-full p-1">
-          {tabs.map((t) => (
+        <div role="tablist" aria-label={t('home.fitting.categories')} className="glass no-scrollbar flex max-w-full gap-0.5 overflow-x-auto rounded-full p-1">
+          {tabs.map((x) => (
             <button
-              key={t.slug}
+              key={x.slug}
               role="tab"
-              aria-selected={t.slug === tab}
-              onClick={() => setTab(t.slug)}
-              className={cn('relative h-10 shrink-0 rounded-full px-4 text-[13px] font-medium transition-colors', t.slug === tab ? 'text-ink' : 'text-ink/60 hover:text-ink')}
+              aria-selected={x.slug === tab}
+              onClick={() => setTab(x.slug)}
+              className={cn('relative h-10 shrink-0 rounded-full px-4 text-[13px] font-medium transition-colors', x.slug === tab ? 'text-ink' : 'text-ink/60 hover:text-ink')}
             >
-              {t.slug === tab && <motion.span layoutId="fit-tab" className="absolute inset-0 rounded-full bg-white shadow-[0_4px_14px_-4px_rgba(0,0,0,.2)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-              <span className="relative">{t.name}</span>
+              {x.slug === tab && <motion.span layoutId="fit-tab" className="absolute inset-0 rounded-full bg-white shadow-[0_4px_14px_-4px_rgba(0,0,0,.2)]" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+              <span className="relative">{x.name}</span>
             </button>
           ))}
         </div>
@@ -183,7 +186,7 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
                 transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
               >
                 <ColorChange value={color} hex={hex} ripple={!framed} className="h-full w-full">
-                  <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} sizes="360px" title={`${product.name} in ${color}`} />
+                  <ProductMedia product={product} color={color} hex={hex} image={photo} fit={framed ? 'cover' : 'contain'} sizes="360px" title={t('shop.nameInColor', { name: product.name, color })} />
                 </ColorChange>
               </motion.div>
             </motion.div>
@@ -191,31 +194,39 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
         </motion.div>
 
         {/* Arrows */}
-        <button onClick={() => go(-1)} aria-label="Previous item" className="glass absolute left-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full transition hover:bg-white active:scale-90 md:left-6">
+        <button onClick={() => go(-1)} aria-label={t('home.fitting.prev')} className="glass absolute left-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full transition hover:bg-white active:scale-90 md:left-6">
           <ChevronLeft className="h-5 w-5" />
         </button>
-        <button onClick={() => go(1)} aria-label="Next item" className="glass absolute right-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full transition hover:bg-white active:scale-90 md:right-6">
+        <button onClick={() => go(1)} aria-label={t('home.fitting.next')} className="glass absolute right-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full transition hover:bg-white active:scale-90 md:right-6">
           <ChevronRight className="h-5 w-5" />
         </button>
 
         {/* Vertical glass toolbar */}
         <div className="glass absolute left-6 top-[14%] z-30 hidden flex-col gap-1 rounded-full p-1.5 xl:flex">
-          <button onClick={() => wishlist.toggle(product)} aria-label="Save to wishlist" className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-white">
-            <Heart className={cn('h-[18px] w-[18px]', wishlist.has(product.id) && 'fill-danger text-danger')} />
+          <button onClick={() => wishlist.toggle(product)} aria-pressed={saved} aria-label={t(saved ? 'shop.removeFromWishlist' : 'shop.saveToWishlist')} className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-white">
+            <Heart className={cn('h-[18px] w-[18px]', saved && 'fill-danger text-danger')} />
           </button>
-          <Link href={`/product/${product.slug}?color=${encodeURIComponent(color)}`} aria-label="View details" className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-white">
+          <Link href={`/product/${product.slug}?color=${encodeURIComponent(color)}`} aria-label={t('home.fitting.viewDetails')} className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-white">
             <Eye className="h-[18px] w-[18px]" />
           </Link>
-          <button onClick={() => bag.setOpen(true)} aria-label="Open bag" className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-white">
+          <button onClick={() => bag.setOpen(true)} aria-label={t('home.fitting.openBag')} className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-white">
             <ShoppingBag className="h-[18px] w-[18px]" />
           </button>
         </div>
       </div>
 
       {/* Progress dots (mobile) */}
-      <div className="mt-2 flex justify-center gap-1.5 lg:hidden">
+      <div className="mt-1 flex flex-wrap justify-center px-4 lg:hidden">
         {list.map((p, i) => (
-          <button key={p.id} onClick={() => setIndex(i)} aria-label={`Show ${p.name}`} className={cn('h-1.5 rounded-full transition-all', i === index ? 'w-6 bg-ink' : 'w-1.5 bg-ink/20')} />
+          <button
+            key={p.id}
+            onClick={() => setIndex(i)}
+            aria-label={t('home.fitting.show', { name: p.name })}
+            aria-current={i === index || undefined}
+            className="flex h-6 items-center px-[3px]"
+          >
+            <span className={cn('block h-1.5 rounded-full transition-all', i === index ? 'w-6 bg-ink' : 'w-1.5 bg-ink/20')} />
+          </button>
         ))}
       </div>
 
@@ -235,7 +246,7 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
           </div>
         </div>
         <div>
-          <p className="mb-1.5 text-[11px] text-stone md:hidden">Size</p>
+          <p className="mb-1.5 text-[11px] text-stone md:hidden">{t('size')}</p>
           <SizePills
             compact
             sizes={product.sizes}
@@ -247,12 +258,12 @@ export function FittingRoom({ products, tabs }: { products: ProductListItem[]; t
         </div>
         <div>
           <p className="mb-1.5 text-[11px] text-stone">
-            Colour · <span className="text-ink">{color}</span>
+            {t('colour')} · <span className="text-ink">{color}</span>
           </p>
           <Swatches size="sm" colors={product.colors} value={color} onChange={(c) => { setColor(c); setSize(pickVariant(product, c)?.size); }} layoutId="fit-swatch" />
         </div>
         <Button onClick={add} disabled={!variant} loading={variant ? bag.pending.has(variant.id) : false} className="md:ml-2">
-          <ShoppingBag className="h-4 w-4" /> {variant ? 'Add to bag' : 'Pick a size'}
+          <ShoppingBag className="h-4 w-4" /> {variant ? t('shop.addToBag') : t('shop.pickSize')}
         </Button>
       </motion.div>
     </section>
@@ -268,6 +279,7 @@ function CarouselCard({ product, offset, gap, step, onSelect }: { product: Produ
   const hex = product.colors.find((c) => c.inStock)?.hex ?? product.colors[0]?.hex ?? '#ccc';
   const hasPhoto = !!pickImage(product.images, cardColor);
   const [hover, setHover] = useState(false);
+  const { t, locale } = useLocale();
   const mx = useMotionValue(0);
   const my = useMotionValue(0);
   const bx = useSpring(mx, { stiffness: 400, damping: 30 });
@@ -277,7 +289,7 @@ function CarouselCard({ product, offset, gap, step, onSelect }: { product: Produ
     <motion.button
       type="button"
       onClick={onSelect}
-      aria-label={`Try on ${product.name}`}
+      aria-label={t('home.fitting.tryOn', { name: product.name })}
       className="glass absolute left-1/2 top-1/2 z-20 flex w-[190px] cursor-none flex-col items-center overflow-hidden rounded-[22px] p-4 pb-5 text-center !bg-white/35"
       initial={{ opacity: 0, x: `calc(-50% + ${x * 1.2}px)`, y: '-50%', scale: scale * 0.9 }}
       animate={{
@@ -308,14 +320,17 @@ function CarouselCard({ product, offset, gap, step, onSelect }: { product: Produ
       <AnimatePresence>
         {hover && (
           <motion.span
-            className="pointer-events-none absolute left-0 top-0 flex h-[72px] w-[72px] items-center justify-center rounded-full bg-white text-[11px] font-bold tracking-[0.08em] text-ink shadow-[0_10px_30px_-8px_rgba(0,0,0,.35)]"
+            className={cn(
+              'pointer-events-none absolute left-0 top-0 flex h-[72px] w-[72px] items-center justify-center rounded-full bg-white text-center text-[11px] font-bold text-ink shadow-[0_10px_30px_-8px_rgba(0,0,0,.35)]',
+              locale === 'km' ? 'leading-snug' : 'tracking-[0.08em]',
+            )}
             style={{ x: bx, y: by, translateX: '-50%', translateY: '-50%' }}
             initial={{ scale: 0, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 500, damping: 28 }}
           >
-            TRY ON
+            {t('home.fitting.tryOnBadge')}
           </motion.span>
         )}
       </AnimatePresence>

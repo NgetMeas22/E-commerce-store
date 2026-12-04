@@ -1,19 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
-import { Copy, Download, KeyRound, Laptop, LogOut, ShieldAlert, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, Copy, Download, KeyRound, Laptop, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { api, ApiError, errorMessage } from '@/lib/api';
+import type { Locale, Translate } from '@/lib/i18n';
 import { passwordProblem } from '@/lib/password';
 import type { User } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { PasswordStrength } from '@/components/account/PasswordStrength';
 import { SignOutButton } from '@/components/account/SignOutButton';
-import { ConfirmDialog } from '@/components/admin/AdminKit';
+import { TwoFactorRequired } from '@/components/account/TwoFactorSteps';
+import { rich } from '@/components/account/rich';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Badge, Reveal, Skeleton } from '@/components/ui/Misc';
@@ -22,12 +26,14 @@ import { Modal } from '@/components/ui/Overlay';
 type SessionRow = { id: string; device: string | null; ip: string | null; createdAt: string; lastUsedAt: string; current: boolean };
 type TwoFactorStatus = { enabled: boolean; required: boolean; backupCodesRemaining: number };
 
-const ago = (d: string) => {
+const dateLocale = (locale: Locale) => (locale === 'km' ? 'km-KH' : 'en-US');
+
+const ago = (d: string, t: Translate, locale: Locale) => {
   const mins = Math.round((Date.now() - new Date(d).getTime()) / 60000);
-  if (mins < 2) return 'Active now';
-  if (mins < 60) return `${mins} minutes ago`;
-  if (mins < 48 * 60) return `${Math.round(mins / 60)} hours ago`;
-  return new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+  if (mins < 2) return t('account.activeNow');
+  if (mins < 60) return t('account.minutesAgo', { count: mins });
+  if (mins < 48 * 60) return t('account.hoursAgo', { count: Math.round(mins / 60) });
+  return new Date(d).toLocaleDateString(dateLocale(locale), { day: 'numeric', month: 'short' });
 };
 
 export default function SecurityPage() {
@@ -39,6 +45,7 @@ export default function SecurityPage() {
 }
 
 function Security() {
+  // The proxy and the admin layout send super admins here (`?setup=2fa`) until two-step verification is on.
   const setupFirst = useSearchParams().get('setup') === '2fa';
   return (
     <div className="space-y-6 pb-10">
@@ -53,6 +60,7 @@ function Security() {
 
 function PasswordPanel() {
   const { user } = useAuth();
+  const t = useT();
   const [values, setValues] = useState({ current: '', next: '', confirm: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -60,16 +68,16 @@ function PasswordPanel() {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const problem = passwordProblem(values.next, { email: user?.email, name: user?.name });
-    if (!values.current) return setErrors({ current: 'Enter your current password' });
-    if (problem || !values.next) return setErrors({ next: problem ?? 'Choose a new password' });
-    if (values.next !== values.confirm) return setErrors({ confirm: 'Passwords don’t match' });
+    const problem = passwordProblem(values.next, { email: user?.email, name: user?.name }, t);
+    if (!values.current) return setErrors({ current: t('account.errCurrentPassword') });
+    if (problem || !values.next) return setErrors({ next: problem ?? t('account.errNewPassword') });
+    if (values.next !== values.confirm) return setErrors({ confirm: t('account.errMismatch') });
     setBusy(true);
     setErrors({});
     try {
       await api('/auth/me', { method: 'PATCH', body: { currentPassword: values.current, newPassword: values.next } });
       setValues({ current: '', next: '', confirm: '' });
-      toast.success('Password changed. Your other devices were signed out.');
+      toast.success(t('account.passwordChanged'));
       window.dispatchEvent(new Event('krama:sessions-changed'));
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fields).length) setErrors({ current: err.fields.currentPassword ?? '', next: err.fields.newPassword ?? '' });
@@ -80,19 +88,19 @@ function PasswordPanel() {
   };
 
   return (
-    <Reveal className="rounded-[var(--radius-panel)] bg-white/60 p-6 sm:p-8">
-      <h2 className="text-xl font-semibold tracking-tight">Password</h2>
-      <p className="mt-1 text-[14px] text-stone">Changing it signs you out on every other device.</p>
-      <form onSubmit={save} noValidate className="mt-6 grid gap-3 sm:grid-cols-3">
-        <Field label="Current password" type="password" autoComplete="current-password" value={values.current} onChange={set('current')} error={errors.current || undefined} />
+    <Reveal className="rounded-[var(--radius-panel)] bg-white/60 p-5 sm:p-8">
+      <h2 className="text-xl font-semibold tracking-tight">{t('account.password')}</h2>
+      <p className="mt-1 text-[14px] text-stone">{t('account.passwordBody')}</p>
+      <form onSubmit={save} noValidate className="mt-6 grid gap-3 lg:grid-cols-3">
+        <Field label={t('account.currentPassword')} type="password" autoComplete="current-password" value={values.current} onChange={set('current')} error={errors.current || undefined} />
         <div>
-          <Field label="New password" type="password" autoComplete="new-password" value={values.next} onChange={set('next')} error={errors.next || undefined} />
+          <Field label={t('account.newPassword')} type="password" autoComplete="new-password" value={values.next} onChange={set('next')} error={errors.next || undefined} />
           <PasswordStrength password={values.next} email={user?.email} name={user?.name} className="mt-2" />
         </div>
-        <Field label="Confirm new password" type="password" autoComplete="new-password" value={values.confirm} onChange={set('confirm')} error={errors.confirm} />
-        <div className="sm:col-span-3">
-          <Button type="submit" variant="outline" loading={busy}>
-            Change password
+        <Field label={t('account.confirmNewPassword')} type="password" autoComplete="new-password" value={values.confirm} onChange={set('confirm')} error={errors.confirm} />
+        <div className="lg:col-span-3">
+          <Button type="submit" variant="outline" loading={busy} className="w-full sm:w-auto">
+            {t('account.changePassword')}
           </Button>
         </div>
       </form>
@@ -104,6 +112,7 @@ function PasswordPanel() {
 
 function TwoFactorPanel({ highlight }: { highlight: boolean }) {
   const { user, setUser } = useAuth();
+  const t = useT();
   const [status, setStatus] = useState<TwoFactorStatus | null>(null);
   const [setup, setSetup] = useState<{ qrDataUrl: string; secret: string } | null>(null);
   const [code, setCode] = useState('');
@@ -111,11 +120,21 @@ function TwoFactorPanel({ highlight }: { highlight: boolean }) {
   const [busy, setBusy] = useState(false);
   const [codes, setCodes] = useState<string[] | null>(null);
   const [dialog, setDialog] = useState<'disable' | 'regenerate' | null>(null);
+  const [justEnabled, setJustEnabled] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(false);
 
   const load = useCallback(() => api<TwoFactorStatus>('/auth/2fa').then(setStatus).catch(() => undefined), []);
   useEffect(() => {
     load();
   }, [load]);
+
+  // Sent here to set up two-step verification: bring the panel into view once it has loaded.
+  useEffect(() => {
+    if (!highlight || !status || scrolled.current) return;
+    scrolled.current = true;
+    if (!status.enabled) panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [highlight, status]);
 
   const start = async () => {
     setBusy(true);
@@ -138,6 +157,8 @@ function TwoFactorPanel({ highlight }: { highlight: boolean }) {
       setUser(r.user);
       setCodes(r.backupCodes);
       setSetup(null);
+      setJustEnabled(true);
+      setStatus((s) => s && { ...s, enabled: true, backupCodesRemaining: r.backupCodes.length });
       load();
     } catch (err) {
       setCodeError(errorMessage(err));
@@ -148,57 +169,92 @@ function TwoFactorPanel({ highlight }: { highlight: boolean }) {
 
   if (!status) return <Skeleton className="h-48" />;
 
+  const canAdmin = !!user?.permissions.includes('admin:access');
+  // Required for this role (super admin) and not on yet: explain why and what to do.
+  const explain = !status.enabled && (status.required || !!user?.twoFactorSetupRequired);
+  // Just finished the required setup: point straight back to the back office.
+  const showDone = status.enabled && status.required && canAdmin && (justEnabled || highlight);
+  const stepsDone = setup ? (code.length > 0 ? 2 : 1) : 0;
+
   return (
-    <Reveal className={cn('rounded-[var(--radius-panel)] p-6 transition-shadow sm:p-8', highlight && !status.enabled ? 'bg-white ring-2 ring-sage' : 'bg-white/60')}>
+    <Reveal className={cn('rounded-[var(--radius-panel)] p-5 transition-shadow sm:p-8', explain ? 'bg-white ring-2 ring-sage' : 'bg-white/60')}>
+      <div ref={panelRef} id="two-factor" className="scroll-mt-28" aria-hidden />
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-            Two-factor authentication {status.enabled ? <Badge tone="sage">On</Badge> : <Badge tone="warn">Off</Badge>}
+        <div className="min-w-0">
+          <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">
+            {t('account.tfaTitle')} {status.enabled ? <Badge tone="sage">{t('account.on')}</Badge> : <Badge tone="warn">{t('account.off')}</Badge>}
           </h2>
           <p className="mt-1 max-w-xl text-[14px] text-stone">
             {status.enabled
-              ? `Signing in needs a code from your authenticator app. ${status.backupCodesRemaining} backup code${status.backupCodesRemaining === 1 ? '' : 's'} left.`
-              : 'Protect your account with a 6-digit code from an app like Google Authenticator, Microsoft Authenticator or 1Password.'}
+              ? t(status.backupCodesRemaining === 1 ? 'account.tfaOnBodyOne' : 'account.tfaOnBody', { count: status.backupCodesRemaining })
+              : t('account.tfaOffBody')}
           </p>
         </div>
         {status.enabled && user?.twoFactorRequired === false && (
           <Button size="sm" variant="outline" onClick={() => setDialog('disable')}>
-            Turn off
+            {t('account.turnOff')}
           </Button>
         )}
       </div>
 
-      {highlight && !status.enabled && (
-        <p className="mt-4 flex gap-2 rounded-2xl bg-ink px-4 py-3 text-[13px] text-paper">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-tag" /> Your role requires two-factor authentication before you can open the back office.
-        </p>
+      {explain && (
+        <TwoFactorRequired done={stepsDone} className="mt-5">
+          {!setup && (
+            <Button variant="light" className="mt-5 w-full sm:w-auto" onClick={start} loading={busy}>
+              <ShieldCheck className="h-4 w-4" /> {t('account.setUpTfa')}
+            </Button>
+          )}
+        </TwoFactorRequired>
       )}
+
+      <AnimatePresence>
+        {showDone && (
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            role="status"
+            className="mt-5 flex flex-wrap items-center gap-4 rounded-[var(--radius-card)] bg-sage/15 p-5"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sage text-white">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1 basis-52">
+              <p className="font-semibold">{t('account.tfaDoneTitle')}</p>
+              <p className="text-[14px] text-stone">{t('account.tfaDoneBody')}</p>
+            </div>
+            <ButtonLink href="/admin" className="w-full sm:w-auto">
+              {t('account.openBackOffice')} <ArrowRight className="h-4 w-4" />
+            </ButtonLink>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {status.enabled ? (
         <div className="mt-5 flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => setDialog('regenerate')}>
-            <KeyRound className="h-4 w-4" /> New backup codes
+            <KeyRound className="h-4 w-4" /> {t('account.newBackupCodes')}
           </Button>
-          {user?.permissions.includes('admin:access') && (
+          {canAdmin && !showDone && (
             <ButtonLink href="/admin" size="sm">
-              Go to the back office
+              {t('account.goToBackOffice')}
             </ButtonLink>
           )}
         </div>
       ) : setup ? (
-        <div className="mt-6 grid gap-6 md:grid-cols-[220px_1fr]">
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mt-6 grid gap-6 md:grid-cols-[220px_1fr]">
           {/* eslint-disable-next-line @next/next/no-img-element -- generated QR as a data URL */}
-          <img src={setup.qrDataUrl} alt="QR code for your authenticator app" width={220} height={220} className="rounded-2xl bg-white p-2" />
-          <form onSubmit={enable} noValidate className="space-y-3">
+          <img src={setup.qrDataUrl} alt={t('account.qrAlt')} width={220} height={220} className="mx-auto h-auto w-full max-w-[220px] rounded-2xl bg-white p-2 md:mx-0" />
+          <form onSubmit={enable} noValidate className="min-w-0 space-y-3">
             <ol className="list-decimal space-y-1.5 pl-5 text-[14px] text-ink-soft">
-              <li>Open your authenticator app and scan the QR code.</li>
+              <li>{t('account.setupScan')}</li>
               <li>
-                Can’t scan? Enter this key: <code className="block break-all pt-1 font-mono text-[13px] tracking-wider text-ink">{setup.secret.match(/.{1,4}/g)?.join(' ')}</code>
+                {t('account.setupKey')} <code className="block break-all pt-1 font-mono text-[13px] tracking-wider text-ink">{setup.secret.match(/.{1,4}/g)?.join(' ')}</code>
               </li>
-              <li>Type the 6-digit code it shows.</li>
+              <li>{t('account.setupType')}</li>
             </ol>
             <Field
-              label="6-digit code"
+              label={t('account.sixDigitCode')}
               inputMode="numeric"
               autoComplete="one-time-code"
               value={code}
@@ -206,19 +262,21 @@ function TwoFactorPanel({ highlight }: { highlight: boolean }) {
               error={codeError ?? undefined}
             />
             <div className="flex gap-2">
-              <Button type="submit" loading={busy} disabled={code.length !== 6}>
-                Turn on
+              <Button type="submit" loading={busy} disabled={code.length !== 6} className="flex-1 sm:flex-none">
+                {t('account.turnOn')}
               </Button>
               <Button type="button" variant="ghost" onClick={() => setSetup(null)}>
-                Cancel
+                {t('cancel')}
               </Button>
             </div>
           </form>
-        </div>
+        </motion.div>
       ) : (
-        <Button className="mt-5" onClick={start} loading={busy}>
-          <ShieldCheck className="h-4 w-4" /> Set up two-factor
-        </Button>
+        !explain && (
+          <Button className="mt-5" onClick={start} loading={busy}>
+            <ShieldCheck className="h-4 w-4" /> {t('account.setUpTfa')}
+          </Button>
+        )
       )}
 
       <BackupCodes codes={codes} onClose={() => setCodes(null)} />
@@ -237,36 +295,37 @@ function TwoFactorPanel({ highlight }: { highlight: boolean }) {
 }
 
 function BackupCodes({ codes, onClose }: { codes: string[] | null; onClose: () => void }) {
-  const text = codes ? `KRAMA backup codes\nEach code works once. Keep them somewhere safe.\n\n${codes.join('\n')}\n` : '';
+  const t = useT();
+  const text = codes ? `${t('account.backupFileTitle')}\n${t('account.backupFileNote')}\n\n${codes.join('\n')}\n` : '';
   return (
-    <Modal open={!!codes} onClose={onClose} label="Backup codes" className="max-w-md p-7">
-      <h3 className="text-xl font-semibold tracking-tight">Save your backup codes</h3>
-      <p className="mt-2 text-[14px] text-stone">If you lose your phone, each of these codes signs you in once. This is the only time they’re shown.</p>
-      <ul className="mt-5 grid grid-cols-2 gap-2 rounded-2xl bg-paper p-4 font-mono text-[15px] tracking-wider">
+    <Modal open={!!codes} onClose={onClose} label={t('account.backupCodes')} className="max-w-md p-6 sm:p-7">
+      <h3 className="pr-10 text-xl font-semibold tracking-tight">{t('account.saveBackupTitle')}</h3>
+      <p className="mt-2 text-[14px] text-stone">{t('account.saveBackupBody')}</p>
+      <ul className="mt-5 grid grid-cols-2 gap-2 rounded-2xl bg-paper p-4 font-mono text-[14px] tracking-wider sm:text-[15px]">
         {codes?.map((c) => <li key={c}>{c}</li>)}
       </ul>
       <div className="mt-5 flex flex-wrap gap-2">
         <Button
           variant="outline"
           size="sm"
-          onClick={() => navigator.clipboard.writeText(text).then(() => toast.success('Copied'), () => toast.error('Copy failed'))}
+          onClick={() => navigator.clipboard.writeText(text).then(() => toast.success(t('account.copied')), () => toast.error(t('account.copyFailed')))}
         >
-          <Copy className="h-4 w-4" /> Copy
+          <Copy className="h-4 w-4" /> {t('account.copy')}
         </Button>
         <Button
           variant="outline"
           size="sm"
           onClick={() => {
-            const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+            const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
             const a = Object.assign(document.createElement('a'), { href: url, download: 'krama-backup-codes.txt' });
             a.click();
             URL.revokeObjectURL(url);
           }}
         >
-          <Download className="h-4 w-4" /> Download
+          <Download className="h-4 w-4" /> {t('account.download')}
         </Button>
-        <Button size="sm" className="ml-auto" onClick={onClose}>
-          I’ve saved them
+        <Button size="sm" className="w-full sm:ml-auto sm:w-auto" onClick={onClose}>
+          {t('account.savedThem')}
         </Button>
       </div>
     </Modal>
@@ -282,6 +341,7 @@ function TwoFactorDialog({
   onClose: () => void;
   onDone: (r: { user?: User; backupCodes?: string[] }) => void;
 }) {
+  const t = useT();
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -302,7 +362,7 @@ function TwoFactorDialog({
           ? await api<{ user: User }>('/auth/2fa/disable', { method: 'POST', body: { password, ...proof } })
           : await api<{ backupCodes: string[] }>('/auth/2fa/backup-codes', { method: 'POST', body: proof }),
       );
-      toast.success(mode === 'disable' ? 'Two-factor authentication is off' : 'New backup codes created. The old ones no longer work.');
+      toast.success(mode === 'disable' ? t('account.tfaOffToast') : t('account.backupRegenerated'));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -313,17 +373,17 @@ function TwoFactorDialog({
   return (
     <ConfirmDialog
       open={!!mode}
-      title={mode === 'disable' ? 'Turn off two-factor?' : 'Create new backup codes?'}
-      body={mode === 'disable' ? 'Your account will only be protected by your password.' : 'Your current backup codes will stop working.'}
-      confirmLabel={mode === 'disable' ? 'Turn off' : 'Create codes'}
+      title={mode === 'disable' ? t('account.tfaOffConfirmTitle') : t('account.regenTitle')}
+      body={mode === 'disable' ? t('account.tfaOffConfirmBody') : t('account.regenBody')}
+      confirmLabel={mode === 'disable' ? t('account.turnOff') : t('account.createCodes')}
       tone={mode === 'disable' ? 'danger' : 'primary'}
       loading={busy}
       onConfirm={submit}
       onClose={onClose}
     >
       <div className="mt-4 space-y-3">
-        {mode === 'disable' && <Field label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
-        <Field label="Authenticator or backup code" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.trim())} error={error ?? undefined} />
+        {mode === 'disable' && <Field label={t('account.password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+        <Field label={t('account.authOrBackupCode')} autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.trim())} error={error ?? undefined} />
       </div>
     </ConfirmDialog>
   );
@@ -333,6 +393,7 @@ function TwoFactorDialog({
 
 function SessionsPanel() {
   const { logout, logoutEverywhere } = useAuth();
+  const { t, locale } = useLocale();
   const router = useRouter();
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
@@ -354,7 +415,7 @@ function SessionsPanel() {
     try {
       await api(`/auth/sessions/${s.id}`, { method: 'DELETE' });
       setSessions((list) => list?.filter((x) => x.id !== s.id) ?? null);
-      toast.success(`Signed out ${s.device ?? 'that device'}`, { description: 'That device will need to sign in again.' });
+      toast.success(t('account.signedOutDevice', { device: s.device ?? t('account.thatDevice') }), { description: t('account.signedOutDeviceBody') });
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -364,7 +425,7 @@ function SessionsPanel() {
     setBusy(true);
     try {
       await logoutEverywhere();
-      toast.success('Signed out on every device', { description: 'Sign in again on the devices you still use.' });
+      toast.success(t('account.signedOutAll'), { description: t('account.signedOutAllBody') });
       router.push('/login');
     } catch (e) {
       toast.error(errorMessage(e));
@@ -373,14 +434,14 @@ function SessionsPanel() {
   };
 
   return (
-    <Reveal delay={0.08} className="rounded-[var(--radius-panel)] bg-white/60 p-6 sm:p-8">
+    <Reveal delay={0.08} className="rounded-[var(--radius-panel)] bg-white/60 p-5 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight">Where you’re signed in</h2>
-          <p className="mt-1 text-[14px] text-stone">Don’t recognise a device? Sign it out and change your password.</p>
+        <div className="min-w-0 basis-64 flex-1">
+          <h2 className="text-xl font-semibold tracking-tight">{t('account.whereSignedIn')}</h2>
+          <p className="mt-1 text-[14px] text-stone">{t('account.whereSignedInBody')}</p>
         </div>
         <Button size="sm" variant="outline" onClick={() => setConfirmAll(true)}>
-          <LogOut className="h-4 w-4" /> Sign out of all devices
+          <LogOut className="h-4 w-4" /> {t('account.signOutAll')}
         </Button>
       </div>
       {!sessions ? (
@@ -389,24 +450,25 @@ function SessionsPanel() {
         <ul className="mt-5 divide-y divide-ink/5">
           <AnimatePresence initial={false}>
             {sessions.map((s) => (
-              <motion.li key={s.id} layout exit={{ opacity: 0, x: 40 }} className="flex items-center gap-4 py-3">
+              <motion.li key={s.id} layout exit={{ opacity: 0, x: 40 }} className="flex items-center gap-3 py-3 sm:gap-4">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/80">
                   {/iPhone|iPad|Android/.test(s.device ?? '') ? <Smartphone className="h-5 w-5 text-stone" /> : <Laptop className="h-5 w-5 text-stone" />}
                 </span>
                 <span className="min-w-0 flex-1 text-[14px]">
-                  <span className="flex items-center gap-2 font-medium">
-                    {s.device ?? 'Unknown device'} {s.current && <Badge tone="sage">This device</Badge>}
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 break-words font-medium">
+                    {s.device ?? t('account.unknownDevice')} {s.current && <Badge tone="sage">{t('account.thisDevice')}</Badge>}
                   </span>
                   <span className="text-[12px] text-stone">
-                    {s.current ? 'Active now' : ago(s.lastUsedAt)}
-                    {s.ip && ` · ${s.ip.replace(/^::ffff:/, '')}`} · signed in {new Date(s.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}
+                    {s.current ? t('account.activeNow') : ago(s.lastUsedAt, t, locale)}
+                    {s.ip && ` · ${s.ip.replace(/^::ffff:/, '')}`} ·{' '}
+                    {t('account.signedInOn', { date: new Date(s.createdAt).toLocaleDateString(dateLocale(locale), { day: 'numeric', month: 'short' }) })}
                   </span>
                 </span>
                 {s.current ? (
-                  <SignOutButton className="inline-flex h-9 items-center rounded-full px-4 text-[13px] font-medium hover:bg-black/5">Sign out</SignOutButton>
+                  <SignOutButton className="inline-flex h-9 shrink-0 items-center rounded-full px-3 text-[13px] font-medium hover:bg-black/5 sm:px-4">{t('signOut')}</SignOutButton>
                 ) : (
-                  <Button size="sm" variant="ghost" onClick={() => revoke(s)}>
-                    Revoke
+                  <Button size="sm" variant="ghost" onClick={() => revoke(s)} className="shrink-0">
+                    {t('account.revoke')}
                   </Button>
                 )}
               </motion.li>
@@ -416,20 +478,22 @@ function SessionsPanel() {
       )}
       <ConfirmDialog
         open={confirmAll}
-        title="Sign out of all devices?"
-        body="Every session ends, including this one. You’ll need to sign in again everywhere."
-        confirmLabel="Sign out everywhere"
+        title={t('account.signOutAllTitle')}
+        body={t('account.signOutAllBody')}
+        confirmLabel={t('account.signOutEverywhere')}
         tone="danger"
         loading={busy}
         onConfirm={everywhere}
         onClose={() => setConfirmAll(false)}
       />
       <p className="mt-4 text-[12px] text-stone">
-        Forgot your password?{' '}
-        <Link href="/forgot-password" className="underline underline-offset-2">
-          Reset it by email
-        </Link>
-        .
+        {rich(t('account.forgotPrompt'), {
+          link: (
+            <Link href="/forgot-password" className="underline underline-offset-2">
+              {t('account.resetByEmail')}
+            </Link>
+          ),
+        })}
       </p>
     </Reveal>
   );

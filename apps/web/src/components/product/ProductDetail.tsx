@@ -17,11 +17,15 @@ import { Button } from '@/components/ui/Button';
 import { Badge, Price, Rating, SplitText } from '@/components/ui/Misc';
 import { QuantityStepper, SizePills, Swatches } from '@/components/ui/Selectors';
 import { Modal } from '@/components/ui/Overlay';
+import { useT } from '@/components/providers/LocaleProvider';
+import { categoryName } from '@/lib/i18n';
+import { sizeLabel } from '@/components/shop/labels';
 
 export function ProductDetail({ product, related }: { product: Product; related: ProductListItem[] }) {
   const params = useSearchParams();
   const router = useRouter();
   const bag = useBag();
+  const t = useT();
   const initialColor =
     product.colors.find((c) => c.name === params.get('color'))?.name ?? product.colors.find((c) => c.inStock)?.name ?? product.colors[0]!.name;
   const [color, setColor] = useState(initialColor);
@@ -59,35 +63,38 @@ export function ProductDetail({ product, related }: { product: Product; related:
     await bag.add(variant.id, qty, { from: stageRef.current, art: product.art, color: hex, image: photo?.url, productName: product.name });
   };
 
+  const category = categoryName(t, product.category.slug, product.category.name);
+  const label = t('shop.nameInColor', { name: product.name, color });
+
   const stockNote = variant
     ? variant.stock === 0
-      ? { tone: 'text-danger', text: 'Sold out in this size' }
+      ? { tone: 'text-danger', text: t('sizeSoldOut') }
       : variant.stock <= 3
-        ? { tone: 'text-danger', text: `Only ${variant.stock} left — order soon` }
-        : { tone: 'text-success', text: 'In stock, ships in 1–2 business days' }
+        ? { tone: 'text-danger', text: t('shop.lowStock', { count: variant.stock }) }
+        : { tone: 'text-success', text: t('shop.inStockShips') }
     : null;
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 pt-24 sm:px-8 md:pt-28">
-      <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-1.5 text-[12px] text-stone">
-        <Link href="/shop" className="hover:text-ink">
-          Shop
+      <nav aria-label={t('shop.breadcrumb')} className="mb-5 flex min-w-0 items-center gap-1.5 text-[12px] text-stone">
+        <Link href="/shop" className="shrink-0 py-1 hover:text-ink">
+          {t('shop')}
         </Link>
-        <ChevronRight className="h-3 w-3" />
-        <Link href={`/category/${product.category.slug}`} className="hover:text-ink">
-          {product.category.name}
+        <ChevronRight className="h-3 w-3 shrink-0" />
+        <Link href={`/category/${product.category.slug}`} className="shrink-0 py-1 hover:text-ink">
+          {category}
         </Link>
-        <ChevronRight className="h-3 w-3" />
-        <span className="text-ink">{product.name}</span>
+        <ChevronRight className="h-3 w-3 shrink-0" />
+        <span className="min-w-0 truncate text-ink">{product.name}</span>
       </nav>
 
       <div className="grid gap-8 lg:grid-cols-[1.25fr_1fr] lg:gap-14">
         {/* Gallery */}
         <div className="lg:sticky lg:top-24 lg:self-start">
-          <ZoomStage ref={stageRef} product={product} color={color} hex={hex} image={photo} label={`${product.name} in ${color}`}>
+          <ZoomStage ref={stageRef} product={product} color={color} hex={hex} image={photo} label={label}>
             <div className="pointer-events-none absolute left-4 top-4 z-10 flex gap-1.5">
-              {product.isNew && <Badge>New</Badge>}
-              {product.compareAtCents && <Badge tone="sale">Save {formatPrice(product.compareAtCents - product.priceCents, { compact: true })}</Badge>}
+              {product.isNew && <Badge>{t('new')}</Badge>}
+              {product.compareAtCents && <Badge tone="sale">{t('shop.saveAmount', { amount: formatPrice(product.compareAtCents - product.priceCents, { compact: true }) })}</Badge>}
             </div>
           </ZoomStage>
           {gallery.length > 1 ? (
@@ -97,7 +104,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
                 <button
                   key={img.id}
                   onClick={() => setPhotoIndex(i)}
-                  aria-label={`Show photo ${i + 1} of ${gallery.length}`}
+                  aria-label={t('shop.showPhoto', { index: i + 1, total: gallery.length })}
                   aria-pressed={img.id === photo?.id}
                   className={cn('shrink-0 rounded-2xl transition', img.id === photo?.id ? 'ring-2 ring-ink ring-offset-2 ring-offset-paper' : 'opacity-70 hover:opacity-100')}
                 >
@@ -112,7 +119,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
               <button
                 key={c.name}
                 onClick={() => setColor(c.name)}
-                aria-label={`Show ${c.name}`}
+                aria-label={t('shop.showColour', { color: c.name })}
                 aria-pressed={c.name === color}
                 className={cn(
                   'relative h-24 w-20 shrink-0 overflow-hidden rounded-2xl bg-paper-deep transition',
@@ -129,7 +136,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
 
         {/* Buy panel */}
         <div className="pb-10">
-          <p className="eyebrow text-stone">{product.category.name}</p>
+          <p className="eyebrow text-stone">{category}</p>
           <h1 className="mt-2 text-[clamp(34px,4.2vw,56px)] font-semibold leading-[0.98] tracking-[-0.045em]">
             <SplitText text={product.name} />
           </h1>
@@ -141,7 +148,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
 
           <div className="mt-8">
             <p className="mb-3 text-[13px]">
-              Colour · <span className="font-semibold">{color}</span>
+              {t('colour')} · <span className="font-semibold">{color}</span>
             </p>
             <Swatches colors={product.colors} value={color} onChange={setColor} layoutId="pdp-swatch" />
           </div>
@@ -149,11 +156,11 @@ export function ProductDetail({ product, related }: { product: Product; related:
           <div className="mt-7">
             <div className="mb-3 flex items-center justify-between">
               <p className={cn('text-[13px] transition-colors', sizeError && !size && 'text-danger')}>
-                {sizeError && !size ? 'Please choose a size' : 'Size'}
+                {sizeError && !size ? t('shop.pleaseChooseSize') : t('size')}
               </p>
               {product.sizes.length > 1 && (
-                <button onClick={() => setGuideOpen(true)} className="flex items-center gap-1.5 text-[12px] text-stone underline-offset-2 hover:text-ink hover:underline">
-                  <Ruler className="h-3.5 w-3.5" /> Size guide
+                <button onClick={() => setGuideOpen(true)} className="-my-1.5 flex items-center gap-1.5 py-1.5 text-[12px] text-stone underline-offset-2 hover:text-ink hover:underline">
+                  <Ruler className="h-3.5 w-3.5" /> {t('shop.sizeGuide')}
                 </button>
               )}
             </div>
@@ -179,22 +186,27 @@ export function ProductDetail({ product, related }: { product: Product; related:
             </AnimatePresence>
           </div>
 
+          {/* Phones: quantity and heart share the first row, the add button takes the full width below. */}
           <div ref={buyRef} className="mt-8 flex flex-wrap items-center gap-2">
             <QuantityStepper value={qty} onChange={setQty} max={Math.max(1, Math.min(10, variant?.stock ?? 10))} />
-            <Button size="lg" className="min-w-[200px] flex-1" onClick={add} loading={variant ? bag.pending.has(variant.id) : false} disabled={!!variant && variant.stock === 0}>
-              <ShoppingBag className="h-4 w-4" /> Add to bag · {formatPrice(product.priceCents * qty, { compact: true })}
+            <Button
+              size="lg"
+              className="order-last grow basis-full sm:order-none sm:basis-0 sm:min-w-[200px]"
+              onClick={add}
+              loading={variant ? bag.pending.has(variant.id) : false}
+              disabled={!!variant && variant.stock === 0}
+            >
+              <ShoppingBag className="h-4 w-4" /> {t('shop.addToBagPrice', { price: formatPrice(product.priceCents * qty, { compact: true }) })}
             </Button>
-            <WishlistButton product={product} size="lg" />
+            <WishlistButton product={product} size="lg" className="ml-auto sm:ml-0" />
           </div>
           <AnimatePresence>
             {inBag && (
               <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
                 <p className="mt-3 flex items-center justify-between rounded-2xl bg-sage/15 px-4 py-3 text-[13px]">
-                  <span>
-                    {inBag.quantity} in your bag in this size.
-                  </span>
-                  <button onClick={() => router.push('/checkout')} className="font-semibold underline-offset-2 hover:underline">
-                    Checkout →
+                  <span>{t('shop.inYourBag', { count: inBag.quantity })}</span>
+                  <button onClick={() => router.push('/checkout')} className="shrink-0 font-semibold underline-offset-2 hover:underline">
+                    {t('shop.checkout')}
                   </button>
                 </p>
               </motion.div>
@@ -205,33 +217,33 @@ export function ProductDetail({ product, related }: { product: Product; related:
             <div className="flex items-start gap-3 rounded-2xl bg-white/60 p-4 text-[13px]">
               <Truck className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                <strong className="block font-semibold">Free shipping</strong>
-                <span className="text-stone">on orders over $150</span>
+                <strong className="block font-semibold">{t('shop.freeShipping')}</strong>
+                <span className="text-stone">{t('shop.freeShippingNote')}</span>
               </span>
             </div>
             <div className="flex items-start gap-3 rounded-2xl bg-white/60 p-4 text-[13px]">
               <RotateCcw className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                <strong className="block font-semibold">30-day returns</strong>
-                <span className="text-stone">free and easy</span>
+                <strong className="block font-semibold">{t('shop.returns')}</strong>
+                <span className="text-stone">{t('shop.returnsNote')}</span>
               </span>
             </div>
           </div>
 
           <div className="mt-8 border-t border-ink/10">
-            <Accordion title="Details" defaultOpen>
+            <Accordion title={t('shop.details')} defaultOpen>
               <ul className="list-disc space-y-1.5 pl-5">
                 {product.details.map((d) => (
                   <li key={d}>{d}</li>
                 ))}
               </ul>
             </Accordion>
-            <Accordion title="Material & care">
+            <Accordion title={t('shop.materialCare')}>
               <p>{product.material}.</p>
-              <p className="mt-2">Wash cold, inside out, with similar colours. Line dry in the shade. Cool iron if needed.</p>
+              <p className="mt-2">{t('shop.careText')}</p>
             </Accordion>
-            <Accordion title="Shipping & returns">
-              <p>Tracked delivery in 2–5 business days. Flat $8, free over $150. Return anything unworn within 30 days for a full refund.</p>
+            <Accordion title={t('shop.shippingReturns')}>
+              <p>{t('shop.shippingReturnsText')}</p>
             </Accordion>
           </div>
         </div>
@@ -240,7 +252,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
       {related.length > 0 && (
         <section className="mt-16 md:mt-24">
           <h2 className="text-[clamp(28px,3.6vw,44px)] font-semibold tracking-[-0.04em]">
-            <SplitText text="Complete the look" />
+            <SplitText text={t('shop.completeLook')} />
           </h2>
           <div className="mt-6 grid grid-cols-2 gap-x-3 gap-y-10 md:gap-x-5 lg:grid-cols-4">
             {related.slice(0, 4).map((p, i) => (
@@ -265,11 +277,11 @@ export function ProductDetail({ product, related }: { product: Product; related:
               <span className="block truncate text-[13px] font-semibold">{product.name}</span>
               <span className="text-[12px] text-stone">
                 {color}
-                {size ? ` · ${size}` : ''}
+                {size ? ` · ${sizeLabel(t, size)}` : ''}
               </span>
             </span>
             <Button size="sm" onClick={add} loading={variant ? bag.pending.has(variant.id) : false}>
-              {variant ? 'Add to bag' : 'Choose size'}
+              {variant ? t('shop.addToBag') : t('shop.chooseSize')}
             </Button>
           </motion.div>
         )}
@@ -284,6 +296,7 @@ export function ProductDetail({ product, related }: { product: Product; related:
 /** Product stage with cursor-following zoom (hover on desktop, tap to toggle on touch). */
 type StageProps = { product: Product; color: string; hex: string; image: ProductImage | null; label: string; children?: React.ReactNode };
 const ZoomStage = forwardRef<HTMLDivElement, StageProps>(function ZoomStage({ product, color, hex, image, label, children }, ref) {
+  const t = useT();
   const framed = !!image && !image.transparent;
   const [zoom, setZoom] = useState(false);
   const [origin, setOrigin] = useState('50% 50%');
@@ -314,7 +327,7 @@ const ZoomStage = forwardRef<HTMLDivElement, StageProps>(function ZoomStage({ pr
           </motion.div>
         </AnimatePresence>
       </motion.div>
-      <span className="glass pointer-events-none absolute bottom-4 right-4 rounded-full px-3 py-1.5 text-[11px] font-medium">{zoom ? 'Move to explore' : <><span className="pointer-coarse:hidden">Hover to zoom</span><span className="hidden pointer-coarse:inline">Tap to zoom</span></>}</span>
+      <span className="glass pointer-events-none absolute bottom-4 right-4 rounded-full px-3 py-1.5 text-[11px] font-medium">{zoom ? t('shop.zoomExplore') : <><span className="pointer-coarse:hidden">{t('shop.zoomHover')}</span><span className="hidden pointer-coarse:inline">{t('shop.zoomTap')}</span></>}</span>
     </div>
   );
 });
@@ -339,24 +352,25 @@ function Accordion({ title, children, defaultOpen }: { title: string; children: 
 }
 
 function SizeGuide({ open, onClose, sizes }: { open: boolean; onClose: () => void; sizes: string[] }) {
+  const t = useT();
   const apparel: Record<string, [string, string]> = { XS: ['86–91', '71–76'], S: ['91–97', '76–81'], M: ['97–102', '81–86'], L: ['102–109', '86–94'], XL: ['109–117', '94–102'] };
   const numeric = sizes.every((s) => /^\d+$/.test(s));
   return (
-    <Modal open={open} onClose={onClose} label="Size guide" className="max-w-lg p-7">
-      <h3 className="text-2xl font-semibold tracking-tight">Size guide</h3>
-      <p className="mt-1 text-[14px] text-stone">Measurements in centimetres. Between sizes? Size up for a relaxed fit.</p>
+    <Modal open={open} onClose={onClose} label={t('shop.sizeGuide')} className="max-w-lg p-6 sm:p-7">
+      <h3 className="pr-12 text-2xl font-semibold tracking-tight">{t('shop.sizeGuide')}</h3>
+      <p className="mt-1 text-[14px] text-stone">{t('shop.sizeGuideIntro')}</p>
       <table className="mt-6 w-full text-left text-[14px]">
         <thead className="text-stone">
           <tr className="border-b border-ink/10">
-            <th className="py-2 font-medium">Size</th>
-            <th className="py-2 font-medium">{numeric ? (Number(sizes[0]) > 36 ? 'EU' : 'Waist (in)') : 'Chest'}</th>
-            <th className="py-2 font-medium">{numeric ? (Number(sizes[0]) > 36 ? 'Foot length' : 'Waist (cm)') : 'Waist'}</th>
+            <th className="py-2 font-medium">{t('size')}</th>
+            <th className="py-2 font-medium">{numeric ? (Number(sizes[0]) > 36 ? t('shop.sizeGuide.eu') : t('shop.sizeGuide.waistIn')) : t('shop.sizeGuide.chest')}</th>
+            <th className="py-2 font-medium">{numeric ? (Number(sizes[0]) > 36 ? t('shop.sizeGuide.footLength') : t('shop.sizeGuide.waistCm')) : t('shop.sizeGuide.waist')}</th>
           </tr>
         </thead>
         <tbody>
           {sizes.map((s) => (
             <tr key={s} className="border-b border-ink/5">
-              <td className="py-2.5 font-medium">{s}</td>
+              <td className="py-2.5 font-medium">{sizeLabel(t, s)}</td>
               <td className="py-2.5">{numeric ? s : apparel[s]?.[0] ?? '—'}</td>
               <td className="py-2.5">{numeric ? (Number(s) > 36 ? `${(Number(s) * 0.667 - 1.5).toFixed(1)} cm` : `${Math.round(Number(s) * 2.54)}`) : apparel[s]?.[1] ?? '—'}</td>
             </tr>

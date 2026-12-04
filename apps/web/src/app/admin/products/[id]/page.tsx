@@ -21,7 +21,10 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { Field, SelectField } from '@/components/ui/Field';
 import { Skeleton } from '@/components/ui/Misc';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useLocale } from '@/components/providers/LocaleProvider';
 import { can } from '@/lib/types';
+import { categoryName } from '@/lib/i18n';
+import { plural } from '@/components/admin/AdminKit';
 
 const ARTS: ArtKind[] = ['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat', 'trousers', 'jeans', 'shorts', 'sneaker', 'runner', 'boot', 'tote', 'backpack', 'crossbody', 'watch', 'cap', 'beanie', 'sunglasses', 'belt'];
 type VariantRow = { color: string; colorHex: string; size: string; stock: number };
@@ -37,7 +40,7 @@ const IMPORT_QUEUE_KEY = 'krama.product-import-queue';
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 const textarea = 'w-full rounded-2xl border border-ink/10 bg-white/70 p-4 text-[15px] outline-none transition-[border-color,box-shadow] duration-200 hover:border-ink/25 focus:border-ink/50 focus:shadow-[0_0_0_4px_rgba(18,18,18,0.06)]';
 /** Panels lift a touch on hover. */
-const panel = 'rounded-[var(--radius-panel)] bg-white/60 p-6 transition-shadow duration-500 hover:shadow-[0_18px_44px_-30px_rgba(30,26,20,.35)]';
+const panel = 'rounded-[var(--radius-panel)] bg-white/60 p-4 transition-shadow duration-500 hover:shadow-[0_18px_44px_-30px_rgba(30,26,20,.35)] sm:p-6';
 
 /** Smoothly bring a field into view (through Lenis when it's running) and focus it. */
 function revealField(el: HTMLElement | null) {
@@ -61,6 +64,7 @@ function ProductEditor({ id }: { id: string }) {
   const isNew = id === 'new';
   const aiFirst = useSearchParams().get('ai') === '1';
   const router = useRouter();
+  const { t } = useLocale();
   const [form, setForm] = useState<Form | null>(isNew ? EMPTY : null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -131,11 +135,12 @@ function ProductEditor({ id }: { id: string }) {
       localStorage.setItem(IMPORT_QUEUE_KEY, JSON.stringify(queued));
       setQueuedItems(queued.length);
       setForm((f) => (f ? { ...f, photos: [{ assetId: next.id, url: next.url, blurDataUrl: next.blurDataUrl, transparent: next.transparent, color: null, alt: null }], variants: [{ ...PLACEHOLDER_VARIANT, color: next.suggestedColor.name, colorHex: next.suggestedColor.hex }] } : f));
-      toast.info(`Next item is ready. ${queued.length ? `${queued.length} more item${queued.length === 1 ? '' : 's'} will follow.` : 'This is the last item.'}`);
+      toast.info(`${t('admin.editor.queueNext')} ${queued.length ? plural(t, queued.length, 'admin.editor.queueMoreOne', 'admin.editor.queueMore') : t('admin.editor.queueLast')}`);
     } catch {
       localStorage.removeItem(IMPORT_QUEUE_KEY);
     }
-  }, [isNew]);
+    // `t` only changes with the language, which reloads the page.
+  }, [isNew, t]);
 
   if (!form) return <Skeleton className="h-[600px]" />;
   // Functional updates: uploads finish asynchronously and must not overwrite edits made meanwhile.
@@ -168,7 +173,7 @@ function ProductEditor({ id }: { id: string }) {
               }
             : f,
         );
-        toast.success(`${assets.length} items found. Create this product first; the other ${rest.length} are queued automatically.`);
+        toast.success(t('admin.editor.splitFound', { count: assets.length, rest: rest.length }));
         if (autoFill && aiEnabled) setAiTrigger(Date.now());
       }
       return;
@@ -243,13 +248,13 @@ function ProductEditor({ id }: { id: string }) {
   /** Plain-language checks before saving, shown on the fields themselves. */
   const check = (): Record<string, string> => {
     const e: Record<string, string> = {};
-    if (form.name.trim().length < 2) e.name = 'Give the product a name';
-    if (form.description.trim().length < 10) e.description = 'Write a short description (at least 10 characters)';
-    if (!form.price.trim() || Number.isNaN(Number(form.price)) || Number(form.price) < 0) e.priceCents = 'Set a price';
-    if (!form.categoryId) e.categoryId = 'Pick a category';
-    if (!form.variants.length) e.variants = 'Add at least one colour and size';
-    else if (form.variants.some((v) => !v.color.trim() || !v.size.trim())) e.variants = 'Every row needs a colour and a size';
-    if (form.photos.some((p) => p.working)) e.photos = 'Wait a moment: backgrounds are still being removed';
+    if (form.name.trim().length < 2) e.name = t('admin.editor.err.name');
+    if (form.description.trim().length < 10) e.description = t('admin.editor.err.description');
+    if (!form.price.trim() || Number.isNaN(Number(form.price)) || Number(form.price) < 0) e.priceCents = t('admin.editor.err.price');
+    if (!form.categoryId) e.categoryId = t('admin.editor.err.category');
+    if (!form.variants.length) e.variants = t('admin.editor.err.variants');
+    else if (form.variants.some((v) => !v.color.trim() || !v.size.trim())) e.variants = t('admin.editor.err.variantRow');
+    if (form.photos.some((p) => p.working)) e.photos = t('admin.editor.err.photosWorking');
     return e;
   };
 
@@ -261,7 +266,7 @@ function ProductEditor({ id }: { id: string }) {
       const first = Object.keys(problems)[0]!;
       revealField(first === 'name' ? nameRef.current : first === 'description' ? descRef.current : first === 'priceCents' ? priceRef.current : null);
       const canAi = aiEnabled && form.photos.length > 0 && (problems.name || problems.description);
-      toast.error(Object.values(problems)[0]!, canAi ? { action: { label: 'Fill with AI', onClick: () => setAiTrigger(Date.now()) } } : undefined);
+      toast.error(Object.values(problems)[0]!, canAi ? { action: { label: t('admin.editor.fillWithAi'), onClick: () => setAiTrigger(Date.now()) } } : undefined);
       return;
     }
     setSaving(true);
@@ -276,13 +281,13 @@ function ProductEditor({ id }: { id: string }) {
     try {
       if (isNew) {
         await api<{ product: ProductDetail }>('/admin/products', { method: 'POST', body });
-        toast.success('Product created');
+        toast.success(t('productCreated'));
         startRouteProgress();
         // Continue directly to the next separated item when a multi-product photo created a queue.
         router.push(queuedItems ? '/admin/products/new?queue=1' : '/admin/products');
       } else {
         await api(`/admin/products/${id}`, { method: 'PATCH', body });
-        toast.success('Product saved');
+        toast.success(t('admin.editor.saved'));
       }
     } catch (e) {
       if (e instanceof ApiError) {
@@ -302,7 +307,7 @@ function ProductEditor({ id }: { id: string }) {
   /** Duplicate found: add this upload's colours and photos to the existing product, then open it. */
   const addToExisting = async (match: SimilarProduct) => {
     if (!form.photos.length) {
-      toast.error('Add a photo first');
+      toast.error(t('admin.word.addPhotoFirst'));
       return;
     }
     try {
@@ -318,8 +323,8 @@ function ProductEditor({ id }: { id: string }) {
       const { colors, photos } = r.added;
       toast.success(
         colors.length
-          ? `Added ${colors.join(', ')} to ${match.name}. Set stock for the new sizes.`
-          : `Added ${photos} photo${photos === 1 ? '' : 's'} to ${match.name}`,
+          ? t('admin.editor.addedColours', { colors: colors.join(', '), name: match.name })
+          : t('admin.editor.addedPhotos', { photos: plural(t, photos, 'admin.count.photosOne', 'admin.count.photos'), name: match.name }),
       );
       startRouteProgress();
       router.push(`/admin/products/${match.id}`);
@@ -339,7 +344,7 @@ function ProductEditor({ id }: { id: string }) {
     setDeleting(true);
     try {
       const r = await api<{ archived?: boolean }>(`/admin/products/${id}`, { method: 'DELETE' });
-      toast.success(r.archived ? 'Product has orders, so it was archived instead' : 'Product deleted');
+      toast.success(t(r.archived ? 'admin.editor.archivedInstead' : 'admin.editor.deleted'));
       startRouteProgress();
       router.push('/admin/products');
     } catch (e) {
@@ -351,26 +356,28 @@ function ProductEditor({ id }: { id: string }) {
   return (
     <div>
       <Link href="/admin/products" className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-stone hover:text-ink">
-        <ArrowLeft className="h-4 w-4" /> Products
+        <ArrowLeft className="h-4 w-4" /> {t('admin.products.title')}
       </Link>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[clamp(28px,3.4vw,44px)] font-semibold leading-none tracking-[-0.04em]">{isNew ? (aiFirst ? 'Add with AI' : 'New product') : form.name}</h1>
-        <div className="flex gap-2">
+        <h1 className="min-w-0 break-words text-[clamp(26px,3.4vw,44px)] font-semibold leading-none tracking-[-0.04em]">
+          {isNew ? t(aiFirst ? 'admin.products.addWithAi' : 'admin.products.new') : form.name}
+        </h1>
+        <div className="flex flex-wrap gap-2">
           {canEdit && !isNew && (
             <>
               {form.active && (
                 <ButtonLink href={`/product/${form.slug}`} variant="ghost" target="_blank">
-                  <Eye className="h-4 w-4" /> View
+                  <Eye className="h-4 w-4" /> {t('admin.word.view')}
                 </ButtonLink>
               )}
               <Button variant="outline" onClick={() => setConfirmDelete(true)}>
-                <Trash2 className="h-4 w-4" /> Delete
+                <Trash2 className="h-4 w-4" /> {t('delete')}
               </Button>
             </>
           )}
           {canEdit && (
             <Button onClick={save} loading={saving}>
-              {isNew ? 'Create product' : 'Save changes'}
+              {t(isNew ? 'createProduct' : 'saveChanges')}
             </Button>
           )}
         </div>
@@ -378,12 +385,12 @@ function ProductEditor({ id }: { id: string }) {
 
       {isNew && queuedItems > 0 && (
         <p className="mt-4 rounded-2xl border border-sage/25 bg-sage/10 px-4 py-3 text-[13px] text-ink/80">
-          <strong>{queuedItems} item{queuedItems === 1 ? '' : 's'} queued.</strong> Save this product and the next separated item will open automatically. You only upload once.
+          <strong>{t('admin.editor.queued', { items: plural(t, queuedItems, 'admin.count.itemsOne', 'admin.count.items') })}</strong> {t('admin.editor.queuedBody')}
         </p>
       )}
 
       {!canEdit && (
-        <p className="mt-5 rounded-2xl bg-white/70 px-5 py-3 text-[14px] text-stone">You can view this product. Changing details, photos or prices needs an admin. Stock can be changed in Inventory.</p>
+        <p className="mt-5 rounded-2xl bg-white/70 px-5 py-3 text-[14px] text-stone">{t('admin.editor.readOnly')}</p>
       )}
 
       <AnimatePresence>
@@ -404,8 +411,8 @@ function ProductEditor({ id }: { id: string }) {
           {/* Photos + AI */}
           <section className={panel}>
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-lg font-semibold tracking-tight">Photos</h2>
-              <p className="text-[12px] text-stone">First photo is the cover</p>
+              <h2 className="text-lg font-semibold tracking-tight">{t('admin.editor.photos')}</h2>
+              <p className="text-right text-[12px] text-stone">{t('admin.editor.coverHint')}</p>
             </div>
             <div className="mt-4 grid items-start gap-4 lg:grid-cols-[1fr_280px]">
               <PhotoManager photos={form.photos} onChange={(photos) => patch({ photos })} colors={colours.map(([n]) => n)} onUploaded={onUploaded} disabled={!canEdit} cutout={cutoutEnabled} />
@@ -427,11 +434,11 @@ function ProductEditor({ id }: { id: string }) {
 
           {/* Details */}
           <section className={cn(panel, 'grid gap-3 sm:grid-cols-2')}>
-            <h2 className="text-lg font-semibold tracking-tight sm:col-span-2">Details</h2>
+            <h2 className="text-lg font-semibold tracking-tight sm:col-span-2">{t('admin.word.details')}</h2>
             <AiGlow token={glow('name')}>
               <Field
                 ref={nameRef}
-                label="Name"
+                label={t('admin.editor.name')}
                 value={form.name}
                 onChange={(e) => {
                   patch({ name: e.target.value, slug: isNew ? slugify(e.target.value) : form.slug });
@@ -445,7 +452,7 @@ function ProductEditor({ id }: { id: string }) {
               <AiGlow token={glow('slug')} delay={0.06}>
                 <Field
                   ref={slugRef}
-                  label="URL slug"
+                  label={t('admin.editor.slug')}
                   value={form.slug}
                   onChange={(e) => {
                     set('slug', e.target.value);
@@ -466,31 +473,31 @@ function ProductEditor({ id }: { id: string }) {
                   >
                     <Wand2 className="h-3.5 w-3.5 shrink-0 transition-transform duration-300 group-hover:-rotate-12" />
                     <span className="truncate">
-                      Use <code className="font-mono">{slugFix}</code>
+                      {t('admin.word.use')} <code className="font-mono">{slugFix}</code>
                     </span>
                   </motion.button>
                 )}
               </AnimatePresence>
             </div>
             <AiGlow token={glow('categoryId')} delay={0.12}>
-              <SelectField label="Category" value={form.categoryId} onChange={(e) => set('categoryId', e.target.value)} error={errors.categoryId}>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <SelectField label={t('admin.word.category')} value={form.categoryId} onChange={(e) => set('categoryId', e.target.value)} error={errors.categoryId}>
+                {categories.map((c) => <option key={c.id} value={c.id}>{categoryName(t, c.slug, c.name)}</option>)}
               </SelectField>
             </AiGlow>
             <AiGlow token={glow('art')} delay={0.18}>
-              <SelectField label="Fallback illustration (shown when there are no photos)" value={form.art} onChange={(e) => set('art', e.target.value)}>
-                {ARTS.map((a) => <option key={a}>{a}</option>)}
+              <SelectField label={t('admin.editor.fallbackArt')} value={form.art} onChange={(e) => set('art', e.target.value)}>
+                {ARTS.map((a) => <option key={a} value={a}>{t(`admin.art.${a}`)}</option>)}
               </SelectField>
             </AiGlow>
             <div className="sm:col-span-2">
-              <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="desc">Description</label>
+              <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="desc">{t('admin.word.description')}</label>
               <AiGlow token={glow('description')} delay={0.24}>
                 <textarea
                   ref={descRef}
                   id="desc"
                   rows={3}
                   value={form.description}
-                  placeholder="One short sentence: what it is and why it's good"
+                  placeholder={t('admin.editor.descPlaceholder')}
                   aria-invalid={!!errors.description || undefined}
                   onChange={(e) => {
                     set('description', e.target.value);
@@ -505,10 +512,10 @@ function ProductEditor({ id }: { id: string }) {
               </div>
             </div>
             <AiGlow token={glow('material')} delay={0.3} className="self-end">
-              <Field label="Material" value={form.material} onChange={(e) => set('material', e.target.value)} />
+              <Field label={t('admin.word.material')} value={form.material} onChange={(e) => set('material', e.target.value)} />
             </AiGlow>
             <div>
-              <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="details">Details (one per line, 3 is plenty)</label>
+              <label className="mb-1 block px-1 text-[12px] text-stone" htmlFor="details">{t('admin.editor.detailsLabel')}</label>
               <AiGlow token={glow('details')} delay={0.36}>
                 <textarea id="details" rows={3} value={form.details} onChange={(e) => set('details', e.target.value)} className={cn(textarea, 'block p-3 text-[14px]')} />
               </AiGlow>
@@ -517,7 +524,7 @@ function ProductEditor({ id }: { id: string }) {
               {(['active', 'featured', 'isNew'] as const).map((k) => (
                 <label key={k} className="flex items-center gap-2">
                   <input type="checkbox" className="h-4 w-4 accent-ink" checked={form[k]} onChange={(e) => set(k, e.target.checked)} />
-                  {k === 'isNew' ? 'Mark as new' : k === 'active' ? 'Visible in store' : 'Featured'}
+                  {t(k === 'isNew' ? 'admin.editor.markNew' : k === 'active' ? 'admin.editor.visible' : 'admin.word.featured')}
                 </label>
               ))}
             </div>
@@ -526,11 +533,11 @@ function ProductEditor({ id }: { id: string }) {
           {/* Pricing: always the owner's call */}
           <section className={cn(panel, 'grid gap-3 sm:grid-cols-2', needsPrice && !form.price && 'ring-2 ring-sage')}>
             <div className="sm:col-span-2">
-              <h2 className="text-lg font-semibold tracking-tight">Pricing</h2>
-              <p className="text-[12px] text-stone">{needsPrice && !form.price ? 'Last step: set your price.' : 'Always set by you, never by AI.'}</p>
+              <h2 className="text-lg font-semibold tracking-tight">{t('admin.editor.pricing')}</h2>
+              <p className="text-[12px] text-stone">{t(needsPrice && !form.price ? 'admin.editor.lastStep' : 'admin.editor.ownerSets')}</p>
             </div>
             <div className="sm:col-span-2 rounded-2xl border border-sage/25 bg-sage/10 px-4 py-3 text-[13px] text-ink/80">
-              <strong>You control money and quantity.</strong> AI can suggest the product name, category, colour and sizes, but it never chooses the selling price or stock quantity.
+              <strong>{t('admin.editor.youControl')}</strong> {t('admin.editor.youControlBody')}
             </div>
             {priceGuide && canEdit && (
               <PriceGuideHint
@@ -546,7 +553,7 @@ function ProductEditor({ id }: { id: string }) {
             <AiGlow token={priceToken}>
               <Field
                 ref={priceRef}
-                label="Price (USD)"
+                label={t('admin.editor.priceUsd')}
                 inputMode="decimal"
                 value={form.price}
                 onChange={(e) => {
@@ -556,31 +563,31 @@ function ProductEditor({ id }: { id: string }) {
                 error={errors.priceCents}
               />
             </AiGlow>
-            <Field label="Compare-at price (optional)" inputMode="decimal" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} hint="Shows the item as on sale" />
+            <Field label={t('admin.editor.compareAt')} inputMode="decimal" value={form.compareAt} onChange={(e) => set('compareAt', e.target.value)} hint={t('admin.editor.compareAtHint')} />
           </section>
 
           {/* Variants */}
           <section className={panel}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold tracking-tight">Colours, sizes & stock</h2>
-                <p className="mt-0.5 text-[12px] text-stone">One row = one colour + one size. Pick the colour circle, type the colour name, then enter how many pieces you have in Stock. New rows start at 0.</p>
+                <h2 className="text-lg font-semibold tracking-tight">{t('admin.editor.variants')}</h2>
+                <p className="mt-0.5 text-[12px] text-stone">{t('admin.editor.variantsHint')}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex h-9 items-center gap-2 rounded-full bg-white/80 pl-3 pr-1 text-[12px] text-stone">
-                  Set all stock to
-                  <input aria-label="Stock for every variant" type="number" min={0} value={bulkStock} onChange={(e) => setBulkStock(e.target.value)} className="h-7 w-16 rounded-full bg-paper px-2 text-[13px] text-ink outline-none" />
+                  {t('admin.editor.setAllStock')}
+                  <input aria-label={t('admin.editor.stockForAll')} type="number" min={0} value={bulkStock} onChange={(e) => setBulkStock(e.target.value)} className="h-7 w-16 rounded-full bg-paper px-2 text-[13px] text-ink outline-none" />
                   <button
                     type="button"
                     disabled={bulkStock === '' || Number(bulkStock) < 0}
                     onClick={() => setForm((f) => (f ? { ...f, variants: f.variants.map((v) => ({ ...v, stock: Math.floor(Number(bulkStock)) })) } : f))}
                     className="h-7 rounded-full bg-ink px-3 text-[12px] font-medium text-paper disabled:opacity-40"
                   >
-                    Apply
+                    {t('admin.editor.apply')}
                   </button>
                 </label>
                 <Button size="sm" variant="outline" onClick={() => set('variants', [...form.variants, { ...(form.variants.at(-1) ?? PLACEHOLDER_VARIANT), size: '', stock: 0 }])}>
-                  <Plus className="h-4 w-4" /> Add variant
+                  <Plus className="h-4 w-4" /> {t('admin.editor.addVariant')}
                 </Button>
               </div>
             </div>
@@ -590,27 +597,27 @@ function ProductEditor({ id }: { id: string }) {
                 <table className="w-full min-w-[560px] text-left text-[14px]">
                   <thead className="text-[12px] text-stone">
                     <tr>
-                      <th className="pb-2 font-medium">Colour</th>
-                      <th className="pb-2 font-medium">Hex</th>
-                      <th className="pb-2 font-medium">Size</th>
-                      <th className="pb-2 font-medium">Stock</th>
+                      <th className="pb-2 font-medium">{t('colour')}</th>
+                      <th className="pb-2 font-medium">{t('admin.editor.hex')}</th>
+                      <th className="pb-2 font-medium">{t('size')}</th>
+                      <th className="pb-2 font-medium">{t('stock')}</th>
                       <th />
                     </tr>
                   </thead>
                   <tbody>
                     {form.variants.map((v, i) => (
                       <tr key={i} className="border-t border-ink/5 transition-colors duration-200 hover:bg-white/50">
-                        <td className="py-1.5 pr-2"><input aria-label="Colour name" value={v.color} onChange={(e) => setVariant(i, { color: e.target.value })} className="h-10 w-full rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20" /></td>
+                        <td className="py-1.5 pr-2"><input aria-label={t('admin.editor.colourName')} value={v.color} onChange={(e) => setVariant(i, { color: e.target.value })} className="h-10 w-full rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20" /></td>
                         <td className="py-1.5 pr-2">
                           <span className="flex items-center gap-2">
-                            <input aria-label="Colour" type="color" value={v.colorHex} onChange={(e) => setVariant(i, { colorHex: e.target.value.toUpperCase() })} className="h-10 w-10 cursor-pointer rounded-xl border-0 bg-transparent" />
+                            <input aria-label={t('colour')} type="color" value={v.colorHex} onChange={(e) => setVariant(i, { colorHex: e.target.value.toUpperCase() })} className="h-10 w-10 cursor-pointer rounded-xl border-0 bg-transparent" />
                             <span className="font-mono text-[12px]">{v.colorHex}</span>
                           </span>
                         </td>
-                        <td className="py-1.5 pr-2"><input aria-label="Size" value={v.size} onChange={(e) => setVariant(i, { size: e.target.value })} className="h-10 w-20 rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20" /></td>
-                        <td className="py-1.5 pr-2"><input aria-label="Stock" type="number" min={0} value={v.stock} onChange={(e) => setVariant(i, { stock: Number(e.target.value) })} className={cn('h-10 w-24 rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20', v.stock === 0 && 'text-danger')} /></td>
+                        <td className="py-1.5 pr-2"><input aria-label={t('size')} value={v.size} onChange={(e) => setVariant(i, { size: e.target.value })} className="h-10 w-20 rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20" /></td>
+                        <td className="py-1.5 pr-2"><input aria-label={t('stock')} type="number" min={0} value={v.stock} onChange={(e) => setVariant(i, { stock: Number(e.target.value) })} className={cn('h-10 w-24 rounded-xl bg-white/80 px-3 outline-none focus:ring-2 focus:ring-ink/20', v.stock === 0 && 'text-danger')} /></td>
                         <td className="py-1.5 text-right">
-                          <button aria-label="Remove variant" onClick={() => set('variants', form.variants.filter((_, j) => j !== i))} className="rounded-full p-2 text-stone hover:bg-black/5 hover:text-danger">
+                          <button aria-label={t('admin.editor.removeVariant')} onClick={() => set('variants', form.variants.filter((_, j) => j !== i))} className="rounded-full p-2 text-stone hover:bg-black/5 hover:text-danger">
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </td>
@@ -625,30 +632,30 @@ function ProductEditor({ id }: { id: string }) {
 
         <aside className="xl:sticky xl:top-28 xl:self-start">
           <div className={panel}>
-            <p className="eyebrow text-stone">Live preview</p>
+            <p className="eyebrow text-stone">{t('admin.editor.livePreview')}</p>
             <div className={cn('group relative mt-3 aspect-[4/5] overflow-hidden rounded-2xl bg-paper-deep', !previewImages.length && 'p-6')}>
               <motion.div key={`${previewName}-${aiToken}`} className="h-full w-full" initial={{ opacity: 0.35 }} animate={{ opacity: 1 }} transition={{ duration: 0.45 }}>
                 <div className="h-full w-full transition-transform duration-700 ease-[var(--ease-out-expo)] group-hover:scale-[1.03]">
-                  <ProductMedia product={{ name: form.name || 'Product', art: form.art, images: previewImages }} color={previewName} hex={previewHex} sizes="300px" />
+                  <ProductMedia product={{ name: form.name || t('admin.word.product'), art: form.art, images: previewImages }} color={previewName} hex={previewHex} sizes="300px" />
                 </div>
               </motion.div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               {colours.map(([name, hex], i) => (
-                <button key={name + i} onClick={() => setPreview(i)} title={name} aria-label={`Preview ${name}`} className={`h-7 w-7 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.12)] ${i === preview % colours.length ? 'ring-2 ring-ink ring-offset-2' : ''}`} style={{ background: hex }} />
+                <button key={name + i} onClick={() => setPreview(i)} title={name} aria-label={t('admin.editor.previewColour', { name })} className={`h-7 w-7 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.12)] ${i === preview % colours.length ? 'ring-2 ring-ink ring-offset-2' : ''}`} style={{ background: hex }} />
               ))}
             </div>
-            <p className="mt-4 text-lg font-semibold">{form.name || 'Untitled product'}</p>
-            <p className="text-stone">{form.price && !Number.isNaN(Number(form.price)) ? formatPrice(Math.round(Number(form.price) * 100)) : 'No price yet'}</p>
+            <p className="mt-4 break-words text-lg font-semibold">{form.name || t('admin.editor.untitled')}</p>
+            <p className="text-stone">{form.price && !Number.isNaN(Number(form.price)) ? formatPrice(Math.round(Number(form.price) * 100)) : t('admin.editor.noPrice')}</p>
           </div>
         </aside>
       </div>
 
       <ConfirmDialog
         open={confirmDelete}
-        title={`Delete ${form.name}?`}
-        body="If this product appears in past orders it will be archived (hidden from the store) instead, so order history stays intact."
-        confirmLabel="Delete"
+        title={t('admin.editor.confirmDelete', { name: form.name })}
+        body={t('admin.editor.confirmDeleteBody')}
+        confirmLabel={t('delete')}
         tone="danger"
         loading={deleting}
         onConfirm={remove}

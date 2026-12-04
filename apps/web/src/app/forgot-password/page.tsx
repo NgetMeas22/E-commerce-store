@@ -4,11 +4,14 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { KeyRound, MailCheck } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
+import { useT } from '@/components/providers/LocaleProvider';
 import { AuthCard } from '@/components/account/AuthCard';
+import { rich } from '@/components/account/rich';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 
 export default function ForgotPasswordPage() {
+  const t = useT();
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -16,7 +19,7 @@ export default function ForgotPasswordPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('Enter a valid email address');
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(t('account.errEmail'));
     setBusy(true);
     setError(null);
     try {
@@ -33,37 +36,38 @@ export default function ForgotPasswordPage() {
     return (
       <AuthCard
         icon={<MailCheck className="h-6 w-6 text-sage-deep" />}
-        title="Check your email"
-        intro={
-          <>
-            If there’s an account for <strong className="text-ink">{email.trim()}</strong>, we’ve sent a link to reset the password. It works once, for 30 minutes.
-          </>
-        }
+        title={t('account.checkEmail')}
+        intro={rich(t('account.resetSent'), { email: <strong className="break-all text-ink">{email.trim()}</strong> })}
       >
         <p className="text-[13px] text-stone">
-          Nothing arrived? Check spam, or{' '}
-          <button type="button" onClick={() => setSent(false)} className="font-medium text-ink underline underline-offset-2">
-            try again
-          </button>
-          .
+          {rich(t('account.nothingArrived'), {
+            retry: (
+              <button type="button" onClick={() => setSent(false)} className="font-medium text-ink underline underline-offset-2">
+                {t('account.tryAgain')}
+              </button>
+            ),
+          })}
         </p>
       </AuthCard>
     );
   }
 
   return (
-    <AuthCard icon={<KeyRound className="h-6 w-6 text-sage-deep" />} title="Forgot password?" intro="Enter your email and we’ll send you a link to choose a new one.">
+    <AuthCard icon={<KeyRound className="h-6 w-6 text-sage-deep" />} title={t('account.forgotTitle')} intro={t('account.forgotIntro')}>
       <form onSubmit={submit} noValidate className="space-y-3">
-        <Field label="Email" type="email" autoComplete="email" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} error={error ?? undefined} />
+        <Field label={t('account.email')} type="email" autoComplete="email" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} error={error ?? undefined} />
         <Button type="submit" size="lg" className="w-full" loading={busy}>
-          Send reset link
+          {t('account.sendResetLink')}
         </Button>
       </form>
       <p className="mt-6 text-center text-[13px] text-stone">
-        Remembered it?{' '}
-        <Link href="/login" className="font-medium text-ink underline underline-offset-2">
-          Sign in
-        </Link>
+        {rich(t('account.remembered'), {
+          link: (
+            <Link href="/login" className="font-medium text-ink underline underline-offset-2">
+              {t('signIn')}
+            </Link>
+          ),
+        })}
       </p>
     </AuthCard>
   );

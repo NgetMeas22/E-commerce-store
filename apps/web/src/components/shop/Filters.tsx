@@ -6,10 +6,13 @@ import { Check, ChevronDown } from 'lucide-react';
 import type { ColorFamily, Facets } from '@/lib/types';
 import { cn, isLight } from '@/lib/utils';
 import { PRICE_RANGES, useShopParams } from './useShopParams';
+import { useT } from '@/components/providers/LocaleProvider';
+import { familyLabel, priceLabel, sizeGroupLabel, sizeLabel } from './labels';
 
 /** A filter section that folds away; the header shows how many options are on and a quick Clear. */
 function Group({ title, active = 0, onClear, defaultOpen = true, children }: { title: string; active?: number; onClear?: () => void; defaultOpen?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
+  const t = useT();
   return (
     <div role="group" aria-label={title} className="border-b border-ink/5 py-4 first:pt-0 last:border-0">
       <div className="flex items-center justify-between gap-2">
@@ -19,8 +22,8 @@ function Group({ title, active = 0, onClear, defaultOpen = true, children }: { t
           <ChevronDown className={cn('ml-auto h-4 w-4 text-stone transition-transform duration-300 group-hover:text-ink', !open && '-rotate-90')} />
         </button>
         {active > 0 && onClear && (
-          <button type="button" onClick={onClear} className="text-[12px] text-stone underline-offset-2 hover:text-ink hover:underline">
-            Clear
+          <button type="button" onClick={onClear} className="-my-1 py-1 text-[12px] text-stone underline-offset-2 hover:text-ink hover:underline">
+            {t('shop.clear')}
           </button>
         )}
       </div>
@@ -40,6 +43,7 @@ const familiesOf = (facets: Facets): ColorFamily[] => facets.colorFamilies ?? fa
 
 export function Filters({ facets }: { facets: Facets }) {
   const s = useShopParams();
+  const t = useT();
   const [shades, setShades] = useState(false);
   const sizeGroups = facets.sizeGroups ?? [{ label: 'Size', sizes: facets.sizes }];
   const families = familiesOf(facets);
@@ -52,11 +56,11 @@ export function Filters({ facets }: { facets: Facets }) {
 
   return (
     <div>
-      <Group title="Size" active={s.sizes.length} onClear={() => s.update({ sizes: null })}>
+      <Group title={t('size')} active={s.sizes.length} onClear={() => s.update({ sizes: null })}>
         <div className="space-y-3">
           {sizeGroups.map((g) => (
             <div key={g.label}>
-              {showGroupLabels && <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-stone">{g.label}</p>}
+              {showGroupLabels && <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-stone [&:lang(km)]:tracking-normal">{sizeGroupLabel(t, g.label)}</p>}
               <div className="grid grid-cols-5 gap-1.5">
                 {g.sizes.map((size) => {
                   const on = s.sizes.includes(size);
@@ -72,7 +76,7 @@ export function Filters({ facets }: { facets: Facets }) {
                         on ? 'bg-ink text-paper' : 'bg-white/70 hover:-translate-y-0.5 hover:bg-white hover:shadow-[0_6px_14px_-10px_rgba(0,0,0,.4)]',
                       )}
                     >
-                      {size}
+                      {sizeLabel(t, size)}
                     </button>
                   );
                 })}
@@ -82,7 +86,7 @@ export function Filters({ facets }: { facets: Facets }) {
         </div>
       </Group>
 
-      <Group title="Colour" active={families.filter((f) => f.colors.some((c) => s.colors.includes(c))).length} onClear={() => s.update({ colors: null })}>
+      <Group title={t('colour')} active={families.filter((f) => f.colors.some((c) => s.colors.includes(c))).length} onClear={() => s.update({ colors: null })}>
         <div className="grid grid-cols-2 gap-1">
           {families.map((f) => {
             const picked = f.colors.filter((c) => s.colors.includes(c)).length;
@@ -107,7 +111,7 @@ export function Filters({ facets }: { facets: Facets }) {
                     </motion.span>
                   )}
                 </span>
-                <span className="min-w-0 flex-1 truncate">{f.label}</span>
+                <span className="min-w-0 flex-1 truncate">{familyLabel(t, f.key, f.label)}</span>
                 {f.colors.length > 1 && <span className="text-[11px] tabular-nums text-stone/70">{f.colors.length}</span>}
               </button>
             );
@@ -118,7 +122,7 @@ export function Filters({ facets }: { facets: Facets }) {
         {facets.colorFamilies && facets.colors.length > families.length && (
           <div className="mt-2">
             <button type="button" onClick={() => setShades((v) => !v)} aria-expanded={shades} className="flex items-center gap-1 px-1 text-[12px] text-stone transition hover:text-ink">
-              {shades ? 'Hide exact shades' : 'Exact shades'}
+              {shades ? t('shop.hideExactShades') : t('shop.exactShades')}
               <ChevronDown className={cn('h-3.5 w-3.5 transition-transform duration-300', shades && 'rotate-180')} />
             </button>
             <AnimatePresence initial={false}>
@@ -148,7 +152,7 @@ export function Filters({ facets }: { facets: Facets }) {
         )}
       </Group>
 
-      <Group title="Price" active={s.price ? 1 : 0} onClear={() => s.update({ price: null })}>
+      <Group title={t('price')} active={s.price ? 1 : 0} onClear={() => s.update({ price: null })}>
         <div className="space-y-0.5">
           {PRICE_RANGES.map((r) => {
             const on = s.price === r.key;
@@ -157,30 +161,30 @@ export function Filters({ facets }: { facets: Facets }) {
                 <span className={cn('flex h-5 w-5 items-center justify-center rounded-full border transition', on ? 'border-ink bg-ink' : 'border-ink/25')}>
                   {on && <span className="h-1.5 w-1.5 rounded-full bg-paper" />}
                 </span>
-                {r.label}
+                {priceLabel(t, r.key, r.label)}
               </button>
             );
           })}
         </div>
       </Group>
 
-      <Group title="Highlights" active={Number(s.isNew) + Number(s.sale)} onClear={() => s.update({ new: null, sale: null })}>
+      <Group title={t('shop.highlights')} active={Number(s.isNew) + Number(s.sale)} onClear={() => s.update({ new: null, sale: null })}>
         <div className="space-y-0.5">
           {[
-            { k: 'new', label: 'New arrivals', on: s.isNew },
-            { k: 'sale', label: 'On sale', on: s.sale },
-          ].map((t) => (
-            <label key={t.k} className="flex cursor-pointer items-center justify-between rounded-xl px-1 py-1.5 text-[13px] hover:bg-white/60">
-              {t.label}
+            { k: 'new', label: t('shop.newArrivals'), on: s.isNew },
+            { k: 'sale', label: t('shop.onSale'), on: s.sale },
+          ].map((h) => (
+            <label key={h.k} className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-1 py-1.5 text-[13px] hover:bg-white/60">
+              {h.label}
               <button
                 type="button"
                 role="switch"
-                aria-checked={t.on}
-                aria-label={t.label}
-                onClick={() => s.update({ [t.k]: t.on ? null : 'true' })}
-                className={cn('relative h-6 w-10 rounded-full transition-colors', t.on ? 'bg-sage' : 'bg-ink/15')}
+                aria-checked={h.on}
+                aria-label={h.label}
+                onClick={() => s.update({ [h.k]: h.on ? null : 'true' })}
+                className={cn('relative h-6 w-10 shrink-0 rounded-full transition-colors', h.on ? 'bg-sage' : 'bg-ink/15')}
               >
-                <motion.span layout className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow', t.on ? 'right-0.5' : 'left-0.5')} transition={{ type: 'spring', stiffness: 600, damping: 32 }} />
+                <motion.span layout className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow', h.on ? 'right-0.5' : 'left-0.5')} transition={{ type: 'spring', stiffness: 600, damping: 32 }} />
               </button>
             </label>
           ))}

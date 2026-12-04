@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { MailCheck, MailWarning } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useT } from '@/components/providers/LocaleProvider';
 import { AuthCard } from '@/components/account/AuthCard';
 import { ButtonLink, Spinner } from '@/components/ui/Button';
 
@@ -19,6 +20,7 @@ export default function VerifyEmailPage() {
 function VerifyEmail() {
   const token = useSearchParams().get('token') ?? '';
   const { user, reload } = useAuth();
+  const t = useT();
   const [state, setState] = useState<'working' | 'done' | 'failed'>(token ? 'working' : 'failed');
   const started = useRef(false);
 
@@ -36,16 +38,16 @@ function VerifyEmail() {
 
   if (state === 'working') {
     return (
-      <AuthCard icon={<Spinner className="h-6 w-6" />} title="Confirming…">
-        <p className="text-[14px] text-stone">One moment.</p>
+      <AuthCard icon={<Spinner className="h-6 w-6" />} title={t('account.confirming')}>
+        <p className="text-[14px] text-stone">{t('account.oneMoment')}</p>
       </AuthCard>
     );
   }
   if (state === 'done') {
     return (
-      <AuthCard icon={<MailCheck className="h-6 w-6 text-sage-deep" />} title="Email confirmed" intro="Thanks. Your email address is verified.">
+      <AuthCard icon={<MailCheck className="h-6 w-6 text-sage-deep" />} title={t('account.emailConfirmed')} intro={t('account.emailConfirmedIntro')}>
         <ButtonLink href={user ? '/account' : '/login'} size="lg" className="w-full">
-          {user ? 'Go to your account' : 'Sign in'}
+          {user ? t('account.goToAccount') : t('signIn')}
         </ButtonLink>
       </AuthCard>
     );
@@ -53,11 +55,11 @@ function VerifyEmail() {
   return (
     <AuthCard
       icon={<MailWarning className="h-6 w-6 text-danger" />}
-      title="Link not valid"
-      intro="This confirmation link is invalid, already used, or expired. You can send a new one from your account page."
+      title={t('account.linkInvalid')}
+      intro={t('account.linkInvalidIntro')}
     >
       <ButtonLink href="/account" size="lg" className="w-full">
-        Go to your account
+        {t('account.goToAccount')}
       </ButtonLink>
     </AuthCard>
   );

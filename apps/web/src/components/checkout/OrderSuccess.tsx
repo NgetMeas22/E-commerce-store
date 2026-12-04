@@ -75,7 +75,7 @@ export function OrderSuccess({ number, token }: { number: string; token?: string
         <TotalsTable totals={order} className="mt-5 border-t border-ink/5 pt-4" />
         <div className="mt-5 flex items-start gap-3 rounded-2xl bg-paper p-4 text-[13px]">
           <Package className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{t('cart.shippingSummary', { address, card: `${order.payment.brand} ···· ${order.payment.last4}` })}</span>
+          <span>{t('cart.shippingSummary', { address, card: `${order.payment.brand ?? t('cart.card')} ···· ${order.payment.last4}` })}</span>
         </div>
       </motion.div>
 

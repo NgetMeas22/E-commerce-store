@@ -3,7 +3,7 @@
 import { translator, type Translate, type TranslationKey } from '@/lib/i18n';
 import type { OrderStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 
 const STYLES: Record<OrderStatus, string> = {
   PENDING: 'bg-amber-100 text-amber-800',
@@ -26,8 +26,13 @@ export const STATUS_KEYS: Record<OrderStatus, TranslationKey> = {
 const english = translator('en');
 
 export function StatusPill({ status }: { status: OrderStatus }) {
-  const t = useT();
-  return <span className={cn('inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-semibold', STYLES[status])}>{t(STATUS_KEYS[status])}</span>;
+  const { t, locale } = useLocale();
+  // Khmer script needs a slightly larger size than Latin to stay legible in a small pill.
+  return (
+    <span className={cn('inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 font-semibold', locale === 'km' ? 'text-[12px]' : 'text-[11px]', STYLES[status])}>
+      {t(STATUS_KEYS[status])}
+    </span>
+  );
 }
 
 /**

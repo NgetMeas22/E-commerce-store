@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api';
 import type { ProductListItem } from '@/lib/types';
 import { useAuth } from './AuthProvider';
-import { useT } from './LocaleProvider';
+import { translator } from '@/lib/i18n';
+import { useLocale } from './LocaleProvider';
 
 const STORAGE_KEY = 'krama.wishlist.v1';
 /** Wishlists saved before the rename are moved over once. */
@@ -41,7 +42,9 @@ const writeLocal = (ids: string[]) => {
 
 export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const t = useT();
+  // Keyed on the locale only, so `toggle` (and every consumer) stays stable across navigations.
+  const { locale } = useLocale();
+  const t = useMemo(() => translator(locale), [locale]);
   const { user, ready: authReady } = useAuth();
   const [products, setProducts] = useState<ProductListItem[]>([]);
   const [ready, setReady] = useState(false);
