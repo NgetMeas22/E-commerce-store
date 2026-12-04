@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { toast } from 'sonner';
 import { api, SESSION_ENDED } from '@/lib/api';
 import type { User } from '@/lib/types';
+import { useLocale } from './LocaleProvider';
 
 /** Sign-in either completes, or needs the second factor first. */
 export type LoginResult = { user: User } | { twoFactorRequired: true; challenge: string };
@@ -29,6 +30,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const userRef = useRef<User | null>(null);
   userRef.current = user;
+  const { t } = useLocale();
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const reload = useCallback(async () => {
     const r = await api<{ user: User | null }>('/auth/me').catch(() => ({ user: null }));
@@ -40,10 +44,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     reload().finally(() => setReady(true));
     const ended = () => {
       if (userRef.current) {
-        toast.warning('You were signed out', {
+        toast.warning(tRef.current('sessionEnded'), {
           id: 'session-ended',
-          description: 'Your session ended on this device. Sign in again to continue.',
-          action: { label: 'Sign in', onClick: () => window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`) },
+          description: tRef.current('sessionEndedBody'),
+          action: { label: tRef.current('signIn'), onClick: () => window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`) },
         });
       }
       setUser(null);

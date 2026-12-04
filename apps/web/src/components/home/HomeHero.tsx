@@ -7,6 +7,8 @@ import type { ProductListItem } from '@/lib/types';
 import { Rack, toRackEntries } from '@/components/rack/Rack';
 import { ButtonLink } from '@/components/ui/Button';
 import { SplitText } from '@/components/ui/Misc';
+import { useLocale } from '@/components/providers/LocaleProvider';
+import { cn } from '@/lib/utils';
 
 /** Dark showroom hero: headline + the interactive rack of colourways. */
 export function HomeHero({ products }: { products: ProductListItem[] }) {
@@ -15,6 +17,7 @@ export function HomeHero({ products }: { products: ProductListItem[] }) {
   const wordY = useTransform(scrollYProgress, [0, 1], ['0%', '35%']);
   const fade = useTransform(scrollYProgress, [0, 0.8], [1, 0.2]);
   const entries = useMemo(() => toRackEntries(products, true, 18), [products]);
+  const { t, locale } = useLocale();
 
   return (
     <section ref={ref} data-nav-theme="dark" className="relative overflow-hidden bg-stage pb-14 pt-28 text-white md:pt-32">
@@ -32,23 +35,33 @@ export function HomeHero({ products }: { products: ProductListItem[] }) {
       <motion.div style={{ opacity: fade }} className="relative mx-auto flex max-w-[1440px] flex-col gap-6 px-5 sm:px-8 md:flex-row md:items-end md:justify-between">
         <div>
           <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="eyebrow text-white/50">
-            Autumn / Winter 2026 · The Rack
+            {t('home.hero.eyebrow')}
           </motion.p>
-          <h1 className="mt-4 max-w-[13ch] text-[clamp(40px,6.4vw,92px)] font-semibold leading-[0.95] tracking-[-0.045em]">
-            <SplitText text="Shopping doesn’t have to be a" delay={0.15} />{' '}
-            <SplitText text="boring grid." delay={0.45} className="font-serif font-normal italic tracking-[-0.02em] text-[#d9cfb9]" />
+          {/* Khmer runs wider than Latin and has no italic, so it gets a wider measure, a smaller top size and upright emphasis. */}
+          <h1
+            className={cn(
+              'mt-4 font-semibold leading-[0.95] tracking-[-0.045em]',
+              locale === 'km' ? 'max-w-[16ch] text-[clamp(34px,5.4vw,76px)]' : 'max-w-[13ch] text-[clamp(40px,6.4vw,92px)]',
+            )}
+          >
+            <SplitText text={t('home.hero.title1')} delay={0.15} />{' '}
+            <SplitText
+              text={t('home.hero.title2')}
+              delay={0.45}
+              className={cn('text-[#d9cfb9]', locale === 'km' ? 'font-medium' : 'font-serif font-normal italic tracking-[-0.02em]')}
+            />
           </h1>
         </div>
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, duration: 0.8, ease: [0.16, 1, 0.3, 1] }} className="max-w-sm">
           <p className="text-[15px] leading-relaxed text-white/60">
-            Browse the collection the way you would in a boutique. Brush past a shirt, pull it off the rack for a closer look, and drop it in your bag.
+            {t('home.hero.body')}
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <ButtonLink href="/shop" variant="light">
-              Shop everything <ArrowRight className="h-4 w-4" />
+              {t('home.hero.shopEverything')} <ArrowRight className="h-4 w-4" />
             </ButtonLink>
             <ButtonLink href="#fitting-room" variant="ghost" className="text-white hover:bg-white/10">
-              Fitting room <ArrowDown className="h-4 w-4" />
+              {t('home.fittingRoom')} <ArrowDown className="h-4 w-4" />
             </ButtonLink>
           </div>
         </motion.div>

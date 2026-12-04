@@ -1,7 +1,12 @@
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { OrderSuccess } from '@/components/checkout/OrderSuccess';
+import { getT } from '@/lib/i18n-server';
 
-export const metadata = { title: 'Order confirmed' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getT();
+  return { title: t('cart.metaOrderConfirmed') };
+}
 
 type Props = { params: Promise<{ number: string }>; searchParams: Promise<{ token?: string }> };
 

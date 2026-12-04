@@ -129,6 +129,42 @@ const categories: { slug: string; name: string; tagline: string; products: Def[]
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 
+type Slot = 'HEAD' | 'EYES' | 'TOP' | 'BOTTOM' | 'SHOES' | 'CARRY';
+
+/** Outfits for "Try the look" (same as the curated fallback in apps/web/src/components/looks/looks.ts): product slug, colour, slot. */
+const looks: { name: string; mood: string; pieces: [slug: string, color: string, slot: Slot][] }[] = [
+  {
+    name: 'Studio Day',
+    mood: 'Clean basics for long days at the bench.',
+    pieces: [['basic-t-shirt', 'White', 'TOP'], ['straight-jean', 'Indigo', 'BOTTOM'], ['court-sneaker', 'White', 'SHOES'], ['canvas-tote', 'Natural', 'CARRY']],
+  },
+  {
+    name: 'Gallery Opening',
+    mood: 'Soft merino, sharp trouser, quiet boot.',
+    pieces: [['merino-crew', 'Camel', 'TOP'], ['pleated-trouser', 'Black', 'BOTTOM'], ['chelsea-boot', 'Black', 'SHOES']],
+  },
+  {
+    name: 'Weekend Market',
+    mood: 'Linen on linen for the hottest mornings.',
+    pieces: [['wool-cap', 'Sand', 'HEAD'], ['linen-shirt', 'Sky', 'TOP'], ['linen-short', 'Sand', 'BOTTOM'], ['canvas-low', 'Ecru', 'SHOES'], ['crossbody-sling', 'Tan', 'CARRY']],
+  },
+  {
+    name: 'City Commute',
+    mood: 'A trench that handles the rain on the way in.',
+    pieces: [['trench-coat', 'Camel', 'TOP'], ['straight-jean', 'Black', 'BOTTOM'], ['desert-boot', 'Brown', 'SHOES'], ['leather-tote', 'Black', 'CARRY']],
+  },
+  {
+    name: 'Rainy Season',
+    mood: 'Fleece, a beanie and shoes that can get wet.',
+    pieces: [['ribbed-beanie', 'Charcoal', 'HEAD'], ['grey-hoodie', 'Heather Grey', 'TOP'], ['relaxed-sweatpant', 'Black', 'BOTTOM'], ['trail-runner', 'Grey', 'SHOES'], ['daypack', 'Black', 'CARRY']],
+  },
+  {
+    name: 'Late Dinner',
+    mood: 'Overcoat, oxford and a boot that has seen a few streets.',
+    pieces: [['round-sunglasses', 'Tortoise', 'EYES'], ['wool-overcoat', 'Charcoal', 'TOP'], ['pleated-trouser', 'Stone', 'BOTTOM'], ['chelsea-boot', 'Tan', 'SHOES']],
+  },
+];
+
 async function main() {
   const realUsers = await prisma.user.count({ where: { email: { notIn: DEMO_EMAILS }, NOT: { email: { endsWith: DEMO_DOMAIN } } } });
   if (realUsers > 0 && !process.argv.includes('--force')) {
@@ -143,6 +179,7 @@ async function main() {
   // Sequential deletes: the pg adapter warns when a batched transaction queues queries on one client.
   await prisma.$transaction(async (tx) => {
     await tx.auditLog.deleteMany();
+    await tx.look.deleteMany();
     await tx.orderItem.deleteMany();
     await tx.order.deleteMany();
     await tx.cartItem.deleteMany();
@@ -196,6 +233,24 @@ async function main() {
         },
       });
     }
+  }
+
+  // Outfits reference products by slug; a piece whose product or colour isn't in the catalogue is skipped.
+  for (const [position, look] of looks.entries()) {
+    const products = await prisma.product.findMany({
+      where: { slug: { in: look.pieces.map(([slug]) => slug) } },
+      select: { id: true, slug: true, variants: { select: { color: true } } },
+    });
+    const bySlug = new Map(products.map((p) => [p.slug, p]));
+    const items = look.pieces.filter(([slug, color]) => bySlug.get(slug)?.variants.some((v) => v.color === color));
+    await prisma.look.create({
+      data: {
+        name: look.name,
+        mood: look.mood,
+        position,
+        items: { create: items.map(([slug, color, slot], i) => ({ productId: bySlug.get(slug)!.id, color, slot, position: i })) },
+      },
+    });
   }
 
   await ensureDemoUsers(prisma);
@@ -260,7 +315,7 @@ async function main() {
   if (history) console.log(`Added ${history.orders} demo orders from ${history.customers} demo customers`);
 
   const count = await prisma.product.count();
-  console.log(`Seeded ${categories.length} categories, ${count} products, users: ${DEMO_USERS.map((u) => u.email).join(', ')}`);
+  console.log(`Seeded ${categories.length} categories, ${count} products, ${looks.length} outfits, users: ${DEMO_USERS.map((u) => u.email).join(', ')}`);
 }
 
 main()

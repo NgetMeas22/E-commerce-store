@@ -14,8 +14,21 @@ import { ProductThumb } from '@/components/product/ProductMedia';
 import { pickImage } from '@/lib/media';
 import { Spinner } from '@/components/ui/Button';
 import { useMounted } from '@/hooks/useMounted';
+import { useT } from '@/components/providers/LocaleProvider';
+import { categoryName, type TranslationKey } from '@/lib/i18n';
+import { countLabel } from '@/components/shop/labels';
 
-const SUGGESTIONS = ['Linen', 'Sneaker', 'Jacket', 'Watch', 'Tote', 'Cobalt', 'Hoodie', 'Sunglasses'];
+/** The catalogue is in English, so each suggestion searches its English term while showing a translated label. */
+const SUGGESTIONS: { q: string; label: TranslationKey }[] = [
+  { q: 'Linen', label: 'home.search.s.linen' },
+  { q: 'Sneaker', label: 'home.search.s.sneaker' },
+  { q: 'Jacket', label: 'home.search.s.jacket' },
+  { q: 'Watch', label: 'home.search.s.watch' },
+  { q: 'Tote', label: 'home.search.s.tote' },
+  { q: 'Cobalt', label: 'home.search.s.cobalt' },
+  { q: 'Hoodie', label: 'home.search.s.hoodie' },
+  { q: 'Sunglasses', label: 'home.search.s.sunglasses' },
+];
 
 /** Command-palette style search with live results and keyboard navigation. */
 export function SearchOverlay() {
@@ -23,6 +36,7 @@ export function SearchOverlay() {
   const router = useRouter();
   const pathname = usePathname();
   const mounted = useMounted();
+  const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   const [results, setResults] = useState<ProductListItem[]>([]);
@@ -49,7 +63,7 @@ export function SearchOverlay() {
     }
     setLoading(true);
     const ctrl = new AbortController();
-    const t = setTimeout(async () => {
+    const timer = setTimeout(async () => {
       try {
         const r = await api<{ products: ProductListItem[] }>('/search/suggest', { params: { q: term }, signal: ctrl.signal });
         setResults(r.products);
@@ -61,7 +75,7 @@ export function SearchOverlay() {
       }
     }, 160);
     return () => {
-      clearTimeout(t);
+      clearTimeout(timer);
       ctrl.abort();
     };
   }, [q]);
@@ -91,13 +105,13 @@ export function SearchOverlay() {
     }
   };
 
-  const hint = useMemo(() => (q.trim() && !loading && results.length === 0 ? `No matches for “${q.trim()}”. Try a colour, fabric or category.` : null), [q, loading, results.length]);
+  const hint = useMemo(() => (q.trim() && !loading && results.length === 0 ? t('home.search.noMatches', { q: q.trim() }) : null), [q, loading, results.length, t]);
 
   if (!mounted) return null;
   return createPortal(
     <AnimatePresence>
       {searchOpen && (
-        <div className="fixed inset-0 z-[85]" role="dialog" aria-modal="true" aria-label="Search">
+        <div className="fixed inset-0 z-[85]" role="dialog" aria-modal="true" aria-label={t('search')}>
           <motion.div className="absolute inset-0 bg-ink/30 backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSearchOpen(false)} />
           <motion.div
             data-lenis-prevent
@@ -114,33 +128,33 @@ export function SearchOverlay() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder="Search products, colours, materials…"
-                className="h-16 flex-1 bg-transparent text-[18px] outline-none placeholder:text-stone/70"
-                aria-label="Search the store"
+                placeholder={t('home.search.placeholder')}
+                className="h-14 min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-stone/70 sm:h-16 sm:text-[18px]"
+                aria-label={t('home.search.label')}
                 role="combobox"
                 aria-expanded={results.length > 0}
                 aria-controls="search-results"
                 aria-activedescendant={active >= 0 ? `sr-${active}` : undefined}
               />
-              <button onClick={() => setSearchOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5" aria-label="Close search">
+              <button onClick={() => setSearchOpen(false)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-black/5" aria-label={t('home.search.close')}>
                 <X className="h-5 w-5" />
               </button>
             </div>
             <div className="p-3">
               {!q.trim() && (
                 <div className="p-3">
-                  <p className="eyebrow text-stone">Popular searches</p>
+                  <p className="eyebrow text-stone">{t('home.search.popular')}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {SUGGESTIONS.map((s, i) => (
                       <motion.button
-                        key={s}
+                        key={s.q}
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.05 + i * 0.03 }}
-                        onClick={() => setQ(s)}
+                        onClick={() => setQ(s.q)}
                         className="rounded-full bg-white/80 px-4 py-2 text-[13px] transition hover:bg-ink hover:text-paper"
                       >
-                        {s}
+                        {t(s.label)}
                       </motion.button>
                     ))}
                   </div>
@@ -159,7 +173,7 @@ export function SearchOverlay() {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-medium">{p.name}</span>
                         <span className="text-[12px] text-stone">
-                          {p.category.name} · {p.colors.length} colours
+                          {categoryName(t, p.category.slug, p.category.name)} · {countLabel(t, p.colors.length, 'shop.colourCount.one', 'shop.colourCount')}
                         </span>
                       </span>
                       <span className="text-[14px] tabular-nums">{formatPrice(p.priceCents, { compact: true })}</span>
@@ -169,9 +183,9 @@ export function SearchOverlay() {
                 ))}
               </ul>
               {results.length > 0 && (
-                <button onClick={() => submit()} className="mt-1 flex w-full items-center justify-between rounded-2xl px-4 py-3 text-[14px] font-medium hover:bg-white">
-                  See all results for “{q.trim()}”
-                  <span className="flex items-center gap-1 text-[12px] text-stone">
+                <button onClick={() => submit()} className="mt-1 flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left text-[14px] font-medium hover:bg-white">
+                  <span className="min-w-0 truncate">{t('home.search.seeAll', { q: q.trim() })}</span>
+                  <span className="hidden shrink-0 items-center gap-1 text-[12px] text-stone sm:flex">
                     <CornerDownLeft className="h-3.5 w-3.5" /> Enter
                   </span>
                 </button>

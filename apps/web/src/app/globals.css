@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import '@fontsource/instrument-serif/400.css';
 @import '@fontsource/instrument-serif/400-italic.css';
+/* Khmer: only the Khmer subset downloads, and only on pages that show Khmer text (unicode-range). */
+@import '@fontsource-variable/kantumruy-pro';
 
 /* ------------------------------------------------------------------
    KRAMA design tokens
@@ -21,9 +23,11 @@
   --color-danger: #c2410c;
   --color-success: #3f7a4f;
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  /* Geist has no Khmer glyphs, so Khmer characters fall through to Kantumruy Pro, in either language. */
+  --font-sans: var(--font-geist-sans), 'Kantumruy Pro Variable', 'Noto Sans Khmer', ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+  --font-serif: 'Instrument Serif', 'Kantumruy Pro Variable', ui-serif, Georgia, serif;
+  --font-khmer: 'Kantumruy Pro Variable', 'Noto Sans Khmer', var(--font-geist-sans), sans-serif;
 
   --radius-card: 20px;
   --radius-panel: 28px;
@@ -59,13 +63,7 @@
     min-height: 100dvh;
     overflow-x: hidden;
   }
-  html:lang(km) body,
-  html:lang(km) input,
-  html:lang(km) textarea,
-  html:lang(km) select,
-  html:lang(km) button {
-    font-family: 'Noto Sans Khmer', 'Khmer OS System', 'Khmer OS', var(--font-geist-sans), sans-serif;
-  }
+  input, textarea, select, button { font-family: inherit; }
   ::selection {
     background: var(--color-ink);
     color: var(--color-paper);
@@ -144,4 +142,23 @@ html.lenis, html.lenis body { height: auto; }
 @keyframes table-progress {
   from { left: -35%; }
   to { left: 100%; }
+}
+
+/* ------------------------------------------------------------------
+   Khmer typography
+   Khmer stacks vowels and subscript consonants above and below the line,
+   so the tight Latin display settings (leading 0.86, negative tracking,
+   uppercase eyebrows) clip and crowd it. Unlayered so it beats utilities.
+------------------------------------------------------------------- */
+html:lang(km) body { line-height: 1.6; }
+html:lang(km) :is(h1, h2, h3, h4, .display) {
+  letter-spacing: 0 !important;
+  line-height: 1.32 !important;
+  word-spacing: 0.04em;
+}
+html:lang(km) .display { line-height: 1.22 !important; }
+html:lang(km) .eyebrow {
+  letter-spacing: 0.02em;
+  text-transform: none;
+  font-size: 12px;
 }

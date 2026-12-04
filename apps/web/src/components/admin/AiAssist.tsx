@@ -9,10 +9,13 @@ import { api, errorMessage } from '@/lib/api';
 import type { PriceGuide, ProductDraft, SimilarProduct } from '@/lib/admin-types';
 import { uploadLoader } from '@/lib/media';
 import { cn, formatPrice } from '@/lib/utils';
+import type { TranslationKey } from '@/lib/i18n';
 import { Button } from '@/components/ui/Button';
 import { ProductThumb } from '@/components/product/ProductMedia';
+import { useT } from '@/components/providers/LocaleProvider';
+import { categoryLabel, plural, rich } from './AdminKit';
 
-const STEPS = ['Looking at the photos', 'Naming it', 'Picking colours', 'Writing details'] as const;
+const STEPS: TranslationKey[] = ['admin.ai.step.photos', 'admin.ai.step.name', 'admin.ai.step.colours', 'admin.ai.step.details'];
 /** When each step becomes the active one (ms after starting). Drafts usually take 4–12 s. */
 const STEP_AT = [0, 1400, 3600, 6400];
 const SLOW_AFTER_MS = 14_000;
@@ -51,6 +54,7 @@ export function AiAssist({
   autoFill?: boolean;
   onAutoFillChange?: (on: boolean) => void;
 }) {
+  const t = useT();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [provider, setProvider] = useState<'gemini' | 'anthropic' | null>(null);
   const [hint, setHint] = useState('');
@@ -107,7 +111,7 @@ export function AiAssist({
       setStep(STEPS.length);
       setPhase('finishing');
       timers.current.push(setTimeout(() => setPhase('done'), 750));
-      toast.success(draft.similar.length ? 'Draft ready. It may match a product you sell, so check it.' : 'Draft ready. Check it, then set the price.');
+      toast.success(t(draft.similar.length ? 'admin.ai.readySimilar' : 'admin.ai.ready'));
     } catch (e) {
       clearTimers();
       setPhase(before);
@@ -144,7 +148,7 @@ export function AiAssist({
         <motion.span animate={busy ? { rotate: [0, 18, -10, 0], scale: [1, 1.15, 1] } : { rotate: 0, scale: 1 }} transition={busy ? { duration: 1.6, repeat: Infinity } : { duration: 0.3 }}>
           <Sparkles className={cn('h-4 w-4', dark ? 'text-tag' : 'text-sage-deep')} />
         </motion.span>
-        <p className="text-[15px] font-semibold">AI assist</p>
+        <p className="text-[15px] font-semibold">{t('admin.ai.title')}</p>
         {enabled && provider && (
           <span className={cn('ml-auto rounded-full px-2 py-0.5 text-[11px] font-medium', dark ? 'bg-white/10 text-paper/70' : 'bg-ink/5 text-stone')}>
             {provider === 'gemini' ? 'Google Gemini' : 'Claude'}
@@ -154,8 +158,10 @@ export function AiAssist({
 
       {enabled === false ? (
         <p className={cn('relative mt-2 text-[13px] leading-relaxed', muted)}>
-          AI is off. Add <code className="rounded bg-black/10 px-1">GEMINI_API_KEY</code> to <code className="rounded bg-black/10 px-1">apps/api/.env</code> and restart the API.
-          Photos still pre-fill their colour.
+          {rich(t('admin.ai.off'), {
+            key: <code className="rounded bg-black/10 px-1">GEMINI_API_KEY</code>,
+            file: <code className="rounded bg-black/10 px-1">apps/api/.env</code>,
+          })}
         </p>
       ) : (
         <div className="relative">
@@ -172,7 +178,7 @@ export function AiAssist({
                       exit={{ opacity: 0, height: 0 }}
                       className={cn('overflow-hidden pt-3 text-[12px] leading-relaxed', muted)}
                     >
-                      Taking a little longer. The AI service is busy, so it's trying a backup model.
+                      {t('admin.ai.slow')}
                     </motion.p>
                   )}
                 </AnimatePresence>
@@ -182,13 +188,13 @@ export function AiAssist({
                 {phase === 'done' && result ? (
                   <FilledSummary draft={result} dark={dark} />
                 ) : (
-                  <p className={cn('mt-2 text-[13px] leading-relaxed', muted)}>Add a photo. AI writes the listing, you set the price.</p>
+                  <p className={cn('mt-2 text-[13px] leading-relaxed', muted)}>{t('admin.ai.intro')}</p>
                 )}
                 <HintBox value={hint} onChange={setHint} dark={dark} />
                 {phase === 'done' && result ? (
                   <Button onClick={() => run('manual')} disabled={!assetIds.length} variant={dark ? 'light' : 'outline'} className="group mt-3 w-full">
                     <RotateCcw className="h-4 w-4 transition-transform duration-500 group-hover:-rotate-180" />
-                    Regenerate
+                    {t('admin.ai.regenerate')}
                   </Button>
                 ) : (
                   <button
@@ -209,12 +215,12 @@ export function AiAssist({
                       )}
                     />
                     <Sparkles className="relative h-4 w-4 transition-transform duration-300 group-hover:rotate-12 group-hover:scale-110" />
-                    <span className="relative">{!assetIds.length ? 'Add a photo first' : 'Fill in with AI'}</span>
+                    <span className="relative">{t(!assetIds.length ? 'admin.word.addPhotoFirst' : 'admin.ai.fill')}</span>
                   </button>
                 )}
                 {onAutoFillChange && (
                   <label className={cn('mt-3 flex cursor-pointer items-center justify-between gap-3 text-[12px]', muted)}>
-                    Auto-fill when photos are added
+                    {t('admin.ai.autoFill')}
                     <button
                       type="button"
                       role="switch"
@@ -242,7 +248,7 @@ export function AiAssist({
           >
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              <span className="font-semibold">Please check: </span>
+              <span className="font-semibold">{t('admin.ai.pleaseCheck')} </span>
               {result.notes}
             </span>
           </motion.p>
@@ -254,6 +260,7 @@ export function AiAssist({
 
 /** Two-line notes box that grows with its text instead of cutting the placeholder off. */
 function HintBox({ value, onChange, dark }: { value: string; onChange: (v: string) => void; dark: boolean }) {
+  const t = useT();
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -268,8 +275,8 @@ function HintBox({ value, onChange, dark }: { value: string; onChange: (v: strin
       value={value}
       onChange={(e) => onChange(e.target.value)}
       maxLength={300}
-      placeholder="Notes for AI (optional), e.g. 100% linen"
-      aria-label="Notes for the AI"
+      placeholder={t('admin.ai.notesPlaceholder')}
+      aria-label={t('admin.ai.notesLabel')}
       className={cn(
         'mt-3 block w-full resize-none rounded-[18px] px-4 py-2.5 text-[13px] leading-snug outline-none transition-[background,box-shadow] duration-300',
         dark ? 'bg-white/10 text-paper placeholder:text-paper/40 hover:bg-white/[.13] focus:bg-white/15' : 'bg-white placeholder:text-stone/80 focus:ring-2 focus:ring-ink/15',
@@ -280,6 +287,7 @@ function HintBox({ value, onChange, dark }: { value: string; onChange: (v: strin
 
 /** The first photo under a moving scan line, a faint measuring grid and viewfinder corners. */
 function Scanner({ preview, dark, done }: { preview: Preview; dark: boolean; done: boolean }) {
+  const t = useT();
   const reduce = useReducedMotion();
   const line = dark ? 'rgba(247,241,227,' : 'rgba(255,255,255,';
   return (
@@ -327,12 +335,12 @@ function Scanner({ preview, dark, done }: { preview: Preview; dark: boolean; don
       <span className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md">
         {done ? (
           <>
-            <Check className="h-3 w-3" /> Done
+            <Check className="h-3 w-3" /> {t('admin.ai.done')}
           </>
         ) : (
           <>
             <motion.span className="h-1.5 w-1.5 rounded-full bg-[#a8d08d]" animate={{ opacity: [1, 0.3, 1] }} transition={{ duration: 1, repeat: Infinity }} />
-            Reading your photos
+            {t('admin.ai.reading')}
           </>
         )}
       </span>
@@ -341,6 +349,7 @@ function Scanner({ preview, dark, done }: { preview: Preview; dark: boolean; don
 }
 
 function StepList({ step, dark }: { step: number; dark: boolean }) {
+  const t = useT();
   return (
     <ol className="mt-4 space-y-2" aria-live="polite">
       {STEPS.map((label, i) => {
@@ -368,7 +377,7 @@ function StepList({ step, dark }: { step: number; dark: boolean }) {
                 />
               )}
             </span>
-            <span className={cn(state === 'active' && 'font-medium')}>{label}</span>
+            <span className={cn(state === 'active' && 'font-medium')}>{t(label)}</span>
           </li>
         );
       })}
@@ -378,19 +387,21 @@ function StepList({ step, dark }: { step: number; dark: boolean }) {
 
 /** What the last draft filled in, as small staggered chips. */
 function FilledSummary({ draft, dark }: { draft: ProductDraft; dark: boolean }) {
+  const t = useT();
   const tagged = draft.images.filter((i) => i.color).length;
   const items = [
     draft.name && `“${draft.name}”`,
-    draft.categoryId && 'Category',
-    draft.colors.length && `${draft.colors.length} colour${draft.colors.length === 1 ? '' : 's'} × ${draft.sizes.length} size${draft.sizes.length === 1 ? '' : 's'}`,
-    draft.description && 'Description',
-    draft.material && 'Material',
-    draft.details.length && `${draft.details.length} details`,
-    tagged && `${tagged} photo tag${tagged === 1 ? '' : 's'}`,
+    draft.categoryId && t('admin.word.category'),
+    draft.colors.length &&
+      `${plural(t, draft.colors.length, 'admin.count.coloursOne', 'admin.count.colours')} × ${plural(t, draft.sizes.length, 'admin.count.sizesOne', 'admin.count.sizes')}`,
+    draft.description && t('admin.word.description'),
+    draft.material && t('admin.word.material'),
+    draft.details.length && plural(t, draft.details.length, 'admin.ai.detailsCountOne', 'admin.ai.detailsCount'),
+    tagged && plural(t, tagged, 'admin.ai.photoTagsOne', 'admin.ai.photoTags'),
   ].filter(Boolean) as string[];
   return (
     <div className="mt-3">
-      <p className={cn('text-[12px] font-medium', dark ? 'text-paper/60' : 'text-stone')}>Filled in for you</p>
+      <p className={cn('text-[12px] font-medium', dark ? 'text-paper/60' : 'text-stone')}>{t('admin.ai.filled')}</p>
       <ul className="mt-2 flex flex-wrap gap-1.5">
         {items.map((label, i) => (
           <motion.li
@@ -471,6 +482,7 @@ export function SimilarProductCard({
   onAddToExisting: (product: SimilarProduct) => Promise<void>;
   onDismiss: () => void;
 }) {
+  const t = useT();
   const [index, setIndex] = useState(0);
   const [adding, setAdding] = useState(false);
   const match = matches[Math.min(index, matches.length - 1)]!;
@@ -494,11 +506,11 @@ export function SimilarProductCard({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -12, scale: 0.98, transition: { duration: 0.2 } }}
       transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-      aria-label="Possible duplicate"
+      aria-label={t('admin.ai.duplicate')}
       className={cn('relative overflow-hidden rounded-[var(--radius-panel)] bg-white/80 p-5 shadow-[0_18px_50px_-30px_rgba(30,26,20,.45)] ring-1 ring-sage/40 sm:p-6', className)}
     >
       <span aria-hidden className="pointer-events-none absolute -left-20 -top-24 h-56 w-56 rounded-full bg-sage/20 blur-3xl" />
-      <button type="button" onClick={onDismiss} aria-label="Dismiss" className="absolute right-3 top-3 rounded-full p-2 text-stone transition hover:rotate-90 hover:bg-black/5 hover:text-ink">
+      <button type="button" onClick={onDismiss} aria-label={t('admin.ai.dismiss')} className="absolute right-3 top-3 rounded-full p-2 text-stone transition hover:rotate-90 hover:bg-black/5 hover:text-ink">
         <X className="h-4 w-4" />
       </button>
       <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center">
@@ -514,43 +526,38 @@ export function SimilarProductCard({
         </motion.div>
         <div className="min-w-0 flex-1 pr-6">
           <p className="eyebrow flex items-center gap-1.5 text-sage-deep">
-            <Copy className="h-3 w-3" /> Possible duplicate
+            <Copy className="h-3 w-3" /> {t('admin.ai.duplicate')}
           </p>
           <h2 className="mt-1.5 text-[19px] font-semibold leading-tight tracking-tight">
-            Looks like your {match.name}
-            {!match.active && <span className="ml-2 rounded-full bg-ink/5 px-2 py-0.5 align-middle text-[11px] font-medium text-stone">Archived</span>}
+            {t('admin.ai.looksLike', { name: match.name })}
+            {!match.active && <span className="ml-2 rounded-full bg-ink/5 px-2 py-0.5 align-middle text-[11px] font-medium text-stone">{t('admin.word.archived')}</span>}
           </h2>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-stone">
-            <span>{match.category.name}</span>
+            <span>{categoryLabel(t, match.category.name)}</span>
             <span className="flex items-center gap-1">
               {match.colors.slice(0, 6).map((c) => (
                 <span key={c.name} title={c.name} className="h-3.5 w-3.5 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]" style={{ background: c.hex }} />
               ))}
               <span className="ml-1">{list(match.colors)}</span>
             </span>
-            <span>{match.sizes.length} sizes</span>
+            <span>{plural(t, match.sizes.length, 'admin.count.sizesOne', 'admin.count.sizes')}</span>
           </div>
           <p className="mt-3 text-[14px] leading-relaxed">
-            {fresh.length ? (
-              <>
-                Add{' '}
-                
-                {fresh.map((c, i) => (
-                  <span key={c.name} className="whitespace-nowrap font-semibold">
-                    <span className="mr-1 inline-block h-3 w-3 translate-y-[1px] rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]" style={{ background: c.hex }} />
-                    {c.name}
-                    {i < fresh.length - 1 ? ', ' : ''}
-                  </span>
-                ))}{' '}
-                to it as a new colour? Your photos join its gallery and the new sizes start at 0 stock.
-              </>
-            ) : (
-              <>It already comes in {list(colors) || 'these colours'}. Add these photos to it instead of making a second listing?</>
-            )}
+            {fresh.length
+              ? rich(t('admin.ai.addColours'), {
+                  colors: fresh.map((c, i) => (
+                    <span key={c.name} className="whitespace-nowrap font-semibold">
+                      <span className="mr-1 inline-block h-3 w-3 translate-y-[1px] rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]" style={{ background: c.hex }} />
+                      {c.name}
+                      {i < fresh.length - 1 ? ', ' : ''}
+                    </span>
+                  )),
+                })
+              : t('admin.ai.alreadyIn', { colors: list(colors) || t('admin.ai.theseColours') })}
           </p>
           {matches.length > 1 && (
             <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[12px] text-stone">
-              Other matches:
+              {t('admin.ai.otherMatches')}
               {matches.map((m, i) =>
                 i === index ? null : (
                   <button key={m.id} type="button" onClick={() => setIndex(i)} className="rounded-full bg-ink/5 px-2.5 py-1 text-ink transition hover:-translate-y-0.5 hover:bg-ink/10">
@@ -564,10 +571,10 @@ export function SimilarProductCard({
       </div>
       <div className="relative mt-5 flex flex-wrap justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDismiss}>
-          Keep as a new product
+          {t('admin.ai.keepNew')}
         </Button>
         <Button size="sm" onClick={add} loading={adding} className="group">
-          {fresh.length ? `Add as new colour${fresh.length > 1 ? 's' : ''}` : 'Add photos to it'}
+          {t(fresh.length ? (fresh.length > 1 ? 'admin.ai.addAsColours' : 'admin.ai.addAsColour') : 'admin.ai.addPhotosToIt')}
           <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
         </Button>
       </div>
@@ -577,6 +584,7 @@ export function SimilarProductCard({
 
 /** "Similar Tops in your store: $45–$120 · median $68  [Use $68]". The owner still decides. */
 export function PriceGuideHint({ guide, onUse, dimmed }: { guide: PriceGuide; onUse: (cents: number) => void; dimmed?: boolean }) {
+  const t = useT();
   const median = formatPrice(guide.medianCents, { compact: true });
   return (
     <motion.div
@@ -586,20 +594,24 @@ export function PriceGuideHint({ guide, onUse, dimmed }: { guide: PriceGuide; on
     >
       <Sparkles className="h-3.5 w-3.5 shrink-0 text-sage-deep" />
       <span className="text-stone">
-        Similar {guide.categoryName} in your store:{' '}
-        <span className="font-medium text-ink">
-          {formatPrice(guide.minCents, { compact: true })}
-          {guide.maxCents !== guide.minCents && `–${formatPrice(guide.maxCents, { compact: true })}`}
-        </span>{' '}
-        · median <span className="font-medium text-ink">{median}</span>
-        <span className="hidden sm:inline"> · {guide.count} item{guide.count === 1 ? '' : 's'}</span>
+        {rich(t('admin.ai.priceGuide'), {
+          category: categoryLabel(t, guide.categoryName),
+          range: (
+            <span className="font-medium text-ink">
+              {formatPrice(guide.minCents, { compact: true })}
+              {guide.maxCents !== guide.minCents && `–${formatPrice(guide.maxCents, { compact: true })}`}
+            </span>
+          ),
+          median: <span className="font-medium text-ink">{median}</span>,
+        })}
+        <span className="hidden sm:inline"> · {plural(t, guide.count, 'admin.count.itemsOne', 'admin.count.items')}</span>
       </span>
       <button
         type="button"
         onClick={() => onUse(guide.medianCents)}
         className="ml-auto rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-paper shadow-[0_6px_16px_-8px_rgba(0,0,0,.5)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_22px_-10px_rgba(0,0,0,.55)] active:translate-y-0 active:scale-95"
       >
-        Use {median}
+        {t('admin.ai.usePrice', { price: median })}
       </button>
     </motion.div>
   );

@@ -14,6 +14,8 @@ import { ProductMedia } from './ProductMedia';
 import { WishlistButton } from './WishlistButton';
 import { Tilt } from '@/components/ui/Tilt';
 import { ColorChange } from '@/components/ui/ColorChange';
+import { useT } from '@/components/providers/LocaleProvider';
+import { sizeLabel } from '@/components/shop/labels';
 
 /**
  * Grid card. One card per product with all colour swatches (hovering a swatch previews it),
@@ -32,6 +34,7 @@ export function ProductCard({
   preferColors?: string[];
 }) {
   const bag = useBag();
+  const t = useT();
   const firstInStock =
     product.colors.find((c) => preferColors.includes(c.name) && c.inStock) ?? product.colors.find((c) => c.inStock) ?? product.colors[0];
   const [color, setColor] = useState(firstInStock?.name ?? '');
@@ -104,20 +107,20 @@ export function ProductCard({
             transition={hover ? { duration: 1.1, ease: 'easeOut' } : { type: 'spring', stiffness: 200, damping: 20 }}
           >
             <ColorChange value={color} hex={hex} className="h-full w-full">
-              <ProductMedia product={product} color={color} hex={hex} fit="contain" sizes={sizes} priority={priority} title={`${product.name} in ${color}`} />
+              <ProductMedia product={product} color={color} hex={hex} fit="contain" sizes={sizes} priority={priority} title={t('shop.nameInColor', { name: product.name, color })} />
             </ColorChange>
           </motion.div>
         )}
 
-        <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap gap-1.5">
-          {!product.inStock && <Badge tone="dark">Sold out</Badge>}
-          {product.compareAtCents && product.inStock && <Badge tone="sale">Sale</Badge>}
-          {product.isNew && <Badge>New</Badge>}
+        <div className="pointer-events-none absolute left-3 right-14 top-3 z-20 flex flex-wrap gap-1.5">
+          {!product.inStock && <Badge tone="dark">{t('soldOut')}</Badge>}
+          {product.compareAtCents && product.inStock && <Badge tone="sale">{t('sale')}</Badge>}
+          {product.isNew && <Badge>{t('new')}</Badge>}
           <AnimatePresence>
             {inBag && (
               <motion.span initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
                 <Badge tone="sage">
-                  <Check className="mr-1 h-3 w-3" /> In bag
+                  <Check className="mr-1 h-3 w-3" /> {t('shop.inBag')}
                 </Badge>
               </motion.span>
             )}
@@ -138,9 +141,9 @@ export function ProductCard({
                 'md:translate-y-2 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100',
                 trayOpen && '!opacity-0',
               )}
-              aria-label={oneSize ? `Add ${product.name} to bag` : `Quick add ${product.name}`}
+              aria-label={t(oneSize ? 'shop.addNamed' : 'shop.quickAddNamed', { name: product.name })}
             >
-              <Plus className="h-4 w-4" /> {oneSize ? 'Add' : 'Quick add'}
+              <Plus className="h-4 w-4 shrink-0" /> <span className="whitespace-nowrap">{t(oneSize ? 'shop.add' : 'shop.quickAdd')}</span>
             </button>
             <AnimatePresence>
               {trayOpen && (
@@ -151,7 +154,7 @@ export function ProductCard({
                   exit={{ y: '110%', opacity: 0 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                 >
-                  <p className="mb-2 text-[11px] font-medium text-ink/70">Select size · {color}</p>
+                  <p className="mb-2 text-[11px] font-medium text-ink/70">{t('shop.selectSizeFor', { color })}</p>
                   <div className="flex flex-wrap gap-1.5">
                     {product.sizes.map((s) => {
                       const v = variantsForColor.find((x) => x.size === s);
@@ -166,7 +169,7 @@ export function ProductCard({
                             available ? 'bg-white text-ink hover:bg-ink hover:text-paper' : 'bg-white/40 text-stone/60 line-through',
                           )}
                         >
-                          {s}
+                          {sizeLabel(t, s)}
                         </button>
                       );
                     })}
@@ -186,7 +189,7 @@ export function ProductCard({
               {product.name}
             </Link>
           </h3>
-          <div className="mt-1 flex items-center gap-3">
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <Price cents={product.priceCents} compareAt={product.compareAtCents} className="text-[14px]" />
             <Rating value={product.rating} />
           </div>

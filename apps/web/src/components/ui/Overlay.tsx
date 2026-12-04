@@ -7,6 +7,7 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useScrollLock } from '@/components/providers/UIProvider';
 import { useMounted } from '@/hooks/useMounted';
+import { useT } from '@/components/providers/LocaleProvider';
 
 function useEscape(open: boolean, onClose: () => void) {
   useEffect(() => {
@@ -36,6 +37,7 @@ export function Drawer({
   className?: string;
 }) {
   const mounted = useMounted();
+  const t = useT();
   useScrollLock(open);
   useEscape(open, onClose);
   if (!mounted) return null;
@@ -64,7 +66,7 @@ export function Drawer({
           >
             <header className="flex items-center justify-between px-6 pb-3 pt-5">
               <div className="text-lg font-semibold tracking-tight">{title}</div>
-              <button onClick={onClose} aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-black/5 active:scale-90">
+              <button onClick={onClose} aria-label={t('close')} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition hover:bg-black/5 active:scale-90">
                 <X className="h-5 w-5" />
               </button>
             </header>
@@ -127,6 +129,7 @@ export function Modal({
   label: string;
 }) {
   const mounted = useMounted();
+  const t = useT();
   useScrollLock(open);
   useEscape(open, onClose);
   if (!mounted) return null;
@@ -143,7 +146,7 @@ export function Modal({
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
           >
-            <button onClick={onClose} aria-label="Close" className="glass absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full active:scale-90">
+            <button onClick={onClose} aria-label={t('close')} className="glass absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full active:scale-90">
               <X className="h-5 w-5" />
             </button>
             {children}

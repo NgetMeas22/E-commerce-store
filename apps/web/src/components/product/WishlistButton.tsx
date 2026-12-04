@@ -4,10 +4,12 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Heart } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useWishlist } from '@/components/providers/WishlistProvider';
+import { useT } from '@/components/providers/LocaleProvider';
 
 /** Heart with a small particle burst when saving. */
 export function WishlistButton({ product, className, size = 'md' }: { product: { id: string; name: string }; className?: string; size?: 'md' | 'lg' }) {
   const wishlist = useWishlist();
+  const t = useT();
   const saved = wishlist.has(product.id);
   return (
     <button
@@ -18,7 +20,7 @@ export function WishlistButton({ product, className, size = 'md' }: { product: {
         wishlist.toggle(product);
       }}
       aria-pressed={saved}
-      aria-label={saved ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`}
+      aria-label={t(saved ? 'shop.removeFromWishlistNamed' : 'shop.saveToWishlistNamed', { name: product.name })}
       className={cn(
         'relative flex items-center justify-center rounded-full bg-white/80 text-ink backdrop-blur transition hover:bg-white active:scale-90',
         size === 'md' ? 'h-9 w-9' : 'h-14 w-14 border border-ink/10',

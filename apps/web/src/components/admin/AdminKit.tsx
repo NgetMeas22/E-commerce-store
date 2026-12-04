@@ -1,14 +1,39 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Search, X } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
-import type { Pagination as PaginationData } from '@/lib/types';
+import type { Pagination as PaginationData, Role } from '@/lib/types';
+import { categoryName, type Locale, type Translate, type TranslationKey, type TranslationVars } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/Button';
-import { Modal } from '@/components/ui/Overlay';
+import { useT } from '@/components/providers/LocaleProvider';
+
+/* ---------- Translation helpers ---------- */
+
+/** English needs a singular: `plural(t, n, 'admin.count.ordersOne', 'admin.count.orders')` gives "1 order" / "3 orders". */
+export const plural = (t: Translate, n: number, one: TranslationKey, many: TranslationKey, vars?: TranslationVars) => t(n === 1 ? one : many, { count: n, ...vars });
+
+/**
+ * Put React nodes (code, bold text, swatches) into a translated sentence: `rich(t('admin.ai.off'), { key: <code>…</code> })`.
+ * `t()` without vars leaves `{name}` placeholders in place, so each language keeps its own word order.
+ */
+export function rich(template: string, nodes: Record<string, React.ReactNode>) {
+  return template.split(/(\{\w+\})/g).map((part, i) => {
+    const name = /^\{(\w+)\}$/.exec(part)?.[1];
+    return name && name in nodes ? <Fragment key={i}>{nodes[name]}</Fragment> : part;
+  });
+}
+
+const ROLE_KEYS: Record<Role, TranslationKey> = { CUSTOMER: 'admin.role.CUSTOMER', STAFF: 'admin.role.STAFF', ADMIN: 'admin.role.ADMIN', SUPER_ADMIN: 'admin.role.SUPER_ADMIN' };
+export const roleLabel = (t: Translate, role: Role) => t(ROLE_KEYS[role]);
+
+/** Category names that arrive without a slug (inventory rows, AI matches): the built-in ones are translated by name. */
+export const categoryLabel = (t: Translate, name: string, slug?: string | null) => categoryName(t, slug ?? name.trim().toLowerCase(), name);
+
+/** Locale for back-office dates. */
+export const dateLocale = (locale: Locale) => (locale === 'km' ? 'km-KH' : 'en-GB');
 
 /* ---------- State ---------- */
 
@@ -85,7 +110,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-[clamp(32px,4vw,52px)] font-semibold leading-none tracking-[-0.045em]">{title}</h1>
+        <h1 className="text-[clamp(28px,4vw,52px)] font-semibold leading-none tracking-[-0.045em]">{title}</h1>
         {description && <p className="mt-2 max-w-xl text-[14px] text-stone">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -99,6 +124,7 @@ export function Toolbar({ children }: { children: React.ReactNode }) {
 
 /** Search box that reports changes after the user pauses typing. */
 export function SearchBox({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
+  const t = useT();
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   useEffect(() => {
@@ -108,11 +134,11 @@ export function SearchBox({ value, onChange, placeholder, className }: { value: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
   return (
-    <label className={cn('flex h-10 min-w-0 items-center gap-2 rounded-full bg-white/70 px-4 focus-within:ring-2 focus-within:ring-ink/15', className)}>
+    <label className={cn('flex h-10 w-full min-w-0 items-center gap-2 rounded-full bg-white/70 px-4 focus-within:ring-2 focus-within:ring-ink/15 sm:w-auto', className)}>
       <Search className="h-4 w-4 shrink-0 text-stone" />
       <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="w-full min-w-0 bg-transparent text-[14px] outline-none sm:w-52" />
       {text && (
-        <button type="button" aria-label="Clear search" onClick={() => setText('')} className="rounded-full p-0.5 text-stone hover:text-ink">
+        <button type="button" aria-label={t('admin.kit.clearSearch')} onClick={() => setText('')} className="rounded-full p-0.5 text-stone hover:text-ink">
           <X className="h-3.5 w-3.5" />
         </button>
       )}
@@ -126,7 +152,7 @@ export function FilterSelect({ label, value, onChange, children }: { label: stri
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-10 cursor-pointer rounded-full border border-ink/10 bg-white/70 pl-4 pr-8 text-[13px] font-medium outline-none hover:bg-white focus:ring-2 focus:ring-ink/15"
+      className="h-10 min-w-0 max-w-full cursor-pointer rounded-full border border-ink/10 bg-white/70 pl-4 pr-8 text-[13px] font-medium outline-none hover:bg-white focus:ring-2 focus:ring-ink/15"
     >
       {children}
     </select>
@@ -220,6 +246,7 @@ export function DataTable<T>({
   /** Rows being changed right now (deleting, archiving…): they pulse and can't be clicked until it's done. */
   busyIds?: Set<string>;
 }) {
+  const t = useT();
   const ids = rows?.map(rowKey) ?? [];
   const allSelected = !!selected && ids.length > 0 && ids.every((id) => selected.has(id));
   const someSelected = !!selected && ids.some((id) => selected.has(id));
@@ -248,7 +275,7 @@ export function DataTable<T>({
               <th className="w-12 py-3 pl-5">
                 <input
                   type="checkbox"
-                  aria-label="Select all rows on this page"
+                  aria-label={t('admin.kit.selectAll')}
                   className="h-4 w-4 cursor-pointer accent-ink"
                   checked={allSelected}
                   ref={(el) => {
@@ -261,7 +288,7 @@ export function DataTable<T>({
             {columns.map((c, i) => {
               const active = c.sort && sort === c.sort;
               return (
-                <th key={c.key} scope="col" aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cn('py-3 font-medium', i === 0 && !onSelect && 'pl-5', i === columns.length - 1 && 'pr-5', c.className)}>
+                <th key={c.key} scope="col" aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined} className={cn('whitespace-nowrap py-3 pr-3 font-medium', i === 0 && !onSelect && 'pl-5', i === columns.length - 1 && 'pr-5', c.className)}>
                   {c.sort && onSort ? (
                     <button
                       type="button"
@@ -309,7 +336,7 @@ export function DataTable<T>({
                   {/* The first cell carries a sage edge on hover / selection, so the active row reads at a glance. */}
                   {onSelect && (
                     <td className={cn('py-2.5 pl-5', rowEdge(isSelected))} onClick={(e) => e.stopPropagation()}>
-                      <input type="checkbox" aria-label="Select row" className="h-4 w-4 cursor-pointer accent-ink" checked={!!isSelected} onChange={() => toggle(id)} />
+                      <input type="checkbox" aria-label={t('admin.kit.selectRow')} className="h-4 w-4 cursor-pointer accent-ink" checked={!!isSelected} onChange={() => toggle(id)} />
                     </td>
                   )}
                   {columns.map((c, i) => (
@@ -328,6 +355,7 @@ export function DataTable<T>({
 }
 
 export function Pager({ pagination, onPage, onLimit }: { pagination?: PaginationData; onPage: (page: number) => void; onLimit: (limit: number) => void }) {
+  const t = useT();
   if (!pagination) return null;
   const { page, pages, total, limit } = pagination;
   const from = total === 0 ? 0 : (page - 1) * limit + 1;
@@ -336,19 +364,17 @@ export function Pager({ pagination, onPage, onLimit }: { pagination?: Pagination
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-1 text-[13px] text-stone">
       <div className="flex items-center gap-3">
-        <span className="tabular-nums">
-          {from}–{to} of {total}
-        </span>
-        <select aria-label="Rows per page" value={limit} onChange={(e) => onLimit(Number(e.target.value))} className="h-8 rounded-full border border-ink/10 bg-white/70 px-2 text-[12px] text-ink outline-none">
+        <span className="tabular-nums">{t('admin.kit.range', { from, to, total })}</span>
+        <select aria-label={t('admin.kit.rowsPerPage')} value={limit} onChange={(e) => onLimit(Number(e.target.value))} className="h-8 rounded-full border border-ink/10 bg-white/70 px-2 text-[12px] text-ink outline-none">
           {[10, 20, 50, 100].map((n) => (
             <option key={n} value={n}>
-              {n} / page
+              {t('admin.kit.perPage', { count: n })}
             </option>
           ))}
         </select>
       </div>
-      <nav aria-label="Pagination" className="flex items-center gap-1">
-        <button aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white disabled:opacity-30">
+      <nav aria-label={t('admin.kit.pagination')} className="flex items-center gap-1">
+        <button aria-label={t('admin.kit.prevPage')} disabled={page <= 1} onClick={() => onPage(page - 1)} className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white disabled:opacity-30">
           <ChevronLeft className="h-4 w-4" />
         </button>
         {nums.map((n, i) => (
@@ -363,7 +389,7 @@ export function Pager({ pagination, onPage, onLimit }: { pagination?: Pagination
             </button>
           </span>
         ))}
-        <button aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)} className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white disabled:opacity-30">
+        <button aria-label={t('admin.kit.nextPage')} disabled={page >= pages} onClick={() => onPage(page + 1)} className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white disabled:opacity-30">
           <ChevronRight className="h-4 w-4" />
         </button>
       </nav>
@@ -373,6 +399,7 @@ export function Pager({ pagination, onPage, onLimit }: { pagination?: Pagination
 
 /** Floating glass bar that appears while rows are selected. */
 export function BulkBar({ count, onClear, children }: { count: number; onClear: () => void; children: React.ReactNode }) {
+  const t = useT();
   return (
     <AnimatePresence>
       {count > 0 && (
@@ -383,12 +410,12 @@ export function BulkBar({ count, onClear, children }: { count: number; onClear: 
           transition={{ type: 'spring', stiffness: 420, damping: 34 }}
           className="glass fixed inset-x-3 bottom-[84px] z-40 mx-auto flex max-w-fit flex-wrap items-center gap-2 rounded-[26px] p-2 pl-4 md:bottom-6"
           role="toolbar"
-          aria-label="Bulk actions"
+          aria-label={t('admin.kit.bulkActions')}
         >
-          <span className="text-[13px] font-semibold tabular-nums">{count} selected</span>
+          <span className="text-[13px] font-semibold tabular-nums">{t('admin.kit.selected', { count })}</span>
           <span className="mx-1 h-5 w-px bg-ink/10" />
           {children}
-          <button onClick={onClear} aria-label="Clear selection" className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5">
+          <button onClick={onClear} aria-label={t('admin.kit.clearSelection')} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-black/5">
             <X className="h-4 w-4" />
           </button>
         </motion.div>
@@ -407,4 +434,19 @@ export const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join('');
 
-export const shortDate = (d: string | Date) => new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+/** "4 Dec 2026" (English) or "4 ធ្នូ 2026" (Khmer). Without a locale it keeps the original US English format. */
+export const shortDate = (d: string | Date, locale?: Locale) =>
+  new Date(d).toLocaleDateString(locale ? dateLocale(locale) : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** "From date – to – To date" filter. Stays on one line, and takes a full row on phones. */
+export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (patch: { from?: string; to?: string }) => void }) {
+  const t = useT();
+  const input = 'h-10 min-w-0 flex-1 rounded-full border border-ink/10 bg-white/70 px-3 text-[13px] outline-none focus:ring-2 focus:ring-ink/15 sm:flex-none sm:px-4';
+  return (
+    <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+      <input type="date" aria-label={t('admin.kit.fromDate')} value={from} max={to || undefined} onChange={(e) => onChange({ from: e.target.value })} className={input} />
+      <span className="shrink-0 text-[13px] text-stone">{t('admin.kit.dateTo')}</span>
+      <input type="date" aria-label={t('admin.kit.toDate')} value={to} min={from || undefined} onChange={(e) => onChange({ to: e.target.value })} className={input} />
+    </div>
+  );
+}

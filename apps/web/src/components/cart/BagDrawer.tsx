@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { ArrowRight, ShoppingBag } from 'lucide-react';
 import { useBag } from '@/components/providers/BagProvider';
+import { useT } from '@/components/providers/LocaleProvider';
 import { Drawer } from '@/components/ui/Overlay';
 import { ButtonLink } from '@/components/ui/Button';
 import { AnimatedNumber, EmptyState } from '@/components/ui/Misc';
@@ -13,6 +14,7 @@ import { BagLine, FreeShippingMeter } from './BagLine';
 
 export function BagDrawer() {
   const bag = useBag();
+  const t = useT();
   const pathname = usePathname();
   const close = () => bag.setOpen(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -24,23 +26,23 @@ export function BagDrawer() {
       onClose={close}
       title={
         <span className="flex items-center gap-2">
-          Your bag <span className="rounded-full bg-ink px-2 py-0.5 text-[12px] text-paper">{bag.count}</span>
+          {t('cart.yourBag')} <span className="rounded-full bg-ink px-2 py-0.5 text-[12px] text-paper">{bag.count}</span>
         </span>
       }
       footer={
         bag.items.length > 0 && (
           <div className="space-y-4">
             <div className="flex items-baseline justify-between">
-              <span className="text-[14px] text-stone">Subtotal</span>
+              <span className="text-[14px] text-stone">{t('subtotal')}</span>
               <AnimatedNumber value={bag.totals.subtotalCents} format={(n) => formatPrice(n)} className="text-xl font-semibold" />
             </div>
-            <p className="text-[12px] text-stone">Shipping and taxes are calculated at checkout.</p>
+            <p className="text-[12px] text-stone">{t('cart.taxNote')}</p>
             <div className="grid grid-cols-2 gap-2">
-              <ButtonLink href="/bag" variant="outline" size="lg" onClick={close}>
-                View bag
+              <ButtonLink href="/bag" variant="outline" size="lg" onClick={close} className="!px-3">
+                {t('viewBag')}
               </ButtonLink>
-              <ButtonLink href="/checkout" size="lg" onClick={close}>
-                Checkout <ArrowRight className="h-4 w-4" />
+              <ButtonLink href="/checkout" size="lg" onClick={close} className="!px-3">
+                {t('cart.checkout')} <ArrowRight className="h-4 w-4 shrink-0" />
               </ButtonLink>
             </div>
           </div>
@@ -50,11 +52,11 @@ export function BagDrawer() {
       {bag.items.length === 0 ? (
         <EmptyState
           icon={<ShoppingBag className="h-8 w-8" />}
-          title="Your bag is empty"
-          body="Double-click anything on the Rack, or tap Add to bag on a product to see it here."
+          title={t('cart.emptyTitle')}
+          body={t('cart.emptyDrawerBody')}
           action={
             <ButtonLink href="/shop" onClick={close}>
-              Start shopping
+              {t('cart.startShopping')}
             </ButtonLink>
           }
         />

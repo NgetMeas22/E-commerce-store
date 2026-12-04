@@ -4,6 +4,8 @@ import { motion } from 'motion/react';
 import { Minus, Plus } from 'lucide-react';
 import { cn, isLight } from '@/lib/utils';
 import type { Color } from '@/lib/types';
+import { useT } from '@/components/providers/LocaleProvider';
+import { sizeLabel } from '@/components/shop/labels';
 
 /** Colour swatches with a sliding selection ring (shared layout animation). */
 export function Swatches({
@@ -21,10 +23,11 @@ export function Swatches({
   layoutId: string;
   dark?: boolean;
 }) {
+  const t = useT();
   const dim = size === 'sm' ? 'h-4 w-4' : 'h-7 w-7';
   const ring = size === 'sm' ? '-inset-[3px]' : '-inset-[5px]';
   return (
-    <div role={onChange ? 'radiogroup' : undefined} aria-label="Colour" className={cn('flex flex-wrap items-center', size === 'sm' ? 'gap-2' : 'gap-3')}>
+    <div role={onChange ? 'radiogroup' : undefined} aria-label={t('colour')} className={cn('flex flex-wrap items-center', size === 'sm' ? 'gap-2' : 'gap-3')}>
       {colors.map((c) => {
         const selected = c.name === value;
         const soldOut = c.inStock === false;
@@ -51,7 +54,7 @@ export function Swatches({
             type="button"
             role="radio"
             aria-checked={selected}
-            aria-label={`${c.name}${soldOut ? ' (sold out)' : ''}`}
+            aria-label={soldOut ? t('shop.colourSoldOut', { name: c.name }) : c.name}
             title={c.name}
             onClick={() => onChange(c.name)}
             className={cn('relative rounded-full transition-transform duration-200 hover:scale-110', !isLight(c.hex) && 'text-white')}
@@ -80,8 +83,9 @@ export function SizePills({
   layoutId: string;
   compact?: boolean;
 }) {
+  const t = useT();
   return (
-    <div role="radiogroup" aria-label="Size" className="flex flex-wrap gap-2">
+    <div role="radiogroup" aria-label={t('size')} className="flex flex-wrap gap-2">
       {sizes.map((s) => {
         const available = isAvailable ? isAvailable(s) : true;
         const selected = s === value;
@@ -102,7 +106,7 @@ export function SizePills({
             {selected && (
               <motion.span layoutId={layoutId} className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />
             )}
-            <span className="relative">{s}</span>
+            <span className="relative">{sizeLabel(t, s)}</span>
           </button>
         );
       })}
@@ -123,11 +127,12 @@ export function QuantityStepper({
   disabled?: boolean;
   small?: boolean;
 }) {
+  const t = useT();
   return (
     <div className={cn('inline-flex items-center rounded-full border border-ink/10 bg-white/70', small ? 'h-8' : 'h-11')}>
       <button
         type="button"
-        aria-label="Decrease quantity"
+        aria-label={t('shop.decreaseQty')}
         disabled={disabled || value <= 1}
         onClick={() => onChange(value - 1)}
         className={cn('flex h-full items-center justify-center rounded-full text-ink transition hover:bg-black/5 disabled:opacity-30', small ? 'w-8' : 'w-11')}
@@ -141,7 +146,7 @@ export function QuantityStepper({
       </span>
       <button
         type="button"
-        aria-label="Increase quantity"
+        aria-label={t('shop.increaseQty')}
         disabled={disabled || value >= max}
         onClick={() => onChange(value + 1)}
         className={cn('flex h-full items-center justify-center rounded-full text-ink transition hover:bg-black/5 disabled:opacity-30', small ? 'w-8' : 'w-11')}

@@ -28,6 +28,16 @@ enum OrderStatus {
   CANCELLED
 }
 
+/// Where a piece sits on the "Try the look" figure.
+enum LookSlot {
+  HEAD
+  EYES
+  TOP
+  BOTTOM
+  SHOES
+  CARRY
+}
+
 model User {
   id                     String         @id @default(cuid())
   email                  String         @unique
@@ -116,6 +126,7 @@ model Product {
   images         ProductImage[]
   wishlistedBy   WishlistItem[]
   orderItems     OrderItem[]
+  lookItems      LookItem[]
 
   @@index([categoryId])
   @@index([active, createdAt])
@@ -183,6 +194,41 @@ model MediaAsset {
 
   @@index([createdAt])
   @@index([sourceId])
+}
+
+/// An outfit (ឈុត) for "Try the look" on the home page: catalogue products worn together, each in a chosen colour.
+model Look {
+  id        String     @id @default(cuid())
+  name      String
+  /// One short line under the name ("Linen on linen for the hottest mornings.").
+  mood      String     @default("")
+  /// Hidden outfits stay in the back office but are not shown in the store.
+  active    Boolean    @default(true)
+  /// Order on the home page, lowest first.
+  position  Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     LookItem[]
+
+  @@index([active, position])
+}
+
+/// One piece of an outfit. Deleting the product removes the piece; archived products are skipped when serving.
+model LookItem {
+  id        String   @id @default(cuid())
+  lookId    String
+  productId String
+  /// Colourway worn in this outfit (matches ProductVariant.color).
+  color     String
+  slot      LookSlot
+  position  Int      @default(0)
+  look      Look     @relation(fields: [lookId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  /// One piece per place on the figure, and a product appears once per outfit.
+  @@unique([lookId, slot])
+  @@unique([lookId, productId])
+  @@index([productId])
 }
 
 model CartItem {

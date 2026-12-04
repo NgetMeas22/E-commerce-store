@@ -90,7 +90,7 @@ export async function api<T>(path: string, { body, params, headers, ...init }: O
   return data;
 }
 
-const CATALOG_WRITE = /^\/admin\/(products|inventory|categories)(\/|$)/;
+const CATALOG_WRITE = /^\/admin\/(products|inventory|categories|looks)(\/|$)/;
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 

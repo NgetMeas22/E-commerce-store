@@ -2,6 +2,7 @@
 
 import { Button } from './Button';
 import { Modal } from './Overlay';
+import { useT } from '@/components/providers/LocaleProvider';
 
 /** "Are you sure?" dialog for actions that sign out, delete or change something important. */
 export function ConfirmDialog({
@@ -27,6 +28,7 @@ export function ConfirmDialog({
   icon?: React.ReactNode;
   children?: React.ReactNode;
 }) {
+  const t = useT();
   return (
     <Modal open={open} onClose={onClose} label={title} className="max-w-md p-7">
       {icon && <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-paper">{icon}</span>}
@@ -35,7 +37,7 @@ export function ConfirmDialog({
       {children}
       <div className="mt-6 flex gap-2">
         <Button variant="outline" className="flex-1" onClick={onClose}>
-          Cancel
+          {t('cancel')}
         </Button>
         <Button variant={tone} className="flex-1" onClick={onConfirm} loading={loading}>
           {confirmLabel}

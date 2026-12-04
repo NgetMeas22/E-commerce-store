@@ -1,18 +1,20 @@
-import type { ProductListItem } from '@/lib/types';
+import type { TranslationKey, Translate } from '@/lib/i18n';
+import type { ApiLook, LookSlot, ProductListItem } from '@/lib/types';
 
 /** Where a piece sits on the standing outfit. */
-export type Slot = 'head' | 'eyes' | 'top' | 'bottom' | 'shoes' | 'carry';
+export type Slot = LookSlot;
 
-type LookSpec = { name: string; mood: string; pieces: { slug: string; color: string; slot: Slot }[] };
+type LookSpec = { name: TranslationKey; mood: TranslationKey; pieces: { slug: string; color: string; slot: Slot }[] };
 
 /**
  * Curated outfits, styled head to toe from the catalogue. Pieces whose product or colour is gone
  * are skipped, and a look needs at least a top and one more piece to be shown.
+ * (The same six are seeded as back-office outfits in apps/api/prisma/seed.ts.)
  */
 const LOOKS: LookSpec[] = [
   {
-    name: 'Studio Day',
-    mood: 'Clean basics for long days at the bench.',
+    name: 'looks.curated.studioDay',
+    mood: 'looks.curated.studioDayMood',
     pieces: [
       { slug: 'basic-t-shirt', color: 'White', slot: 'top' },
       { slug: 'straight-jean', color: 'Indigo', slot: 'bottom' },
@@ -21,8 +23,8 @@ const LOOKS: LookSpec[] = [
     ],
   },
   {
-    name: 'Gallery Opening',
-    mood: 'Soft merino, sharp trouser, quiet boot.',
+    name: 'looks.curated.galleryOpening',
+    mood: 'looks.curated.galleryOpeningMood',
     pieces: [
       { slug: 'merino-crew', color: 'Camel', slot: 'top' },
       { slug: 'pleated-trouser', color: 'Black', slot: 'bottom' },
@@ -30,8 +32,8 @@ const LOOKS: LookSpec[] = [
     ],
   },
   {
-    name: 'Weekend Market',
-    mood: 'Linen on linen for the hottest mornings.',
+    name: 'looks.curated.weekendMarket',
+    mood: 'looks.curated.weekendMarketMood',
     pieces: [
       { slug: 'wool-cap', color: 'Sand', slot: 'head' },
       { slug: 'linen-shirt', color: 'Sky', slot: 'top' },
@@ -41,8 +43,8 @@ const LOOKS: LookSpec[] = [
     ],
   },
   {
-    name: 'City Commute',
-    mood: 'A trench that handles the rain on the way in.',
+    name: 'looks.curated.cityCommute',
+    mood: 'looks.curated.cityCommuteMood',
     pieces: [
       { slug: 'trench-coat', color: 'Camel', slot: 'top' },
       { slug: 'straight-jean', color: 'Black', slot: 'bottom' },
@@ -51,8 +53,8 @@ const LOOKS: LookSpec[] = [
     ],
   },
   {
-    name: 'Rainy Season',
-    mood: 'Fleece, a beanie and shoes that can get wet.',
+    name: 'looks.curated.rainySeason',
+    mood: 'looks.curated.rainySeasonMood',
     pieces: [
       { slug: 'ribbed-beanie', color: 'Charcoal', slot: 'head' },
       { slug: 'grey-hoodie', color: 'Heather Grey', slot: 'top' },
@@ -62,8 +64,8 @@ const LOOKS: LookSpec[] = [
     ],
   },
   {
-    name: 'Late Dinner',
-    mood: 'Overcoat, oxford and a boot that has seen a few streets.',
+    name: 'looks.curated.lateDinner',
+    mood: 'looks.curated.lateDinnerMood',
     pieces: [
       { slug: 'round-sunglasses', color: 'Tortoise', slot: 'eyes' },
       { slug: 'wool-overcoat', color: 'Charcoal', slot: 'top' },
@@ -77,9 +79,16 @@ export type LookPiece = { slot: Slot; product: ProductListItem; color: string; h
 export type Look = { id: string; name: string; mood: string; pieces: LookPiece[] };
 
 /** Order pieces are listed in ("In this look") and numbered on the figure. */
-const LIST_ORDER: Slot[] = ['top', 'bottom', 'shoes', 'carry', 'head', 'eyes'];
+export const SLOT_ORDER: Slot[] = ['top', 'bottom', 'shoes', 'carry', 'head', 'eyes'];
 
-export function resolveLooks(products: ProductListItem[]): Look[] {
+export const sortPieces = <T extends { slot: Slot }>(pieces: T[]) => [...pieces].sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot));
+
+/** The styled colour, else the first in-stock colour, else the first colour. */
+function colourFor(product: ProductListItem, wanted: string) {
+  return product.colors.find((x) => x.name === wanted) ?? product.colors.find((x) => x.inStock) ?? product.colors[0];
+}
+
+export function resolveLooks(products: ProductListItem[], t: Translate): Look[] {
   const bySlug = new Map(products.map((p) => [p.slug, p]));
   const looks: Look[] = [];
   LOOKS.forEach((spec, i) => {
@@ -88,13 +97,73 @@ export function resolveLooks(products: ProductListItem[]): Look[] {
       const product = bySlug.get(s.slug);
       if (!product) continue;
       // Fall back to the first in-stock colour if the styled one is gone.
-      const c = product.colors.find((x) => x.name === s.color) ?? product.colors.find((x) => x.inStock) ?? product.colors[0];
+      const c = colourFor(product, s.color);
       if (c) pieces.push({ slot: s.slot, product, color: c.name, hex: c.hex });
     }
     if (pieces.some((p) => p.slot === 'top') && pieces.length >= 2) {
-      pieces.sort((a, b) => LIST_ORDER.indexOf(a.slot) - LIST_ORDER.indexOf(b.slot));
-      looks.push({ id: `look-${i + 1}`, name: spec.name, mood: spec.mood, pieces });
+      looks.push({ id: `look-${i + 1}`, name: t(spec.name), mood: t(spec.mood), pieces: sortPieces(pieces) });
     }
   });
   return looks;
 }
+
+/** API pieces (slot, colour, product) as figure pieces, in list order; a colour that's gone falls back like the curated ones. */
+export function piecesFrom(pieces: { slot: Slot; color: string; product: ProductListItem }[]): LookPiece[] {
+  const out: LookPiece[] = [];
+  for (const piece of pieces) {
+    const c = colourFor(piece.product, piece.color);
+    if (c) out.push({ slot: piece.slot, product: piece.product, color: c.name, hex: c.hex });
+  }
+  return sortPieces(out);
+}
+
+/** Outfits from the back office, in the same shape. */
+export function fromApi(built: ApiLook[]): Look[] {
+  return built.map((l) => ({ id: l.id, name: l.name, mood: l.mood, pieces: piecesFrom(l.pieces) })).filter((l) => l.pieces.length >= 2);
+}
+
+/* ------------------------------ Slots for the outfit builder ------------------------------ */
+
+/** Where a garment goes on the figure, from its illustration kind (null: it has no place, e.g. a watch). */
+export function slotForArt(art: string): Slot | null {
+  if (['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat'].includes(art)) return 'top';
+  if (['trousers', 'jeans', 'shorts'].includes(art)) return 'bottom';
+  if (['sneaker', 'runner', 'boot'].includes(art)) return 'shoes';
+  if (['tote', 'backpack', 'crossbody'].includes(art)) return 'carry';
+  if (['cap', 'beanie'].includes(art)) return 'head';
+  if (art === 'sunglasses') return 'eyes';
+  return null;
+}
+
+/** Where a garment goes, from its category when the illustration doesn't say (tops and outerwear → top…). */
+export function slotForCategory(slug: string | null | undefined): Slot | null {
+  if (slug === 'tops' || slug === 'outerwear') return 'top';
+  if (slug === 'bottoms') return 'bottom';
+  if (slug === 'shoes') return 'shoes';
+  if (slug === 'bags') return 'carry';
+  return null;
+}
+
+const APPAREL = ['XS', 'S', 'M', 'L', 'XL'];
+const SHOES = ['39', '40', '41', '42', '43', '44', '45'];
+const ONE = ['One Size'];
+
+/** Sensible starting values for a new piece in each place, used until (or without) an AI draft. */
+export const SLOT_DEFAULTS: Record<Slot, { art: string; category: string; sizes: string[] }> = {
+  top: { art: 'tee', category: 'tops', sizes: APPAREL },
+  bottom: { art: 'trousers', category: 'bottoms', sizes: ['S', 'M', 'L', 'XL'] },
+  shoes: { art: 'sneaker', category: 'shoes', sizes: SHOES },
+  carry: { art: 'tote', category: 'bags', sizes: ONE },
+  head: { art: 'cap', category: 'accessories', sizes: ONE },
+  eyes: { art: 'sunglasses', category: 'accessories', sizes: ONE },
+};
+
+/** Size chips offered for each kind of piece (the owner can add others). */
+export const SIZE_CHOICES: Record<Slot, string[]> = {
+  top: ['XXS', ...APPAREL, 'XXL'],
+  bottom: ['XS', 'S', 'M', 'L', 'XL', '28', '30', '32', '34', '36'],
+  shoes: ['36', '37', '38', ...SHOES, '46'],
+  carry: ONE,
+  head: [...ONE, 'S', 'M', 'L'],
+  eyes: ONE,
+};

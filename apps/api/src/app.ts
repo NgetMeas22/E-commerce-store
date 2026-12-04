@@ -10,6 +10,7 @@ import { originCheck, permissionsPolicy, requestId } from './middleware/security
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { authRouter } from './modules/auth/routes.js';
 import { catalogRouter } from './modules/catalog/routes.js';
+import { looksRouter } from './modules/looks/routes.js';
 import { cartRouter } from './modules/cart/routes.js';
 import { wishlistRouter } from './modules/wishlist/routes.js';
 import { addressesRouter } from './modules/addresses/routes.js';
@@ -62,6 +63,7 @@ export function createApp() {
   api.get('/health', (_req, res) => res.json({ ok: true }));
   api.use('/auth', authRouter);
   api.use('/', catalogRouter);
+  api.use('/looks', looksRouter);
   api.use('/cart', cartRouter);
   api.use('/wishlist', wishlistRouter);
   api.use('/addresses', addressesRouter);

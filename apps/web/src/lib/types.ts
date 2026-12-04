@@ -156,3 +156,29 @@ export type Order = {
   createdAt: string;
   updatedAt: string;
 };
+
+/** Where a piece sits on the standing outfit figure ("Try the look"). */
+export type LookSlot = 'head' | 'eyes' | 'top' | 'bottom' | 'shoes' | 'carry';
+
+/** An outfit (ឈុត) built in the back office: pieces are live catalogue products in a chosen colour. */
+export type ApiLook = {
+  id: string;
+  name: string;
+  mood: string;
+  pieces: { slot: LookSlot; color: string; product: ProductListItem }[];
+};
+
+/** An outfit as the back office sees it: every piece, archived products included (`product.active`). */
+export type AdminLookPiece = { id: string; slot: LookSlot; color: string; product: ProductListItem & { active: boolean } };
+export type AdminLook = {
+  id: string;
+  name: string;
+  mood: string;
+  active: boolean;
+  position: number;
+  /** Shown on the home page right now: active, with at least two pieces whose products are in the store. */
+  live: boolean;
+  createdAt: string;
+  updatedAt: string;
+  pieces: AdminLookPiece[];
+};

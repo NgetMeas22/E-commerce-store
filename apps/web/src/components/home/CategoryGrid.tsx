@@ -7,6 +7,9 @@ import type { Category, ProductListItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { FloatingProduct } from '@/components/product/ProductMedia';
 import { Tilt } from '@/components/ui/Tilt';
+import { useLocale } from '@/components/providers/LocaleProvider';
+import { categoryName } from '@/lib/i18n';
+import { categoryTagline, countLabel } from '@/components/shop/labels';
 
 const TONES: Record<string, string> = {
   tops: 'bg-[#e6dccb]',
@@ -26,11 +29,13 @@ const SPAN: Record<string, string> = {
 
 /** Bento grid of categories; each tile fans out a few of its products on hover. */
 export function CategoryGrid({ categories, products }: { categories: Category[]; products: ProductListItem[] }) {
+  const { t, locale } = useLocale();
   return (
     <div className="grid auto-rows-[220px] grid-cols-2 gap-3 md:auto-rows-[260px] md:grid-cols-4">
       {categories.map((c, ci) => {
         const items = products.filter((p) => p.category.slug === c.slug).slice(0, 3);
         const big = c.slug === 'tops';
+        const tagline = categoryTagline(t, c.slug, c.tagline);
         return (
           <motion.div
             key={c.slug}
@@ -44,9 +49,11 @@ export function CategoryGrid({ categories, products }: { categories: Category[];
             <Link href={`/category/${c.slug}`} className={cn('group relative flex h-full flex-col justify-between overflow-hidden rounded-[var(--radius-panel)] p-5 transition-shadow duration-500 hover:shadow-[0_34px_60px_-30px_rgba(30,26,20,.55)] md:p-6', TONES[c.slug] ?? 'bg-sand')}>
               <div className="relative z-10 flex items-start justify-between">
                 <div>
-                  <h3 className={cn('font-semibold tracking-[-0.04em]', big ? 'text-[clamp(32px,4vw,56px)] leading-none' : 'text-[19px] sm:text-2xl')}>{c.name}</h3>
-                  <p className="mt-1 text-[12px] opacity-60">{c.productCount} pieces</p>
-                  {big && c.tagline && <p className="mt-3 hidden max-w-xs text-[14px] opacity-70 md:block">{c.tagline}</p>}
+                  <h3 className={cn('font-semibold tracking-[-0.04em]', big ? 'text-[clamp(32px,4vw,56px)] leading-none' : locale === 'km' ? 'text-[18px] sm:text-[22px]' : 'text-[19px] sm:text-2xl')}>
+                    {categoryName(t, c.slug, c.name)}
+                  </h3>
+                  <p className="mt-1 text-[12px] opacity-60">{countLabel(t, c.productCount, 'shop.pieces.one', 'shop.pieces')}</p>
+                  {big && tagline && <p className="mt-3 hidden max-w-xs text-[14px] opacity-70 md:block">{tagline}</p>}
                 </div>
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/80 text-ink transition duration-500 group-hover:rotate-45 group-hover:bg-white sm:h-10 sm:w-10">
                   <ArrowUpRight className="h-4 w-4" />

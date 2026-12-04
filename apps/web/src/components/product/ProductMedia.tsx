@@ -5,6 +5,7 @@ import type { ProductImage } from '@/lib/types';
 import { pickImage, uploadLoader } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import { ProductArt } from './ProductArt';
+import { useT } from '@/components/providers/LocaleProvider';
 
 type MediaProduct = { name: string; art: string; images?: ProductImage[] };
 
@@ -38,8 +39,9 @@ export function ProductMedia({
   title?: string;
   className?: string;
 }) {
+  const t = useT();
   const photo = image === undefined ? pickImage(product.images, color) : image;
-  const label = title ?? (color ? `${product.name} in ${color}` : product.name);
+  const label = title ?? (color ? t('shop.nameInColor', { name: product.name, color }) : product.name);
   if (!photo) return <ProductArt kind={product.art} color={hex} shadow={shadow} title={title} className={className} />;
   if (photo.transparent) {
     // Cut-out: floats like the drawn art, a little inset, with the same soft floor shadow.

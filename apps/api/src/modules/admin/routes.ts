@@ -12,12 +12,15 @@ import { assertSlugFree, uniqueSkus } from './catalog-tools.js';
 import { serializeOrder } from '../orders/routes.js';
 import { mediaRouter } from './media.js';
 import { analyticsRouter } from './analytics.js';
+import { adminLooksRouter } from './looks.js';
+import { assertDistinctVariants, auditProductCreated, checkNewProduct, createProduct, imageInput, productSchema, replaceImages, variantSchema } from './product-create.js';
 
 export const adminRouter = Router();
 // Everyone here is back-office staff; each route then requires its own permission.
 adminRouter.use(requirePermission('admin:access'));
 adminRouter.use(mediaRouter);
 adminRouter.use(analyticsRouter);
+adminRouter.use('/looks', adminLooksRouter);
 
 /* ---------- Shared list helpers ---------- */
 
@@ -69,72 +72,6 @@ adminRouter.get('/stats', async (req, res) => {
 });
 
 /* ---------- Products ---------- */
-
-const variantSchema = z.object({
-  color: z.string().trim().min(1).max(40),
-  colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a hex colour like #1A1A1A'),
-  size: z.string().trim().min(1).max(12),
-  stock: z.number().int().min(0).max(100000),
-});
-
-const imageInput = z.object({
-  assetId: id,
-  color: z.string().trim().max(40).nullable().optional(),
-  alt: z.string().trim().max(200).nullable().optional(),
-});
-
-const productSchema = z.object({
-  name: z.string().trim().min(2, 'Give the product a name').max(120),
-  slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Use lowercase letters, numbers and dashes').max(120),
-  description: z.string().trim().min(10, 'Write a short description (at least 10 characters)').max(4000),
-  priceCents: z.number({ error: 'Set a price' }).int().min(0, 'Price can’t be negative'),
-  compareAtCents: z.number().int().min(0).nullable().optional(),
-  categoryId: z.string().min(1, 'Pick a category'),
-  art: z.string().min(1).max(40),
-  material: z.string().max(200).nullable().optional(),
-  details: z.array(z.string().max(200)).max(20).default([]),
-  featured: z.boolean().default(false),
-  isNew: z.boolean().default(false),
-  active: z.boolean().default(true),
-  variants: z.array(variantSchema).min(1, 'Add at least one variant').max(200),
-  /** Ordered photos (first = main photo). Omit to leave photos unchanged. */
-  images: z.array(imageInput).max(12).optional(),
-});
-
-/** 400 when two variant rows are the same colour and size (they'd collide on save). */
-function assertDistinctVariants(variants: { color: string; size: string }[]) {
-  const seen = new Set<string>();
-  for (const v of variants) {
-    const key = `${v.color.toLowerCase()}|${v.size.toLowerCase()}`;
-    if (seen.has(key)) throw badRequest(`${v.color} / ${v.size} is listed twice. Each colour and size can only appear once.`, { fields: { variants: `${v.color} / ${v.size} is listed twice` } });
-    seen.add(key);
-  }
-}
-
-/** Replace a product's photos with the given uploads, copying the processed image data. */
-async function replaceImages(tx: Prisma.TransactionClient, productId: string, images: z.infer<typeof imageInput>[], productName: string) {
-  const assets = await tx.mediaAsset.findMany({ where: { id: { in: images.map((i) => i.assetId) } } });
-  const byId = new Map(assets.map((a) => [a.id, a]));
-  if (images.some((i) => !byId.has(i.assetId))) throw badRequest('One of the photos no longer exists. Upload it again.', { fields: { images: 'Upload missing photos again' } });
-  await tx.productImage.deleteMany({ where: { productId } });
-  await tx.productImage.createMany({
-    data: images.map((img, i) => {
-      const a = byId.get(img.assetId)!;
-      return {
-        productId,
-        assetId: a.id,
-        url: a.url,
-        width: a.width,
-        height: a.height,
-        blurDataUrl: a.blurDataUrl,
-        transparent: a.transparent,
-        color: img.color || null,
-        alt: img.alt || `${productName}${img.color ? ` in ${img.color}` : ''}`,
-        sortOrder: i,
-      };
-    }),
-  });
-}
 
 const PRODUCT_SORTS = {
   created: (dir: Prisma.SortOrder) => [{ createdAt: dir }],
@@ -257,24 +194,10 @@ adminRouter.get('/products/:id', requirePermission('products:read'), async (req,
 });
 
 adminRouter.post('/products', requirePermission('products:write'), async (req, res) => {
-  const { variants, images, ...data } = body(req, productSchema);
-  assertDistinctVariants(variants);
-  await assertSlugFree(data.slug);
-  const p = await prisma.$transaction(async (tx) => {
-    const skus = await uniqueSkus(tx, data.slug, variants);
-    const created = await tx.product.create({
-      data: { ...data, variants: { create: variants.map((v, i) => ({ ...v, sku: skus[i]! })) } },
-    });
-    if (images?.length) await replaceImages(tx, created.id, images, data.name);
-    return tx.product.findUniqueOrThrow({ where: { id: created.id }, include: productListInclude });
-  });
-  await audit(req, {
-    action: 'product.created',
-    summary: `Created ${p.name} at ${(p.priceCents / 100).toFixed(2)}`,
-    entityType: 'Product',
-    entityId: p.id,
-    metadata: { priceCents: p.priceCents, variants: p.variants.length, photos: p.images.length },
-  });
+  const input = body(req, productSchema);
+  await checkNewProduct(input);
+  const p = await prisma.$transaction((tx) => createProduct(tx, input));
+  await auditProductCreated(req, p);
   res.status(201).json({ product: serializeDetailProduct(p) });
 });
 

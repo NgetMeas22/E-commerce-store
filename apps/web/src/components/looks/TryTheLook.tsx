@@ -5,16 +5,18 @@ import Link from 'next/link';
 import { AnimatePresence, animate, motion, useInView, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Pause, Play, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ProductListItem } from '@/lib/types';
+import type { ApiLook, ProductListItem } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
 import { pickImage } from '@/lib/media';
 import { pickVariant } from '@/lib/variants';
 import { useBag } from '@/components/providers/BagProvider';
+import { useT } from '@/components/providers/LocaleProvider';
+import { categoryName } from '@/lib/i18n';
 import { ProductArt } from '@/components/product/ProductArt';
 import { ProductMedia, ProductThumb } from '@/components/product/ProductMedia';
 import { Button } from '@/components/ui/Button';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { resolveLooks, type Look, type LookPiece } from './looks';
+import { fromApi, resolveLooks, type Look, type LookPiece } from './looks';
 
 /** Figure height, in figure widths. */
 const H = 2.15;
@@ -90,7 +92,8 @@ function PieceArt({ piece }: { piece: LookPiece }) {
   return <ProductArt kind={piece.product.art} color={piece.hex} shadow={false} />;
 }
 
-function Figure({
+/** The outfit on its invisible mannequin. Also the live preview in the back-office outfit builder. */
+export function LookFigure({
   look,
   highlight,
   pins,
@@ -183,8 +186,10 @@ function Figure({
  * the rest recede and blur). Click the centre look to step in: numbered pins mark every piece and
  * the side panel lists them, ready to add one by one or as a full look.
  */
-export function TryTheLook({ products }: { products: ProductListItem[] }) {
-  const looks = useMemo(() => resolveLooks(products), [products]);
+/** `looks` come from the back office; until any exist, the curated looks in ./looks.ts are shown. */
+export function TryTheLook({ products, looks: built = [] }: { products: ProductListItem[]; looks?: ApiLook[] }) {
+  const t = useT();
+  const looks = useMemo(() => (built.length ? fromApi(built) : resolveLooks(products, t)), [built, products, t]);
   const bag = useBag();
   const reduce = useReducedMotion();
   const desktop = useMediaQuery('(min-width: 1024px)', true);
@@ -265,7 +270,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
     const p = look.pieces[i]!;
     const v = variantFor(p);
     if (!v) {
-      if (!silent) toast.error(`${p.product.name} in ${p.color} is sold out`);
+      if (!silent) toast.error(t('looks.pieceSoldOut', { name: p.product.name, color: p.color }));
       return false;
     }
     return bag.add(v.id, 1, {
@@ -286,7 +291,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
       await new Promise((r) => setTimeout(r, 120));
     }
     setAddingAll(false);
-    if (added) toast.success(`${look.name}: ${added} of ${look.pieces.length} pieces added to your bag`, { action: { label: 'View bag', onClick: () => bag.setOpen(true) } });
+    if (added) toast.success(t('looks.addedAll', { look: look.name, added, total: look.pieces.length }), { action: { label: t('viewBag'), onClick: () => bag.setOpen(true) } });
   };
 
   const focusRow = (i: number) => {
@@ -299,7 +304,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
     <section
       ref={sectionRef}
       id="looks"
-      aria-label="Try the look"
+      aria-label={t('looks.sectionLabel')}
       className="relative isolate overflow-hidden bg-[linear-gradient(180deg,#f7f6f2_0%,#f1efea_62%,#e8e5de_100%)] py-10 md:py-14"
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') go(1);
@@ -329,17 +334,18 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
               <AnimatePresence mode="wait" initial={false}>
                 {open ? (
                   <motion.div key={`open-${look.id}`} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.45, ease: EASE }}>
-                    <p className="eyebrow text-stone">Look {pad(index + 1)}</p>
+                    <p className="eyebrow text-stone">{t('looks.lookNumber', { n: pad(index + 1) })}</p>
                     <h3 className="mt-1 text-[clamp(22px,2.4vw,34px)] font-medium tracking-[-0.03em]">{look.name}</h3>
                     <p className="mt-1 max-w-[30ch] text-[13px] text-stone">{look.mood}</p>
                   </motion.div>
                 ) : (
                   <motion.div key="title" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.45, ease: EASE }}>
                     <h2 className="text-[clamp(30px,3.6vw,54px)] font-medium leading-none tracking-[-0.045em]">
-                      Try the Look<span className="text-sage">.</span>
+                      {t('looks.title')}
+                      <span className="text-sage">.</span>
                     </h2>
                     <p className="mt-2 text-[13px] text-stone">
-                      {n} looks, styled head to toe. <span className="hidden sm:inline">Click the centre look, then a pin to see the piece.</span>
+                      {n === 1 ? t('looks.subtitleOne') : t('looks.subtitle', { count: n })} <span className="hidden sm:inline">{t('looks.subtitleHint')}</span>
                     </p>
                   </motion.div>
                 )}
@@ -351,7 +357,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
                 <motion.button
                   type="button"
                   onClick={() => setOpen(false)}
-                  aria-label="Close look"
+                  aria-label={t('looks.close')}
                   className="glass absolute right-2 top-2 z-30 flex h-11 w-11 items-center justify-center rounded-full transition hover:rotate-90 hover:bg-white md:right-3 md:top-3"
                   initial={{ opacity: 0, scale: 0.6 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -407,7 +413,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
                       role={open ? undefined : 'button'}
                       tabIndex={visible && !open ? 0 : -1}
                       aria-hidden={!visible || (open && !isActive) || undefined}
-                      aria-label={open ? undefined : isActive ? `Open look ${pad(i + 1)}: ${l.name}` : `Show look ${pad(i + 1)}: ${l.name}`}
+                      aria-label={open ? undefined : t(isActive ? 'looks.openLook' : 'looks.showLook', { n: pad(i + 1), name: l.name })}
                       onClick={() => {
                         if (open || !visible) return;
                         if (isActive) setOpen(true);
@@ -427,7 +433,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
                         animate={isActive && !reduce ? { y: [0, -4, 0] } : { y: 0 }}
                         transition={isActive && !reduce ? { duration: 5, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.4 }}
                       >
-                        <Figure
+                        <LookFigure
                           look={l}
                           highlight={isActive ? highlight : null}
                           pins={isActive && open}
@@ -456,22 +462,22 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
                   exit={{ scale: 0, opacity: 0 }}
                   transition={{ type: 'spring', stiffness: 500, damping: 28 }}
                 >
-                  {hoverFigure === index ? 'VIEW' : `LOOK ${pad(hoverFigure + 1)}`}
+                  {hoverFigure === index ? t('looks.view') : t('looks.lookBadge', { n: pad(hoverFigure + 1) })}
                 </motion.span>
               )}
             </AnimatePresence>
 
             {open && (
-              <p className="pointer-events-none absolute inset-x-0 bottom-3 z-20 text-center text-[10px] font-medium uppercase tracking-[0.2em] text-stone">Tap a pin to shop the piece</p>
+              <p className="pointer-events-none absolute inset-x-0 bottom-3 z-20 text-center text-[10px] font-medium uppercase tracking-[0.2em] text-stone">{t('looks.tapPin')}</p>
             )}
           </div>
 
           {/* Timeline */}
           <div className="mt-3 flex items-center gap-2 md:gap-4">
-            <button type="button" onClick={() => go(-1)} aria-label="Previous look" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition hover:-translate-x-0.5 hover:bg-white/80 active:scale-90">
+            <button type="button" onClick={() => go(-1)} aria-label={t('looks.previous')} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition hover:-translate-x-0.5 hover:bg-white/80 active:scale-90">
               <ArrowLeft className="h-4 w-4" />
             </button>
-            <div className="flex min-w-0 flex-1 items-end gap-1.5 md:gap-2" role="tablist" aria-label="Looks">
+            <div className="flex min-w-0 flex-1 items-end gap-1.5 md:gap-2" role="tablist" aria-label={t('looks.tablist')}>
               {looks.map((l, i) => {
                 const active = i === index;
                 return (
@@ -497,12 +503,12 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
             <button
               type="button"
               onClick={() => setPlaying((p) => !p)}
-              aria-label={playing ? 'Pause looks' : 'Play looks'}
+              aria-label={playing ? t('looks.pause') : t('looks.play')}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition hover:bg-white/80 active:scale-90"
             >
               {playing ? <Pause className="h-3.5 w-3.5 fill-current" /> : <Play className="h-3.5 w-3.5 fill-current" />}
             </button>
-            <button type="button" onClick={() => go(1)} aria-label="Next look" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition hover:translate-x-0.5 hover:bg-white/80 active:scale-90">
+            <button type="button" onClick={() => go(1)} aria-label={t('looks.next')} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition hover:translate-x-0.5 hover:bg-white/80 active:scale-90">
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -518,8 +524,8 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
           }}
         >
           <div className="flex items-baseline justify-between">
-            <p className="text-[15px] font-semibold tracking-tight">In this look</p>
-            <p className="eyebrow text-stone">{look.pieces.length} pieces</p>
+            <p className="text-[15px] font-semibold tracking-tight">{t('looks.inThisLook')}</p>
+            <p className="eyebrow text-stone">{t('looks.pieceCount', { count: look.pieces.length })}</p>
           </div>
           <AnimatePresence mode="wait" initial={false}>
             <motion.ul
@@ -559,7 +565,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="eyebrow truncate !text-[9px] text-stone">
-                        {p.product.category.name} · {p.color}
+                        {categoryName(t, p.product.category.slug, p.product.category.name)} · {p.color}
                       </p>
                       <Link href={`/product/${p.product.slug}?color=${encodeURIComponent(p.color)}`} className="block truncate text-[14px] font-medium hover:underline">
                         {p.product.name}
@@ -568,7 +574,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
                         <span className="tabular-nums">{formatPrice(p.product.priceCents, { compact: true })}</span>
                         {colourSizes.length > 1 ? (
                           <select
-                            aria-label={`Size for ${p.product.name}`}
+                            aria-label={t('looks.sizeFor', { name: p.product.name })}
                             value={variant?.size ?? ''}
                             onChange={(e) => setSizes((s) => ({ ...s, [`${look.id}:${p.product.id}`]: e.target.value }))}
                             className="h-6 rounded-full bg-paper-deep px-2 text-[11px] outline-none transition hover:bg-sand"
@@ -578,7 +584,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
                             ))}
                           </select>
                         ) : (
-                          <span className="text-stone">{colourSizes[0] ?? 'Sold out'}</span>
+                          <span className="text-stone">{colourSizes[0] ?? t('soldOut')}</span>
                         )}
                       </div>
                     </div>
@@ -586,7 +592,7 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
                       type="button"
                       onClick={() => addPiece(i)}
                       disabled={!variant || bag.pending.has(variant.id)}
-                      aria-label={`Add ${p.product.name} to bag`}
+                      aria-label={t('looks.addPiece', { name: p.product.name })}
                       className={cn(
                         'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition duration-300 disabled:opacity-40',
                         inBag ? 'bg-sage text-white' : 'bg-paper-deep text-ink hover:rotate-90 hover:bg-ink hover:text-paper',
@@ -601,15 +607,15 @@ export function TryTheLook({ products }: { products: ProductListItem[] }) {
           </AnimatePresence>
           <div className="mt-3 border-t border-ink/8 pt-3">
             <div className="flex items-baseline justify-between text-[13px]">
-              <span className="text-stone">Complete the look</span>
+              <span className="text-stone">{t('looks.completeLook')}</span>
               <span className="text-[17px] font-semibold tabular-nums">{formatPrice(total, { compact: true })}</span>
             </div>
             <Button onClick={addAll} loading={addingAll} className="group/all mt-3 w-full">
-              Add full look to bag <ArrowRight className="h-4 w-4 transition-transform group-hover/all:translate-x-1" />
+              {t('looks.addAll')} <ArrowRight className="h-4 w-4 transition-transform group-hover/all:translate-x-1" />
             </Button>
             {!open && (
               <button type="button" onClick={() => setOpen(true)} className="mt-2 flex w-full items-center justify-center gap-1 text-[12px] text-stone transition hover:text-ink">
-                Step into this look <ArrowUpRight className="h-3.5 w-3.5" />
+                {t('looks.stepIn')} <ArrowUpRight className="h-3.5 w-3.5" />
               </button>
             )}
           </div>

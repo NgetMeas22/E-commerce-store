@@ -6,27 +6,65 @@ import { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
+import type { TranslationKey } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import { useLocale } from '@/components/providers/LocaleProvider';
+
+const COLUMNS: { title: TranslationKey; links: [TranslationKey, string][] }[] = [
+  {
+    title: 'shop',
+    links: [
+      ['home.footer.allProducts', '/shop'],
+      ['shop.newArrivals', '/shop?new=true'],
+      ['sale', '/shop?sale=true'],
+      ['tops', '/category/tops'],
+      ['shoes', '/category/shoes'],
+    ],
+  },
+  {
+    title: 'account',
+    links: [
+      ['signIn', '/login'],
+      ['home.footer.orders', '/account/orders'],
+      ['wishlist', '/wishlist'],
+      ['bag', '/bag'],
+    ],
+  },
+  {
+    title: 'home.footer.help',
+    links: [
+      ['home.freeShippingOver', '/shop'],
+      ['shop.returns', '/shop'],
+      ['shop.sizeGuide', '/shop'],
+      ['home.footer.contact', '/shop'],
+    ],
+  },
+];
 
 export function Footer() {
   const pathname = usePathname();
+  const { t, locale } = useLocale();
   const [email, setEmail] = useState('');
   if (pathname.startsWith('/checkout') || pathname.startsWith('/admin')) return null;
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email)) return toast.error('Enter a valid email address');
-    toast.success('You’re on the list. See you at KRAMA.');
+    if (!/^\S+@\S+\.\S+$/.test(email)) return toast.error(t('home.footer.invalidEmail'));
+    toast.success(t('home.footer.joined'));
     setEmail('');
   };
 
   return (
-    <footer data-nav-theme="dark" className="relative mt-24 overflow-hidden bg-stage pb-28 pt-20 text-white md:pb-10">
-      <div className="mx-auto grid max-w-[1440px] gap-12 px-5 sm:px-8 lg:grid-cols-[1.3fr_1fr_1fr_1fr]">
-        <div>
-          <p className="font-serif text-[34px] leading-[1.05] tracking-[-0.01em]">New drops, quietly. No spam, ever.</p>
+    <footer data-nav-theme="dark" className="relative mt-24 overflow-hidden bg-stage pb-28 pt-16 text-white md:pb-10 md:pt-20">
+      {/* Phones: the newsletter spans the row and the link columns sit two (then three) across instead of one tall stack. */}
+      <div className="mx-auto grid max-w-[1440px] grid-cols-2 gap-x-6 gap-y-10 px-5 sm:grid-cols-3 sm:px-8 lg:grid-cols-[1.3fr_1fr_1fr_1fr] lg:gap-12">
+        <div className="col-span-2 sm:col-span-3 lg:col-span-1">
+          <p className={cn('text-[28px] sm:text-[34px]', locale === 'km' ? 'font-medium leading-[1.45]' : 'font-serif leading-[1.05] tracking-[-0.01em]')}>
+            {t('home.footer.newsletter')}
+          </p>
           <form onSubmit={onSubmit} className="mt-6 flex max-w-md items-center gap-2 rounded-full bg-white/10 p-1.5 pl-5">
             <label htmlFor="newsletter" className="sr-only">
-              Email address
+              {t('home.footer.email')}
             </label>
             <input
               id="newsletter"
@@ -34,25 +72,22 @@ export function Footer() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="h-10 flex-1 bg-transparent text-[14px] outline-none placeholder:text-white/40"
+              className="h-10 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-white/40"
             />
-            <button className="flex h-10 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-medium text-ink transition hover:bg-paper active:scale-95">
-              Join <ArrowRight className="h-4 w-4" />
+            <button className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-medium text-ink transition hover:bg-paper active:scale-95">
+              {t('home.footer.join')} <ArrowRight className="h-4 w-4" />
             </button>
           </form>
         </div>
-        {[
-          { title: 'Shop', links: [['All products', '/shop'], ['New arrivals', '/shop?new=true'], ['Sale', '/shop?sale=true'], ['Tops', '/category/tops'], ['Shoes', '/category/shoes']] },
-          { title: 'Account', links: [['Sign in', '/login'], ['Orders', '/account/orders'], ['Wishlist', '/wishlist'], ['Bag', '/bag']] },
-          { title: 'Help', links: [['Free shipping over $150', '/shop'], ['30-day returns', '/shop'], ['Size guide', '/shop'], ['Contact', '/shop']] },
-        ].map((col) => (
+        {COLUMNS.map((col) => (
           <div key={col.title}>
-            <p className="eyebrow text-white/40">{col.title}</p>
-            <ul className="mt-4 space-y-2.5">
+            <p className="eyebrow text-white/40">{t(col.title)}</p>
+            <ul className="mt-3 space-y-0.5 sm:mt-4">
               {col.links.map(([label, href]) => (
                 <li key={label}>
-                  <Link href={href} className="text-[14px] text-white/75 transition hover:text-white">
-                    {label}
+                  {/* Taller rows on touch screens so each link is an easy tap. */}
+                  <Link href={href} className="inline-block py-1.5 text-[14px] text-white/75 transition hover:text-white sm:py-1">
+                    {t(label)}
                   </Link>
                 </li>
               ))}
@@ -71,8 +106,8 @@ export function Footer() {
         KRAMA
       </motion.p>
       <div className="mx-auto flex max-w-[1440px] flex-col justify-between gap-2 px-5 text-[12px] text-white/40 sm:flex-row sm:px-8">
-        <span>© {new Date().getFullYear()} KRAMA. A demo store — no real payments are taken.</span>
-        <span>Designed for people who hate boring grids.</span>
+        <span>{t('home.footer.copyright', { year: new Date().getFullYear() })}</span>
+        <span>{t('home.footer.tagline')}</span>
       </div>
     </footer>
   );

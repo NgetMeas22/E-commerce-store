@@ -1,3 +1,12 @@
+import { common } from './messages/common';
+import { home } from './messages/home';
+import { shop } from './messages/shop';
+import { cart } from './messages/cart';
+import { account } from './messages/account';
+import { auth } from './messages/auth';
+import { admin } from './messages/admin';
+import { looks } from './messages/looks';
+
 export const LOCALES = ['km', 'en'] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = 'km';
@@ -17,16 +26,42 @@ export function pathForLocale(pathname: string, locale: Locale) {
   return locale === 'en' ? (base === '/' ? '/en' : `${base}/en`) : base;
 }
 
-/** Shared UI copy. Add feature-specific keys here rather than scattering Khmer strings through components. */
+/**
+ * All UI copy. Each area keeps its strings in its own file under `lib/messages/` (keys prefixed with the
+ * area name, e.g. `shop.addToBag`), so screens never hard-code Khmer or English text.
+ */
 export const messages = {
-  km: {
-    language: 'ភាសា', khmer: 'ខ្មែរ', english: 'English', shopAll: 'ទិញទាំងអស់', newIn: 'ទើបមកថ្មី', tops: 'អាវ', bottoms: 'ខោ', outerwear: 'អាវក្រៅ', shoes: 'ស្បែកជើង', bags: 'កាបូប', watches: 'នាឡិកា', accessories: 'គ្រឿងបន្ថែម', search: 'ស្វែងរក', wishlist: 'ចូលចិត្ត', account: 'គណនី', signIn: 'ចូលគណនី', bag: 'កន្ត្រក', backOffice: 'ផ្ទាំងគ្រប់គ្រង',
-    addWithAi: 'បន្ថែមផលិតផលដោយ AI', createProduct: 'បង្កើតផលិតផល', saveChanges: 'រក្សាទុក', price: 'តម្លៃ', stock: 'ស្តុក', colour: 'ពណ៌', size: 'ទំហំ', productCreated: 'បានបង្កើតផលិតផលរួច',
-  },
-  en: {
-    language: 'Language', khmer: 'ខ្មែរ', english: 'English', shopAll: 'Shop all', newIn: 'New in', tops: 'Tops', bottoms: 'Bottoms', outerwear: 'Outerwear', shoes: 'Shoes', bags: 'Bags', watches: 'Watches', accessories: 'Accessories', search: 'Search', wishlist: 'Wishlist', account: 'Account', signIn: 'Sign in', bag: 'Bag', backOffice: 'Back office',
-    addWithAi: 'Add a product with AI', createProduct: 'Create product', saveChanges: 'Save changes', price: 'Price', stock: 'Stock', colour: 'Colour', size: 'Size', productCreated: 'Product created',
-  },
-} as const;
+  en: { ...common.en, ...home.en, ...shop.en, ...cart.en, ...account.en, ...auth.en, ...admin.en, ...looks.en },
+  km: { ...common.km, ...home.km, ...shop.km, ...cart.km, ...account.km, ...auth.km, ...admin.km, ...looks.km },
+};
 
 export type TranslationKey = keyof (typeof messages)['en'];
+export type TranslationVars = Record<string, string | number>;
+export type Translate = (key: TranslationKey, vars?: TranslationVars) => string;
+
+/** Fill `{name}` placeholders. Unknown placeholders are left as they are so mistakes are visible. */
+export function format(template: string, vars?: TranslationVars) {
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole));
+}
+
+export function translator(locale: Locale): Translate {
+  const dict = messages[locale] as Record<TranslationKey, string>;
+  const fallback = messages.en as Record<TranslationKey, string>;
+  return (key, vars) => format(dict[key] ?? fallback[key] ?? key, vars);
+}
+
+/** Category names come from the database in English; show the translated name for the built-in ones. */
+const CATEGORY_KEYS: Record<string, TranslationKey> = {
+  tops: 'tops',
+  bottoms: 'bottoms',
+  outerwear: 'outerwear',
+  shoes: 'shoes',
+  bags: 'bags',
+  watches: 'watches',
+  accessories: 'accessories',
+};
+export function categoryName(t: Translate, slug: string | null | undefined, name: string) {
+  const key = slug ? CATEGORY_KEYS[slug] : undefined;
+  return key ? t(key) : name;
+}

@@ -3,6 +3,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useInView, useReducedMotion, type Transition } from 'motion/react';
 import { cn } from '@/lib/utils';
+import { translator, type Locale, type Translate } from '@/lib/i18n';
+import { useLocale } from '@/components/providers/LocaleProvider';
+import { dateLocale } from './AdminKit';
+
+type I18n = { t: Translate; locale: Locale };
+const ENGLISH: I18n = { t: translator('en'), locale: 'en' };
 
 /*
  * Dashboard charts, hand-built in SVG to the KRAMA look. Specs: 2px lines with a 10% area wash,
@@ -63,16 +69,23 @@ export function parseDay(date: string) {
   return new Date(y!, m! - 1, d!);
 }
 
-/** `current`: the bucket still in progress (today / this week / this month), labelled so a partial dip isn't misread. */
-export function bucketLabel(date: string, unit: 'day' | 'week' | 'month', long = false, current = false) {
+/**
+ * `current`: the bucket still in progress (today / this week / this month), labelled so a partial dip isn't misread.
+ * Pass `{ t, locale }` for the visitor's language (English when left out).
+ */
+export function bucketLabel(date: string, unit: 'day' | 'week' | 'month', long = false, current = false, { t, locale }: I18n = ENGLISH) {
   if (current) {
-    const now = unit === 'day' ? 'Today' : unit === 'week' ? 'This week' : 'This month';
-    return long ? `${now} (so far)` : now;
+    const now = t(unit === 'day' ? 'admin.chart.today' : unit === 'week' ? 'admin.chart.thisWeek' : 'admin.chart.thisMonth');
+    return long ? t('admin.chart.soFar', { period: now }) : now;
   }
   const d = parseDay(date);
-  if (unit === 'month') return d.toLocaleDateString('en-US', long ? { month: 'long', year: 'numeric' } : { month: 'short' });
-  if (unit === 'week') return `${long ? 'Week of ' : ''}${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-  return d.toLocaleDateString('en-US', long ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' });
+  const loc = dateLocale(locale);
+  if (unit === 'month') return d.toLocaleDateString(loc, long ? { month: 'long', year: 'numeric' } : { month: 'short' });
+  if (unit === 'week') {
+    const day = d.toLocaleDateString(loc, { month: 'short', day: 'numeric' });
+    return long ? t('admin.chart.weekOf', { date: day }) : day;
+  }
+  return d.toLocaleDateString(loc, long ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' });
 }
 
 const TIP_W = 196;
@@ -143,6 +156,8 @@ export function TrendChart({
   height?: number;
 }) {
   const [ref, { width }] = useSize<HTMLDivElement>();
+  const i18n = useLocale();
+  const { t } = i18n;
   const inView = useInView(ref, { once: true, amount: 0.3 });
   const reduce = !!useReducedMotion();
   const gradient = `trend-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -215,7 +230,7 @@ export function TrendChart({
                 fill={shown === i ? '#121212' : VIZ.axis}
                 className="transition-[fill] duration-200"
               >
-                {bucketLabel(p.date, unit, false, i === last)}
+                {bucketLabel(p.date, unit, false, i === last, i18n)}
               </text>
             ) : null,
           )}
@@ -288,14 +303,18 @@ export function TrendChart({
       <AnimatePresence>
         {shown !== null && points[shown] && (
           <Tooltip key="tip" left={besideX(x(shown), width)} reduce={reduce}>
-            <p className="text-stone">{bucketLabel(points[shown]!.date, unit, true, shown === last)}</p>
-            <TipRow strong label="This period" keyColor={VIZ.accent} value={format(points[shown]!.value)} />
-            <TipRow label="Previous" keyColor={VIZ.muted} value={format(points[shown]!.prev)} />
-            <Change now={points[shown]!.value} before={points[shown]!.prev} suffix="vs previous" />
+            <p className="text-stone">{bucketLabel(points[shown]!.date, unit, true, shown === last, i18n)}</p>
+            <TipRow strong label={t('admin.word.thisPeriod')} keyColor={VIZ.accent} value={format(points[shown]!.value)} />
+            <TipRow label={t('admin.chart.previous')} keyColor={VIZ.muted} value={format(points[shown]!.prev)} />
+            <Change now={points[shown]!.value} before={points[shown]!.prev} suffix={t('admin.chart.vsPrevious')} />
           </Tooltip>
         )}
       </AnimatePresence>
-      <DataTable caption={label} rows={points.map((p, i) => [bucketLabel(p.date, unit, true, i === last), format(p.value), format(p.prev)])} head={['Period', 'This period', 'Previous period']} />
+      <DataTable
+        caption={label}
+        rows={points.map((p, i) => [bucketLabel(p.date, unit, true, i === last, i18n), format(p.value), format(p.prev)])}
+        head={[t('admin.chart.period'), t('admin.word.thisPeriod'), t('admin.word.previousPeriod')]}
+      />
     </div>
   );
 }
@@ -338,6 +357,8 @@ export function ColumnChart({
   details?: (index: number) => { label: string; value: string }[];
 }) {
   const [ref, size] = useSize<HTMLDivElement>();
+  const i18n = useLocale();
+  const { t } = i18n;
   const inView = useInView(ref, { once: true, amount: 0.25 });
   const reduce = !!useReducedMotion();
   const [active, setActive] = useState<number | null>(null);
@@ -452,10 +473,10 @@ export function ColumnChart({
               animate={{ opacity: grown ? 1 : 0 }}
               transition={{ delay: reduce ? 0 : 0.75, duration: 0.4 }}
             >
-              <title>{`Average: ${avgText} per ${unit}`}</title>
+              <title>{t(unit === 'day' ? 'admin.chart.avgPer.day' : unit === 'week' ? 'admin.chart.avgPer.week' : 'admin.chart.avgPer.month', { value: avgText })}</title>
               <line x1={pad.l} x2={width - pad.r + 4} y1={y(avg)} y2={y(avg)} stroke="#121212" strokeOpacity={0.4} strokeWidth={1} strokeDasharray="3 4" />
               <text x={width - pad.r + 8} y={y(avg)} dy="-0.25em" fontSize={10.5} fontWeight={600} fill={VIZ.axis}>
-                Avg
+                {t('admin.chart.avg')}
               </text>
               <text x={width - pad.r + 8} y={y(avg)} dy="1.05em" fontSize={11} fontWeight={600} fill="#121212" className="tabular-nums">
                 {avgText}
@@ -491,7 +512,7 @@ export function ColumnChart({
             // Regular ticks, minus one that would crowd the final "Today" label.
             (i % every === 0 && last - i >= Math.ceil(every * 0.6)) || i === last ? (
               <text key={p.date} x={cx(i)} y={h - 8} textAnchor="middle" fontSize={11} fill={shown === i ? '#121212' : VIZ.axis} className="transition-[fill] duration-200">
-                {bucketLabel(p.date, unit, false, i === last)}
+                {bucketLabel(p.date, unit, false, i === last, i18n)}
               </text>
             ) : null,
           )}
@@ -500,18 +521,18 @@ export function ColumnChart({
       <AnimatePresence>
         {shown !== null && points[shown] && (
           <Tooltip key="tip" left={besideX(cx(shown) + bw / 2 - 4, width)} top={8} reduce={reduce}>
-            <p className="text-stone">{bucketLabel(points[shown]!.date, unit, true, shown === last)}</p>
+            <p className="text-stone">{bucketLabel(points[shown]!.date, unit, true, shown === last, i18n)}</p>
             <p className="mt-1 text-[15px] font-semibold tabular-nums text-ink">{format(points[shown]!.value)}</p>
             {details?.(shown).map((d) => <TipRow key={d.label} label={d.label} value={d.value} />)}
-            {points[shown]!.prev !== undefined && <TipRow label="Previous period" value={format(points[shown]!.prev!)} />}
-            <Change now={points[shown]!.value} before={avg} suffix={`vs the ${avgText} average`} />
+            {points[shown]!.prev !== undefined && <TipRow label={t('admin.word.previousPeriod')} value={format(points[shown]!.prev!)} />}
+            <Change now={points[shown]!.value} before={avg} suffix={t('admin.chart.vsAverage', { value: avgText })} />
           </Tooltip>
         )}
       </AnimatePresence>
       <DataTable
         caption={label}
-        rows={points.map((p, i) => [bucketLabel(p.date, unit, true, i === last), format(p.value), ...(details?.(i).map((d) => d.value) ?? [])])}
-        head={['Period', 'Value', ...(points.length && details ? details(0).map((d) => d.label) : [])]}
+        rows={points.map((p, i) => [bucketLabel(p.date, unit, true, i === last, i18n), format(p.value), ...(details?.(i).map((d) => d.value) ?? [])])}
+        head={[t('admin.chart.period'), t('admin.chart.value'), ...(points.length && details ? details(0).map((d) => d.label) : [])]}
       />
     </div>
   );
@@ -593,7 +614,7 @@ export function BarList({
   items,
   format,
   label,
-  shareLabel = 'of total',
+  shareLabel: shareLabelProp,
 }: {
   items: { key: string; label: string; value: number; detail?: string }[];
   format: (n: number) => string;
@@ -601,6 +622,8 @@ export function BarList({
   /** Wording after the share on hover, e.g. "of revenue". */
   shareLabel?: string;
 }) {
+  const t = useLocale().t;
+  const shareLabel = shareLabelProp ?? t('admin.chart.ofTotal');
   const ref = useRef<HTMLUListElement>(null);
   const inView = useInView(ref, { once: true, amount: 0.2 });
   const reduce = !!useReducedMotion();

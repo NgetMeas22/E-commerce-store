@@ -1,5 +1,5 @@
 import 'server-only';
-import type { Category, Facets, Pagination, ProductDetail, ProductListItem } from './types';
+import type { ApiLook, Category, Facets, Pagination, ProductDetail, ProductListItem } from './types';
 
 const API = (process.env.API_URL ?? 'http://localhost:4000') + '/api';
 
@@ -29,3 +29,9 @@ export function getFacets(params: { category?: string; q?: string }) {
 
 export const getProduct = (slug: string) =>
   get<{ product: ProductDetail; related: ProductListItem[] }>(`/products/${encodeURIComponent(slug)}`);
+
+/** Outfits built in the back office. Never breaks the home page: no outfits (or an older API) → []. */
+export const getLooks = () =>
+  get<{ looks: ApiLook[] }>('/looks')
+    .then((r) => r.looks ?? [])
+    .catch(() => [] as ApiLook[]);

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api';
 import type { ProductListItem } from '@/lib/types';
 import { useAuth } from './AuthProvider';
+import { useT } from './LocaleProvider';
 
 const STORAGE_KEY = 'krama.wishlist.v1';
 /** Wishlists saved before the rename are moved over once. */
@@ -40,6 +41,7 @@ const writeLocal = (ids: string[]) => {
 
 export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const t = useT();
   const { user, ready: authReady } = useAuth();
   const [products, setProducts] = useState<ProductListItem[]>([]);
   const [ready, setReady] = useState(false);
@@ -98,13 +100,13 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
               : [],
           );
         }
-        if (saved) toast(`Removed ${product.name} from your wishlist`);
-        else toast.success(`Saved ${product.name} to your wishlist`, { action: { label: 'View', onClick: () => router.push('/wishlist') } });
+        if (saved) toast(t('shop.wishlistRemoved', { name: product.name }));
+        else toast.success(t('shop.wishlistSaved', { name: product.name }), { action: { label: t('shop.wishlistView'), onClick: () => router.push('/wishlist') } });
       } catch (e) {
         toast.error(errorMessage(e));
       }
     },
-    [ids, user, router],
+    [ids, user, router, t],
   );
 
   const value = useMemo(() => ({ ids, products, ready, has: (id: string) => ids.has(id), toggle }), [ids, products, ready, toggle]);

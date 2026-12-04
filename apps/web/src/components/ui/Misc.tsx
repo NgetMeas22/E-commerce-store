@@ -4,15 +4,17 @@ import { useEffect, useRef } from 'react';
 import { animate, motion, useInView, useMotionValue, useTransform, type HTMLMotionProps } from 'motion/react';
 import { Star } from 'lucide-react';
 import { cn, formatPrice } from '@/lib/utils';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 
 export function Price({ cents, compareAt, className, dark }: { cents: number; compareAt?: number | null; className?: string; dark?: boolean }) {
+  const t = useT();
   return (
     <span className={cn('inline-flex items-baseline gap-2 tabular-nums', className)}>
       <span className={cn(compareAt && 'text-danger')}>{formatPrice(cents, { compact: true })}</span>
       {compareAt ? (
         <>
           <span className={cn('text-[0.85em] line-through', dark ? 'text-white/40' : 'text-stone')}>{formatPrice(compareAt, { compact: true })}</span>
-          <span className="sr-only">Sale price</span>
+          <span className="sr-only">{t('shop.salePrice')}</span>
         </>
       ) : null}
     </span>
@@ -20,8 +22,9 @@ export function Price({ cents, compareAt, className, dark }: { cents: number; co
 }
 
 export function Rating({ value, count, className }: { value: number; count?: number; className?: string }) {
+  const t = useT();
   return (
-    <span className={cn('inline-flex items-center gap-1 text-[12px] text-stone', className)} aria-label={`Rated ${value} out of 5`}>
+    <span className={cn('inline-flex items-center gap-1 text-[12px] text-stone', className)} aria-label={t('shop.rated', { value: value.toFixed(1) })}>
       <Star className="h-3.5 w-3.5 fill-ink text-ink" />
       <span className="font-medium text-ink">{value.toFixed(1)}</span>
       {count !== undefined && <span>({count})</span>}
@@ -63,17 +66,21 @@ export function Reveal({ children, delay = 0, y = 28, className, ...rest }: { de
   );
 }
 
-/** Splits a heading into words that slide up from a mask. */
+/**
+ * Splits a heading into words that slide up from a mask. Khmer (spaces between phrases, marks stacked above and
+ * below the line) gets a taller mask, pulled back with negative margins so the line spacing is unchanged.
+ */
 export function SplitText({ text, className, delay = 0 }: { text: string; className?: string; delay?: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true, margin: '0px 0px -10% 0px' });
+  const km = useLocale().locale === 'km';
   return (
     <span ref={ref} className={cn('inline-block', className)} aria-label={text}>
       {text.split(' ').map((word, i) => (
-        <span key={i} className="inline-block overflow-hidden pb-[0.08em] align-bottom" aria-hidden>
+        <span key={i} className={cn('inline-block overflow-hidden align-bottom', km ? '-my-[0.2em] py-[0.2em]' : 'pb-[0.08em]')} aria-hidden>
           <motion.span
             className="inline-block"
-            initial={{ y: '105%' }}
+            initial={{ y: km ? '135%' : '105%' }}
             animate={inView ? { y: 0 } : undefined}
             transition={{ duration: 0.9, delay: delay + i * 0.06, ease: [0.16, 1, 0.3, 1] }}
           >

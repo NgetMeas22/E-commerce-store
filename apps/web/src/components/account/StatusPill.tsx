@@ -1,5 +1,9 @@
+'use client';
+
+import { translator, type Translate, type TranslationKey } from '@/lib/i18n';
 import type { OrderStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { useT } from '@/components/providers/LocaleProvider';
 
 const STYLES: Record<OrderStatus, string> = {
   PENDING: 'bg-amber-100 text-amber-800',
@@ -9,9 +13,31 @@ const STYLES: Record<OrderStatus, string> = {
   DELIVERED: 'bg-emerald-100 text-emerald-800',
   CANCELLED: 'bg-ink/10 text-ink/60',
 };
-const LABEL: Record<OrderStatus, string> = { PENDING: 'Pending', PAID: 'Confirmed', SHIPPED: 'Shipped', DELIVERED: 'Delivered', CANCELLED: 'Cancelled' };
+
+/** Translation key for each order status label. */
+export const STATUS_KEYS: Record<OrderStatus, TranslationKey> = {
+  PENDING: 'account.statusPending',
+  PAID: 'account.statusPaid',
+  SHIPPED: 'account.statusShipped',
+  DELIVERED: 'account.statusDelivered',
+  CANCELLED: 'account.statusCancelled',
+};
+
+const english = translator('en');
 
 export function StatusPill({ status }: { status: OrderStatus }) {
-  return <span className={cn('inline-flex h-6 items-center rounded-full px-2.5 text-[11px] font-semibold', STYLES[status])}>{LABEL[status]}</span>;
+  const t = useT();
+  return <span className={cn('inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-semibold', STYLES[status])}>{t(STATUS_KEYS[status])}</span>;
 }
-export const statusLabel = (s: OrderStatus) => LABEL[s];
+
+/**
+ * Status label. Pass `t` (from `useT()` / `getT()`) for the visitor's language; without it the English
+ * label is returned, as before.
+ */
+export const statusLabel = (s: OrderStatus, t: Translate = english) => t(STATUS_KEYS[s]);
+
+/** `const label = useStatusLabel(); label('PAID')` in client components. */
+export function useStatusLabel() {
+  const t = useT();
+  return (s: OrderStatus) => statusLabel(s, t);
+}

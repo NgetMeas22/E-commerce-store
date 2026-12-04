@@ -10,6 +10,7 @@ import { uploadLoader } from '@/lib/media';
 import type { UploadedAsset } from '@/lib/admin-types';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui/Button';
+import { useT } from '@/components/providers/LocaleProvider';
 
 export type EditorPhoto = {
   assetId: string;
@@ -48,6 +49,7 @@ export function PhotoManager({
   /** Background removal is available on the server. */
   cutout?: boolean;
 }) {
+  const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(0);
   const [dragOver, setDragOver] = useState(false);
@@ -117,10 +119,10 @@ export function PhotoManager({
     try {
       const r = await api<{ assets: UploadedAsset[] }>(`/admin/uploads/${photo.assetId}/split-items`, { method: 'POST' });
       const items: EditorPhoto[] = r.assets.map((a) => ({ assetId: a.id, url: a.url, blurDataUrl: a.blurDataUrl, transparent: true, color: null, alt: null, original: { assetId: photo.assetId, url: photo.url, blurDataUrl: photo.blurDataUrl } }));
-      if (latest.current.length - 1 + items.length > MAX_PHOTOS) throw new Error(`A product can have up to ${MAX_PHOTOS} photos`);
+      if (latest.current.length - 1 + items.length > MAX_PHOTOS) throw new Error(t('admin.photos.max', { max: MAX_PHOTOS }));
       latest.current = latest.current.flatMap((p) => (p.assetId === photo.assetId ? items : [p]));
       onChange(latest.current);
-      if (!quiet) toast.success(`Found ${items.length} separate items`);
+      if (!quiet) toast.success(t('admin.photos.found', { count: items.length }));
       return r.assets;
     } catch (e) {
       patchPhoto(photo.assetId, { working: false });
@@ -132,17 +134,17 @@ export function PhotoManager({
   const addFiles = async (list: FileList | File[]) => {
     const files = [...list].filter((f) => {
       if (!f.type.startsWith('image/')) {
-        toast.error(`${f.name} is not an image`);
+        toast.error(t('admin.photos.notImage', { name: f.name }));
         return false;
       }
       if (f.size > MAX_BYTES) {
-        toast.error(`${f.name} is larger than 12 MB`);
+        toast.error(t('admin.photos.tooBig', { name: f.name }));
         return false;
       }
       return true;
     });
     const room = MAX_PHOTOS - latest.current.length;
-    if (files.length > room) toast.error(`A product can have up to ${MAX_PHOTOS} photos`);
+    if (files.length > room) toast.error(t('admin.photos.max', { max: MAX_PHOTOS }));
     const queue = files.slice(0, Math.max(0, room));
     if (!queue.length) return;
     setPending(queue.length);
@@ -160,7 +162,7 @@ export function PhotoManager({
           const items = await splitItems(added, true);
           if (items) {
             uploaded.push(...items);
-            toast.success(`Separated ${items.length} items from ${file.name}`);
+            toast.success(t('admin.photos.separated', { count: items.length, name: file.name }));
           } else {
             const cut = await removeBackground(a.id, true);
             uploaded.push(cut ?? a);
@@ -184,12 +186,12 @@ export function PhotoManager({
       const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
       if (!images.length) return; // plain text pastes into fields as usual
       e.preventDefault();
-      toast.info(images.length === 1 ? 'Pasted image, uploading…' : `Pasted ${images.length} images, uploading…`);
+      toast.info(images.length === 1 ? t('admin.photos.pastedOne') : t('admin.photos.pasted', { count: images.length }));
       addRef.current(images.map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `pasted-${Date.now()}-${i}.${f.type.split('/')[1] ?? 'png'}`, { type: f.type }))));
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [disabled]);
+  }, [disabled, t]);
 
   /** The Paste button: reads the clipboard directly (the browser asks for permission the first time). */
   const pasteFromClipboard = async () => {
@@ -200,10 +202,10 @@ export function PhotoManager({
         const type = item.types.find((t) => t.startsWith('image/'));
         if (type) files.push(new File([await item.getType(type)], `pasted-${Date.now()}-${files.length}.${type.split('/')[1]}`, { type }));
       }
-      if (!files.length) return toast.error('There’s no image on your clipboard. Copy an image first, then paste.');
+      if (!files.length) return toast.error(t('admin.photos.noClipboard'));
       addFiles(files);
     } catch {
-      toast.error('Your browser blocked clipboard access. Click on the page and press Ctrl+V (Cmd+V on Mac) instead.');
+      toast.error(t('admin.photos.clipboardBlocked'));
     }
   };
 
@@ -234,14 +236,17 @@ export function PhotoManager({
         )}
       >
         <ImagePlus className="h-6 w-6 text-stone" />
-        <p className="text-[14px] font-medium">Drop photos here, or paste with Ctrl+V</p>
-        <p className="text-[12px] text-stone">JPG, PNG, WebP or AVIF · up to 12 MB{cutout ? ' · backgrounds are removed for you' : ''}</p>
+        <p className="text-[14px] font-medium">{t('admin.photos.drop')}</p>
+        <p className="text-[12px] text-stone">
+          {t('admin.photos.formats')}
+          {cutout ? ` · ${t('admin.photos.autoCutoutNote')}` : ''}
+        </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           <button type="button" onClick={() => input.current?.click()} className="h-9 rounded-full bg-ink px-4 text-[13px] font-medium text-paper hover:bg-black disabled:opacity-40">
-            Choose photos
+            {t('admin.photos.choose')}
           </button>
           <button type="button" onClick={pasteFromClipboard} className="flex h-9 items-center gap-1.5 rounded-full border border-ink/15 bg-white/70 px-4 text-[13px] font-medium hover:bg-white disabled:opacity-40">
-            <ClipboardPaste className="h-4 w-4" /> Paste image
+            <ClipboardPaste className="h-4 w-4" /> {t('admin.photos.paste')}
           </button>
         </div>
         <input
@@ -269,7 +274,7 @@ export function PhotoManager({
             >
               <span className={cn('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-300', autoCutout ? 'left-[18px]' : 'left-0.5')} />
             </button>
-            Separate items & remove backgrounds automatically
+            {t('admin.photos.autoCutout')}
           </label>
           {withBackground > 0 && (
             <button
@@ -279,14 +284,14 @@ export function PhotoManager({
               className="group flex h-8 items-center gap-1.5 rounded-full bg-ink px-3 font-medium text-paper transition hover:-translate-y-0.5 hover:bg-black disabled:opacity-50"
             >
               <Wand2 className="h-3.5 w-3.5 transition-transform group-hover:-rotate-12" />
-              {withBackground === 1 ? 'Remove background' : `Remove all ${withBackground} backgrounds`}
+              {withBackground === 1 ? t('admin.photos.removeBg') : t('admin.photos.removeAllBg', { count: withBackground })}
             </button>
           )}
         </div>
       )}
 
       {(photos.length > 0 || pending > 0) && (
-        <Reorder.Group axis="x" values={photos} onReorder={onChange} className="no-scrollbar -mx-1 mt-3 flex gap-3 overflow-x-auto px-1 pb-2 pt-1" aria-label="Product photos">
+        <Reorder.Group axis="x" values={photos} onReorder={onChange} className="no-scrollbar -mx-1 mt-3 flex gap-3 overflow-x-auto px-1 pb-2 pt-1" aria-label={t('admin.photos.list')}>
           {photos.map((p, i) => (
             <PhotoTile
               key={p.assetId}
@@ -306,7 +311,7 @@ export function PhotoManager({
           {Array.from({ length: pending }).map((_, i) => (
             <li key={`pending-${i}`} className="flex aspect-[4/5] w-36 shrink-0 flex-col items-center justify-center gap-2 rounded-2xl bg-white/60 text-[12px] text-stone">
               <Spinner className="h-5 w-5" />
-              Processing…
+              {t('admin.photos.processing')}
             </li>
           ))}
         </Reorder.Group>
@@ -343,6 +348,7 @@ function PhotoTile({
   onRedo: () => void;
   onSplit: () => void;
 }) {
+  const t = useT();
   const controls = useDragControls();
   return (
     <Reorder.Item value={photo} dragListener={false} dragControls={controls} className="group/tile relative w-36 shrink-0 list-none" whileDrag={{ scale: 1.04, zIndex: 10 }}>
@@ -368,26 +374,26 @@ function PhotoTile({
               transition={{ duration: 1.2, repeat: Infinity, repeatType: 'reverse', ease: 'easeInOut' }}
             />
             <span className="relative flex items-center gap-1.5 rounded-full bg-ink/80 px-2.5 py-1 text-[10px] font-semibold text-paper">
-              <Spinner className="h-3 w-3" /> Removing background
+              <Spinner className="h-3 w-3" /> {t('admin.photos.removing')}
             </span>
           </span>
         )}
         <button
           type="button"
           onPointerDown={(e) => controls.start(e)}
-          aria-label="Drag to reorder"
+          aria-label={t('admin.photos.drag')}
           className="glass absolute left-1.5 top-1.5 flex h-7 w-7 cursor-grab touch-none items-center justify-center rounded-full active:cursor-grabbing"
         >
           <GripVertical className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onClick={onRemove} aria-label="Remove photo" className="glass absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full hover:!bg-danger hover:text-white">
+        <button type="button" onClick={onRemove} aria-label={t('admin.photos.remove')} className="glass absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full hover:!bg-danger hover:text-white">
           <X className="h-3.5 w-3.5" />
         </button>
         {main ? (
-          <span className="absolute bottom-1.5 left-1.5 rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-paper">Main photo</span>
+          <span className="absolute bottom-1.5 left-1.5 max-w-[60%] truncate rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-paper">{t('admin.photos.main')}</span>
         ) : (
-          <button type="button" onClick={onMakeMain} className="glass absolute bottom-1.5 left-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold">
-            <Star className="h-3 w-3" /> Make main
+          <button type="button" onClick={onMakeMain} title={t('admin.photos.makeMain')} className="glass absolute bottom-1.5 left-1.5 flex h-6 max-w-[60%] items-center gap-1 rounded-full px-2 text-[10px] font-semibold">
+            <Star className="h-3 w-3 shrink-0" /> <span className="truncate">{t('admin.photos.makeMain')}</span>
           </button>
         )}
         {!photo.working &&
@@ -396,51 +402,51 @@ function PhotoTile({
               <button
                 type="button"
                 onClick={onOriginal}
-                title="Use the photo with its background"
+                title={t('admin.photos.useOriginal')}
                 className="glass absolute bottom-1.5 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white"
               >
-                <Undo2 className="h-3 w-3" /> Original
+                <Undo2 className="h-3 w-3" /> {t('admin.photos.original')}
               </button>
             ) : cutout ? (
               <button
                 type="button"
                 onClick={onRedo}
-                title="Remove the background again with the stronger model (best on plaid and checks; takes up to 30 s)"
+                title={t('admin.photos.redoHint')}
                 className="glass absolute bottom-1.5 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white"
               >
-                <RotateCw className="h-3 w-3 transition-transform duration-500 hover:rotate-180" /> Redo
+                <RotateCw className="h-3 w-3 transition-transform duration-500 hover:rotate-180" /> {t('admin.photos.redo')}
               </button>
             ) : (
-              <span className="glass absolute bottom-1.5 right-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold">Cut-out</span>
+              <span className="glass absolute bottom-1.5 right-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold">{t('admin.photos.cutout')}</span>
             )
           ) : (
             cutout && (
               <button
                 type="button"
                 onClick={onCutout}
-                title="Remove the background"
-                aria-label="Remove background"
+                title={t('admin.photos.removeBg')}
+                aria-label={t('admin.photos.removeBg')}
                 className="absolute bottom-1.5 right-1.5 flex h-7 items-center gap-1 rounded-full bg-ink px-2 text-[10px] font-semibold text-paper shadow-[0_6px_14px_-6px_rgba(0,0,0,.5)] transition hover:-translate-y-0.5 hover:bg-black"
               >
-                <Wand2 className="h-3 w-3" /> Remove BG
+                <Wand2 className="h-3 w-3" /> {t('admin.photos.removeBgShort')}
               </button>
             )
           ))}
         {/* Automatic separation handles normal uploads. Keep the manual action only for an unprocessed photo,
             so finished tiles stay clean and easy to understand. */}
         {!photo.working && !photo.transparent && cutout && (
-          <button type="button" onClick={onSplit} title="Find and separate each item in this photo" className="glass absolute bottom-8 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white">
-            <Scissors className="h-3 w-3" /> Split items
+          <button type="button" onClick={onSplit} title={t('admin.photos.splitHint')} className="glass absolute bottom-8 right-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[10px] font-semibold transition hover:bg-white">
+            <Scissors className="h-3 w-3" /> {t('admin.photos.split')}
           </button>
         )}
       </div>
       <select
-        aria-label="Colour shown in this photo"
+        aria-label={t('admin.photos.colourInPhoto')}
         value={photo.color ?? ''}
         onChange={(e) => onChange({ color: e.target.value || null })}
         className="mt-1.5 h-8 w-full rounded-full border border-ink/10 bg-white/80 px-2.5 text-[12px] outline-none"
       >
-        <option value="">All colours</option>
+        <option value="">{t('admin.photos.allColours')}</option>
         {colors.map((c) => (
           <option key={c} value={c}>
             {c}

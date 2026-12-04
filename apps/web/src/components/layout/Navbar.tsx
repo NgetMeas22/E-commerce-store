@@ -53,6 +53,13 @@ export function Navbar() {
   const { t } = useLocale();
   const inBackOffice = pagePath.startsWith('/admin');
 
+  // Something is flying into the bag: bring the bar back so the bag pill is there to catch it.
+  useEffect(() => {
+    const reveal = () => setHidden(false);
+    window.addEventListener('krama:bag-flight', reveal);
+    return () => window.removeEventListener('krama:bag-flight', reveal);
+  }, []);
+
   useMotionValueEvent(scrollY, 'change', (y) => {
     const prev = scrollY.getPrevious() ?? 0;
     setHidden(y > 160 && y > prev + 2);
@@ -76,7 +83,7 @@ export function Navbar() {
         <Link
           href="/"
           className={cn('pointer-events-auto flex h-12 items-center rounded-full px-5 text-[19px] font-extrabold tracking-[-0.06em] transition-colors', pill)}
-          aria-label="KRAMA home"
+          aria-label={t('krama')}
         >
           KRAMA<span className="text-sage">.</span>
         </Link>
@@ -86,7 +93,7 @@ export function Navbar() {
           <div className={cn('pointer-events-auto hidden h-12 items-center rounded-full px-5 text-[13px] font-semibold sm:flex', pill)}>
             {t('backOffice')} <span className="ml-2 h-1.5 w-1.5 rounded-full bg-sage" />
           </div>
-        ) : <nav aria-label="Main" className={cn('pointer-events-auto hidden h-12 items-center rounded-full p-1 xl:flex', pill)} onMouseLeave={() => setHovered(null)}>
+        ) : <nav aria-label={t('menu')} className={cn('pointer-events-auto hidden h-12 items-center rounded-full p-1 xl:flex', pill)} onMouseLeave={() => setHovered(null)}>
           {NAV_LINKS.map((l) => {
             const active = isActive(pagePath, l.href);
             return (
@@ -122,7 +129,7 @@ export function Navbar() {
           {!inBackOffice && <button
             onClick={() => setSearchOpen(true)}
             className={cn('flex h-10 items-center gap-2 rounded-full px-3 text-[13px] transition', dark ? 'hover:bg-white/10' : 'hover:bg-black/5')}
-            aria-label="Search (⌘K)"
+            aria-label={t('searchShortcut')}
           >
             <Search className="h-[18px] w-[18px]" />
             <kbd className={cn('hidden rounded-md px-1.5 py-0.5 font-mono text-[10px] lg:inline', dark ? 'bg-white/10' : 'bg-black/5')}>⌘K</kbd>
@@ -130,7 +137,7 @@ export function Navbar() {
           {!inBackOffice && <Link
             href="/wishlist"
             className={cn('relative hidden h-10 w-10 items-center justify-center rounded-full transition sm:flex', dark ? 'hover:bg-white/10' : 'hover:bg-black/5')}
-            aria-label={`Wishlist (${wishlist.ids.size})`}
+            aria-label={t('wishlistCount', { count: wishlist.ids.size })}
           >
             <Heart className={cn('h-[18px] w-[18px]', wishlist.ids.size > 0 && 'fill-current')} />
             <AnimatePresence>
@@ -150,7 +157,7 @@ export function Navbar() {
           <Link
             href={user ? '/account' : '/login'}
             className={cn('hidden h-10 w-10 items-center justify-center rounded-full transition sm:flex', dark ? 'hover:bg-white/10' : 'hover:bg-black/5')}
-            aria-label={user ? 'Your account' : 'Sign in'}
+            aria-label={user ? t('yourAccount') : t('signIn')}
           >
             {user ? (
               <Avatar name={user.name} url={user.avatarUrl} className={cn('h-7 w-7 ring-2', dark ? 'ring-white/60' : 'ring-ink/15')} />
@@ -166,9 +173,30 @@ export function Navbar() {
             initial={bag.bump ? { scale: 1 } : false}
             animate={bag.bump ? { scale: [1, 1.14, 0.96, 1] } : undefined}
             transition={{ duration: 0.55, delay: 0.75 }}
-            className={cn('flex h-10 items-center gap-2 rounded-full pl-3 pr-1.5 text-[13px] font-medium', dark ? 'bg-white text-ink' : 'bg-ink text-paper')}
-            aria-label={`Open bag, ${bag.count} items`}
+            className={cn('relative flex h-10 items-center gap-2 rounded-full pl-3 pr-1.5 text-[13px] font-medium', dark ? 'bg-white text-ink' : 'bg-ink text-paper')}
+            aria-label={t('openBag', { count: bag.count })}
           >
+            {/* Landing: a ring pulses out and "+1" floats up when a flying item arrives */}
+            {bag.bump > 0 && (
+              <>
+                <motion.span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-sage"
+                  initial={{ opacity: 0, scale: 1 }}
+                  animate={{ opacity: [0, 0.9, 0], scale: [1, 1.25, 1.5] }}
+                  transition={{ duration: 0.7, delay: 0.78, ease: 'easeOut' }}
+                />
+                <motion.span
+                  aria-hidden
+                  className="pointer-events-none absolute -top-1 right-2 rounded-full bg-sage px-1.5 text-[10px] font-bold leading-4 text-white shadow"
+                  initial={{ opacity: 0, y: 6, scale: 0.6 }}
+                  animate={{ opacity: [0, 1, 1, 0], y: [6, -10, -16, -24], scale: [0.6, 1, 1, 0.9] }}
+                  transition={{ duration: 1.1, delay: 0.8, times: [0, 0.2, 0.7, 1] }}
+                >
+                  +1
+                </motion.span>
+              </>
+            )}
             <ShoppingBag className="h-[17px] w-[17px]" />
             <span className="hidden min-w-[3.2ch] sm:inline">
               <AnimatedNumber value={bag.totals.subtotalCents} format={(n) => formatPrice(n, { compact: true })} />
@@ -179,7 +207,7 @@ export function Navbar() {
           </motion.button>}
           <button
             onClick={() => setMenuOpen(true)}
-            aria-label="Open menu"
+            aria-label={t('openMenu')}
             className={cn('flex h-10 w-10 items-center justify-center rounded-full xl:hidden', dark ? 'hover:bg-white/10' : 'hover:bg-black/5')}
           >
             <Menu className="h-[18px] w-[18px]" />

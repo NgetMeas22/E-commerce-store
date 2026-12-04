@@ -1,15 +1,17 @@
 'use client';
 
 import { motion } from 'motion/react';
-import { passwordStrength } from '@/lib/password';
+import { PASSWORD_MIN, passwordStrength } from '@/lib/password';
 import { cn } from '@/lib/utils';
+import { useT } from '@/components/providers/LocaleProvider';
 
 const TONES = ['bg-danger', 'bg-danger', 'bg-amber-500', 'bg-sage', 'bg-sage-deep'];
 
 /** Four-segment meter under a new-password field. */
 export function PasswordStrength({ password, email, name, className }: { password: string; email?: string; name?: string; className?: string }) {
-  if (!password) return <p className={cn('px-1 text-[12px] text-stone', className)}>At least 10 characters. A short sentence is easy to remember and hard to guess.</p>;
-  const s = passwordStrength(password, { email, name });
+  const t = useT();
+  if (!password) return <p className={cn('px-1 text-[12px] text-stone', className)}>{t('account.pwHint', { min: PASSWORD_MIN })}</p>;
+  const s = passwordStrength(password, { email, name }, t);
   return (
     <div className={cn('px-1', className)} aria-live="polite">
       <div className="flex gap-1" aria-hidden>

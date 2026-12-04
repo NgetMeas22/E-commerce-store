@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import { LogOut } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useT } from '@/components/providers/LocaleProvider';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 /** Sign-out with a confirmation first and a goodbye notice after. */
 export function SignOutButton({ className, children }: { className?: string; children: React.ReactNode }) {
   const { user, logout } = useAuth();
+  const t = useT();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -19,7 +21,7 @@ export function SignOutButton({ className, children }: { className?: string; chi
     await logout();
     setBusy(false);
     setOpen(false);
-    toast.success('You’re signed out', { description: 'Your bag and wishlist are saved to your account. See you soon.' });
+    toast.success(t('account.signedOut'), { description: t('account.signedOutBody') });
     router.push('/');
     router.refresh();
   };
@@ -32,9 +34,9 @@ export function SignOutButton({ className, children }: { className?: string; chi
       <ConfirmDialog
         open={open}
         icon={<LogOut className="h-5 w-5" />}
-        title="Sign out of KRAMA?"
-        body={user ? `You’re signed in as ${user.email}. Your bag and wishlist stay saved to your account.` : undefined}
-        confirmLabel="Sign out"
+        title={t('account.signOutTitle')}
+        body={user ? t('account.signOutBody', { email: user.email }) : undefined}
+        confirmLabel={t('signOut')}
         loading={busy}
         onConfirm={confirm}
         onClose={() => setOpen(false)}
