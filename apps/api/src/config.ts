@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveAiConfig } from './lib/ai-config.js';
+import { resolvePaymentConfig } from './lib/payment-config.js';
+import { resolveAssistantConfig } from './lib/assistant-config.js';
 
 function required(name: string, fallback?: string): string {
   const value = process.env[name] || fallback;
@@ -78,6 +80,8 @@ export const config = {
   },
   /** One-time email sign-in codes. */
   loginCode: { minutes: 5, digits: 6, maxAttempts: 5, resendSeconds: 60 },
+  /** Checkout payments: provider, expiry and currency (see lib/payment-config.ts). Throws on a demo provider in production. */
+  payments: resolvePaymentConfig(process.env),
   shipping: { flatCents: 800, freeOverCents: 15000 },
   taxRate: 0.07,
   uploads: {
@@ -89,6 +93,8 @@ export const config = {
   },
   /** AI product drafts: Claude (ANTHROPIC_API_KEY) or Gemini (GEMINI_API_KEY); off when neither is set. */
   ai: resolveAiConfig(process.env),
+  /** Krama, the customer shopping assistant (Gemini). */
+  assistant: resolveAssistantConfig(process.env),
   /**
    * Background removal for product photos. Runs an open-source segmentation model on this server
    * (no API key, nothing leaves the machine). The model file is downloaded once into `models/`.

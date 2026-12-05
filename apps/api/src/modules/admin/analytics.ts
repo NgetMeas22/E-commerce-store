@@ -4,8 +4,8 @@ import { Prisma, prisma } from '../../lib/prisma.js';
 import { query } from '../../lib/validate.js';
 import { can } from '../../lib/permissions.js';
 import { requirePermission } from '../../middleware/auth.js';
-import { imageSelect, pickImage } from '../catalog/serialize.js';
-import { serializeOrder } from '../orders/routes.js';
+import { imageSelect, pickImage, sizeRank } from '../catalog/serialize.js';
+import { orderInclude, PAID_STATUSES, serializeOrder } from '../orders/serialize.js';
 
 export const analyticsRouter = Router();
 
@@ -18,6 +18,31 @@ const RANGES = {
 type Unit = (typeof RANGES)[keyof typeof RANGES]['unit'];
 
 /** IANA zone from the browser, so "today" means the shop owner's today. Unknown zones fall back to UTC. */
+/** Low stock is 3 or fewer of an active product's variant. The dashboard lists all of them (up to the limit), grouped. */
+const LOW_STOCK = { stock: { lte: 3 }, product: { active: true } } satisfies Prisma.ProductVariantWhereInput;
+const LOW_STOCK_LIMIT = 400;
+
+type LowStockVariant = Prisma.ProductVariantGetPayload<{
+  include: { product: { select: { id: true; name: true; slug: true; art: true; images: { select: typeof imageSelect } } } };
+}>;
+
+/** One row per product colour, sizes in size order. Most urgent first: most sizes sold out, then most sizes low. */
+function groupLowStock(variants: LowStockVariant[]) {
+  const rows = new Map<string, { key: string; productId: string; product: string; art: string; image: ReturnType<typeof pickImage>; color: string; colorHex: string; sizes: { id: string; size: string; stock: number }[] }>();
+  for (const v of variants) {
+    const key = `${v.product.id}:${v.color}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = { key, productId: v.product.id, product: v.product.name, art: v.product.art, image: pickImage(v.product.images, v.color), color: v.color, colorHex: v.colorHex, sizes: [] };
+      rows.set(key, row);
+    }
+    row.sizes.push({ id: v.id, size: v.size, stock: v.stock });
+  }
+  for (const row of rows.values()) row.sizes.sort((a, b) => sizeRank(a.size) - sizeRank(b.size));
+  const out = (r: { sizes: { stock: number }[] }) => r.sizes.filter((s) => s.stock === 0).length;
+  return [...rows.values()].sort((a, b) => out(b) - out(a) || b.sizes.length - a.sizes.length || a.product.localeCompare(b.product));
+}
+
 function validZone(tz: string | undefined) {
   if (!tz) return 'UTC';
   try {
@@ -42,8 +67,8 @@ function series(from: Date, to: Date, unit: Unit, tz: string) {
       ) AS bucket
     )
     SELECT to_char(b.bucket, 'YYYY-MM-DD') AS bucket,
-           COALESCE(SUM(o."totalCents") FILTER (WHERE o.status <> 'CANCELLED'), 0)::bigint AS revenue,
-           (COUNT(o.id) FILTER (WHERE o.status <> 'CANCELLED'))::int AS orders
+           COALESCE(SUM(o."totalCents") FILTER (WHERE o.status IN ('PAID', 'SHIPPED', 'DELIVERED')), 0)::bigint AS revenue,
+           (COUNT(o.id) FILTER (WHERE o.status IN ('PAID', 'SHIPPED', 'DELIVERED')))::int AS orders
     FROM b
     LEFT JOIN "Order" o
       ON date_trunc(${unit}, (o."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${tz}) = b.bucket
@@ -54,7 +79,7 @@ function series(from: Date, to: Date, unit: Unit, tz: string) {
 }
 
 async function totals(from: Date, to: Date) {
-  const where = { status: { not: 'CANCELLED' as const }, createdAt: { gte: from, lt: to } };
+  const where = { status: { in: [...PAID_STATUSES] }, createdAt: { gte: from, lt: to } };
   const [revenue, orders, items, customers] = await Promise.all([
     prisma.order.aggregate({ where, _sum: { totalCents: true } }),
     prisma.order.count({ where }),
@@ -75,7 +100,7 @@ analyticsRouter.get('/analytics', requirePermission('admin:access'), async (req,
   const money = can(req.auth!.user.role, 'reports:view');
   const utc = { from: from.toISOString(), to: to.toISOString() };
 
-  const [current, previous, now, before, statuses, categories, top, lowStock, lowStockCount, recent] = await Promise.all([
+  const [current, previous, now, before, statuses, categories, top, lowStock, lowStockCount, soldOutCount, recent] = await Promise.all([
     series(from, to, unit, tz),
     series(prevFrom, from, unit, tz),
     totals(from, to),
@@ -87,7 +112,7 @@ analyticsRouter.get('/analytics', requirePermission('admin:access'), async (req,
       JOIN "Order" o ON o.id = oi."orderId"
       LEFT JOIN "Product" p ON p.id = oi."productId"
       LEFT JOIN "Category" c ON c.id = p."categoryId"
-      WHERE o.status <> 'CANCELLED'
+      WHERE o.status IN ('PAID', 'SHIPPED', 'DELIVERED')
         AND o."createdAt" >= (${utc.from}::timestamptz AT TIME ZONE 'UTC') AND o."createdAt" < (${utc.to}::timestamptz AT TIME ZONE 'UTC')
       GROUP BY c.name, c.slug
       ORDER BY revenue DESC`,
@@ -96,19 +121,20 @@ analyticsRouter.get('/analytics', requirePermission('admin:access'), async (req,
              SUM(oi.quantity)::int AS units, SUM(oi."unitPriceCents" * oi.quantity)::bigint AS revenue
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"
-      WHERE o.status <> 'CANCELLED'
+      WHERE o.status IN ('PAID', 'SHIPPED', 'DELIVERED')
         AND o."createdAt" >= (${utc.from}::timestamptz AT TIME ZONE 'UTC') AND o."createdAt" < (${utc.to}::timestamptz AT TIME ZONE 'UTC')
       GROUP BY oi."productId"
       ORDER BY ${Prisma.raw(money ? 'revenue' : 'units')} DESC, units DESC
       LIMIT 6`,
     prisma.productVariant.findMany({
-      where: { stock: { lte: 3 }, product: { active: true } },
+      where: LOW_STOCK,
       include: { product: { select: { id: true, name: true, slug: true, art: true, images: { orderBy: { sortOrder: 'asc' }, select: imageSelect } } } },
-      orderBy: { stock: 'asc' },
-      take: 6,
+      orderBy: [{ stock: 'asc' }, { product: { name: 'asc' } }],
+      take: LOW_STOCK_LIMIT,
     }),
-    prisma.productVariant.count({ where: { stock: { lte: 3 }, product: { active: true } } }),
-    prisma.order.findMany({ include: { items: true }, orderBy: { createdAt: 'desc' }, take: 6 }),
+    prisma.productVariant.count({ where: LOW_STOCK }),
+    prisma.productVariant.count({ where: { ...LOW_STOCK, stock: 0 } }),
+    prisma.order.findMany({ include: orderInclude, orderBy: { createdAt: 'desc' }, take: 6 }),
   ]);
 
   const topIds = top.map((t) => t.productId).filter((x): x is string => !!x);
@@ -140,7 +166,7 @@ analyticsRouter.get('/analytics', requirePermission('admin:access'), async (req,
       prevRevenueCents: hide(previous[i] ? Number(previous[i]!.revenue) : 0),
       prevOrders: previous[i]?.orders ?? 0,
     })),
-    statuses: Object.fromEntries(['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => [s, statuses.find((x) => x.status === s)?._count._all ?? 0])),
+    statuses: Object.fromEntries(['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'].map((s) => [s, statuses.find((x) => x.status === s)?._count._all ?? 0])),
     categories: categories.map((c) => ({ name: c.name ?? 'Removed products', slug: c.slug, revenueCents: hide(Number(c.revenue)), units: c.units })),
     topProducts: top.map((t) => ({
       productId: t.productId,
@@ -152,18 +178,9 @@ analyticsRouter.get('/analytics', requirePermission('admin:access'), async (req,
       units: t.units,
       revenueCents: hide(Number(t.revenue)),
     })),
-    lowStock: lowStock.map((v) => ({
-      id: v.id,
-      productId: v.product.id,
-      product: v.product.name,
-      art: v.product.art,
-      image: pickImage(v.product.images, v.color),
-      color: v.color,
-      colorHex: v.colorHex,
-      size: v.size,
-      stock: v.stock,
-    })),
+    lowStock: groupLowStock(lowStock),
     lowStockCount,
-    recentOrders: recent.map(serializeOrder),
+    soldOutCount,
+    recentOrders: recent.map((o) => serializeOrder(o)),
   });
 });

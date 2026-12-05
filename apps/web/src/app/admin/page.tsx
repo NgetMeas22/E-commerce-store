@@ -39,8 +39,10 @@ type Analytics = {
   statuses: Record<OrderStatus, number>;
   categories: { name: string; slug: string | null; revenueCents: number | null; units: number }[];
   topProducts: { productId: string | null; name: string; slug: string; art: string; colorHex: string; image: ProductImage | null; units: number; revenueCents: number | null }[];
-  lowStock: { id: string; productId: string; product: string; art: string; image: ProductImage | null; color: string; colorHex: string; size: string; stock: number }[];
+  /** Every low-stock variant (up to a limit), one row per product colour. */
+  lowStock: { key: string; productId: string; product: string; art: string; image: ProductImage | null; color: string; colorHex: string; sizes: { id: string; size: string; stock: number }[] }[];
   lowStockCount: number;
+  soldOutCount: number;
   recentOrders: Order[];
 };
 
@@ -50,7 +52,7 @@ const RANGES: { value: Range; label: TranslationKey; compare: TranslationKey }[]
   { value: '90d', label: 'admin.dash.range.90d', compare: 'admin.dash.compare.90d' },
   { value: '12m', label: 'admin.dash.range.12m', compare: 'admin.dash.compare.12m' },
 ];
-const STATUS_ORDER: OrderStatus[] = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED'];
+const STATUS_ORDER: OrderStatus[] = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'];
 
 const money = (cents: number) => formatPrice(cents, { compact: true });
 const moneyAxis = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(cents / 100);
@@ -84,7 +86,8 @@ export default function AdminDashboard() {
         <div className="flex items-center gap-3 sm:gap-4">
           {user && <Avatar name={user.name} url={user.avatarUrl} className="h-11 w-11 text-sm ring-4 ring-white shadow-[0_10px_24px_-14px_rgba(30,26,20,.45)] sm:h-14 sm:w-14" />}
           <div>
-            <p className="eyebrow text-stone">
+            {/* Today's date can differ between the server and the browser (time zone, locale data). */}
+            <p className="eyebrow text-stone" suppressHydrationWarning>
               {new Date().toLocaleDateString(dateLocale(locale), { weekday: 'long', month: 'long', day: 'numeric' })}{' '}
               <span className="ml-1 inline-flex items-center gap-1 text-sage-deep">
                 <span className="h-1.5 w-1.5 rounded-full bg-sage" /> {t('admin.dash.live')}
@@ -483,29 +486,23 @@ function TopProducts({ data }: { data: Analytics }) {
   );
 }
 
-/** Low stock is 3 or fewer; one pip per unit left. Decorative: the pill beside it states the number. */
-function StockMeter({ stock, index }: { stock: number; index: number }) {
-  const reduce = useReducedMotion();
-  const { t } = useLocale();
-  return (
-    <span aria-hidden className="flex gap-[3px]" title={t('admin.dash.ofThree', { count: stock })}>
-      {[0, 1, 2].map((p) => (
-        <motion.span
-          key={p}
-          className={cn('h-3.5 w-1.5 rounded-full', p < stock ? (stock === 1 ? 'bg-danger/80' : 'bg-amber-500') : stock === 0 ? 'bg-danger/15' : 'bg-ink/10')}
-          initial={reduce ? false : { scaleY: 0 }}
-          whileInView={{ scaleY: 1 }}
-          viewport={{ once: true }}
-          transition={{ delay: reduce ? 0 : 0.2 + index * 0.06 + p * 0.05, type: 'spring', stiffness: 500, damping: 22 }}
-          style={{ originY: 1 }}
-        />
-      ))}
-    </span>
-  );
-}
+type StockFilter = 'all' | 'out' | 'low';
+const STOCK_LINK: Record<StockFilter, string> = { all: '/admin/inventory', out: '/admin/inventory?stock=out', low: '/admin/inventory?stock=low' };
 
+/** Every variant at 3 or fewer, one row per product colour with its sizes as chips: red sold out, amber 1–3 left. */
 function LowStock({ data }: { data: Analytics }) {
   const { t } = useLocale();
+  const reduce = useReducedMotion();
+  const [filter, setFilter] = useState<StockFilter>('all');
+  const keep = (stock: number) => (filter === 'out' ? stock === 0 : filter === 'low' ? stock > 0 : true);
+  const rows = data.lowStock.map((r) => ({ ...r, sizes: r.sizes.filter((s) => keep(s.stock)) })).filter((r) => r.sizes.length > 0);
+  const shown = data.lowStock.reduce((n, r) => n + r.sizes.length, 0);
+  const filters: { value: StockFilter; label: string; count: number; dot?: string }[] = [
+    { value: 'all', label: t('admin.word.all'), count: data.lowStockCount },
+    { value: 'out', label: t('soldOut'), count: data.soldOutCount, dot: 'bg-danger' },
+    { value: 'low', label: t('admin.inventory.lowRange'), count: data.lowStockCount - data.soldOutCount, dot: 'bg-amber-500' },
+  ];
+
   return (
     <Card
       title={t('admin.dash.lowStock')}
@@ -514,41 +511,93 @@ function LowStock({ data }: { data: Analytics }) {
           ? t('admin.dash.lowStockCount', { variants: plural(t, data.lowStockCount, 'admin.count.variantsOne', 'admin.count.variants', { count: count(data.lowStockCount) }) })
           : t('admin.dash.wellStocked')
       }
-      action={<CardLink href="/admin/inventory?stock=low">{t('admin.nav.inventory')}</CardLink>}
+      action={<CardLink href={STOCK_LINK[filter]}>{t('admin.nav.inventory')}</CardLink>}
     >
       {data.lowStock.length === 0 ? (
         <Empty text={t('admin.dash.nothingLow')} />
       ) : (
-        <ul className="space-y-1 text-[14px]">
-          {data.lowStock.map((v, i) => (
-            <li key={v.id} className={cn(rowClass, 'justify-between')}>
-              <span className="flex min-w-0 items-center gap-3">
-                <Thumb>
-                  <ProductThumb src={v.image} art={v.art} hex={v.colorHex} alt="" sizes="40px" className={cn('h-11 w-9 rounded-lg', thumbZoom)} />
-                </Thumb>
-                <span className="min-w-0">
-                  <Link href={`/admin/products/${v.productId}`} className={cn('block truncate font-medium', stretched)}>
-                    {v.product}
-                  </Link>
-                  <span className="text-[12px] text-stone">
-                    {v.color} · {v.size}
-                  </span>
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-2.5">
-                <StockMeter stock={v.stock} index={i} />
-                <span
+        <>
+          <div role="tablist" aria-label={t('admin.dash.lowStock')} className="no-scrollbar -mt-1 mb-3 flex gap-1.5 overflow-x-auto">
+            {filters.map((f) => {
+              const active = f.value === filter;
+              return (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setFilter(f.value)}
                   className={cn(
-                    'rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums transition-transform duration-300 group-hover:scale-105',
-                    v.stock === 0 ? 'bg-danger/10 text-danger' : 'bg-amber-100 text-amber-800',
+                    'relative flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-[background-color,transform] duration-200 active:scale-95',
+                    active ? 'text-paper' : 'bg-ink/[.04] hover:bg-ink/[.08]',
                   )}
                 >
-                  {v.stock === 0 ? t('soldOut') : t('admin.dash.left', { count: v.stock })}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ul>
+                  {active && <motion.span layoutId="low-stock-filter" className="absolute inset-0 rounded-full bg-ink" transition={{ type: 'spring', stiffness: 450, damping: 36 }} />}
+                  {f.dot && <span aria-hidden className={cn('relative h-1.5 w-1.5 rounded-full', f.dot)} />}
+                  <span className="relative">{f.label}</span>
+                  <span className={cn('relative rounded-full px-1.5 text-[11px] tabular-nums', active ? 'bg-white/15' : 'bg-ink/5 text-stone')}>{count(f.count)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* The whole list scrolls inside the card; the fade at the bottom says there is more. */}
+          <div
+            data-lenis-prevent
+            className="-mx-2 max-h-[372px] overflow-y-auto overscroll-contain px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)] [scrollbar-width:thin]"
+          >
+            <ul key={filter} className="space-y-1 text-[14px]">
+              {rows.map((r, i) => (
+                <motion.li
+                  key={r.key}
+                  initial={reduce ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: reduce ? 0 : Math.min(i, 8) * 0.035, duration: 0.35, ease: EASE_OUT }}
+                  className={cn(rowClass, 'justify-between')}
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <Thumb>
+                      <ProductThumb src={r.image} art={r.art} hex={r.colorHex} alt="" sizes="40px" className={cn('h-11 w-9 rounded-lg', thumbZoom)} />
+                    </Thumb>
+                    <span className="min-w-0">
+                      <Link href={`/admin/products/${r.productId}`} className={cn('block truncate font-medium', stretched)}>
+                        {r.product}
+                      </Link>
+                      <span className="flex items-center gap-1.5 text-[12px] text-stone">
+                        <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-ink/10" style={{ backgroundColor: r.colorHex }} />
+                        <span className="truncate">{r.color}</span>
+                      </span>
+                    </span>
+                  </span>
+                  <ul className="flex max-w-[58%] shrink-0 flex-wrap justify-end gap-1">
+                    {r.sizes.map((s) => (
+                      <li
+                        key={s.id}
+                        title={s.stock === 0 ? t('soldOut') : t('admin.dash.left', { count: s.stock })}
+                        className={cn(
+                          'inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-semibold tabular-nums',
+                          s.stock === 0 ? 'bg-danger/10 text-danger' : 'bg-amber-100 text-amber-800',
+                        )}
+                      >
+                        {s.size}
+                        {s.stock > 0 && <span className="font-medium opacity-70">· {s.stock}</span>}
+                        <span className="sr-only">{s.stock === 0 ? t('soldOut') : t('admin.dash.left', { count: s.stock })}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </motion.li>
+              ))}
+            </ul>
+            {shown < data.lowStockCount && (
+              <p className="pt-3 text-center text-[12px] text-stone">
+                {t('admin.dash.lowCapped', { shown: count(shown), total: count(data.lowStockCount) })}{' '}
+                <Link href={STOCK_LINK[filter]} className="font-medium text-ink underline underline-offset-2">
+                  {t('admin.nav.inventory')}
+                </Link>
+              </p>
+            )}
+          </div>
+        </>
       )}
     </Card>
   );

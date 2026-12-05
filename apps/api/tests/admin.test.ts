@@ -5,11 +5,10 @@ import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { setDraftGeneratorForTests, type DraftInput } from '../src/modules/ai/draft.js';
 import { setSegmenterForTests } from '../src/lib/cutout.js';
-import { browser, STRONG_PASSWORD } from './helpers.js';
+import { browser, STRONG_PASSWORD, placeOrder } from './helpers.js';
 
 const app = createApp();
 const shipping = { fullName: 'Photo Buyer', line1: '1 Test Street', city: 'Bangkok', postalCode: '10110', country: 'Thailand' };
-const card = { number: '4242 4242 4242 4242', expiry: '12/30', cvc: '123', name: 'Photo Buyer' };
 
 let admin: ReturnType<typeof request.agent>;
 let customer: ReturnType<typeof request.agent>;
@@ -289,9 +288,8 @@ describe('products with photos', () => {
     const blue = await uploadOne(await png('#2F5BD3'));
     const product = await createPhotoProduct('test-photo-order', [{ assetId: blue.id, color: 'Cobalt' }]);
     const variant = product.variants.find((v: { color: string }) => v.color === 'Cobalt');
-    const res = await request(app).post('/api/orders').send({ email: 'photo@test.dev', shipping, payment: card, items: [{ variantId: variant.id, quantity: 1 }] });
-    expect(res.status).toBe(201);
-    expect(res.body.order.items[0].imageUrl).toBe(blue.url);
+    const { order } = await placeOrder(request(app), { email: 'photo@test.dev', shipping, items: [{ variantId: variant.id, quantity: 1 }] });
+    expect(order.items[0].imageUrl).toBe(blue.url);
   });
 });
 
@@ -648,8 +646,8 @@ describe('dashboard analytics', () => {
   it('counts a new order in today’s bucket and in the totals', async () => {
     const before = (await admin.get('/api/admin/analytics?range=7d&tz=UTC')).body;
     const v = await prisma.productVariant.findFirstOrThrow({ where: { stock: { gte: 3 }, product: { active: true } }, include: { product: { include: { category: true } } } });
-    const order = await request(app).post('/api/orders').send({ email: 'analytics@test.dev', shipping, payment: card, items: [{ variantId: v.id, quantity: 1 }] });
-    expect(order.status).toBe(201);
+    const { order: paid } = await placeOrder(request(app), { email: 'analytics@test.dev', shipping, items: [{ variantId: v.id, quantity: 1 }] });
+    const order = { body: { order: paid } };
 
     const res = await admin.get('/api/admin/analytics?range=7d&tz=UTC');
     expect(res.status).toBe(200);
@@ -664,7 +662,7 @@ describe('dashboard analytics', () => {
     expect(series.reduce((s, b) => s + b.orders, 0)).toBe(kpis.orders);
     expect(series.find((b) => b.date === new Date().toISOString().slice(0, 10))!.orders).toBeGreaterThanOrEqual(1);
 
-    expect(Object.keys(res.body.statuses)).toEqual(['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED']);
+    expect(Object.keys(res.body.statuses)).toEqual(['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED']);
     expect(res.body.categories.map((c: { slug: string }) => c.slug)).toContain(v.product.category.slug);
     expect(res.body.topProducts.length).toBeGreaterThan(0);
     expect(res.body.recentOrders[0].number).toBe(order.body.order.number);

@@ -69,6 +69,7 @@ export type Permission =
   | 'inventory:write'
   | 'orders:read'
   | 'orders:manage'
+  | 'orders:refund'
   | 'users:read'
   | 'users:manage'
   | 'roles:manage'
@@ -125,19 +126,56 @@ export type Address = {
   isDefault: boolean;
 };
 
-export type OrderStatus = 'PENDING' | 'PAID' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+/** PENDING = placed and waiting for the payment provider to confirm payment. */
+export type OrderStatus = 'PENDING' | 'PAID' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED' | 'REFUNDED';
+
+export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED' | 'CANCELLED' | 'REFUNDED';
+
+/** What the customer needs to pay. Never card data. */
+export type PaymentInstructions = { type: 'demo' } | { type: 'khqr'; qr: string } | { type: 'redirect'; url: string };
+
+export type Payment = {
+  id: string;
+  provider: string;
+  testMode: boolean;
+  status: PaymentStatus;
+  amountCents: number;
+  currency: string;
+  method: string | null;
+  brand: string | null;
+  last4: string | null;
+  expiresAt: string;
+  paidAt: string | null;
+  refundedAt: string | null;
+  failureMessage: string | null;
+  instructions: PaymentInstructions | null;
+  /** Back office only. */
+  providerRef?: string | null;
+  failureCode?: string | null;
+  reviewReason?: string | null;
+  refundReason?: string | null;
+  refundReference?: string | null;
+  createdAt?: string;
+};
+
+export type PaymentConfig = { available: boolean; provider: string | null; testMode: boolean; currency: string; expiryMinutes: number };
 
 export type Order = {
   id: string;
   number: string;
   email: string;
   status: OrderStatus;
+  currency: string;
   subtotalCents: number;
   shippingCents: number;
   taxCents: number;
   totalCents: number;
   shipping: Omit<Address, 'id' | 'isDefault'>;
-  payment: { brand: string | null; last4: string | null };
+  /** Latest payment attempt. `status` is null for orders from before payments were recorded. */
+  payment: { brand: string | null; last4: string | null; status: PaymentStatus | null; provider: string | null; testMode: boolean };
+  paidAt: string | null;
+  /** Back office only: every payment attempt, newest first. */
+  payments?: Payment[];
   items: {
     id: string;
     productId: string | null;

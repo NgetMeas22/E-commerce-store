@@ -13,6 +13,7 @@ import { Footer } from '@/components/layout/Footer';
 import { BrandLoader } from '@/components/layout/BrandLoader';
 import { RouteProgress } from '@/components/layout/RouteProgress';
 import { BagDrawer } from '@/components/cart/BagDrawer';
+import { KramaAssistant } from '@/components/assistant/KramaAssistant';
 import { getT } from '@/lib/i18n-server';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -60,6 +61,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <MobileMenu />
           <SearchOverlay />
           <BagDrawer />
+          <KramaAssistant />
         </Providers>
       </body>
     </html>

@@ -4,6 +4,7 @@ import { prisma } from './lib/prisma.js';
 import { logger } from './lib/logger.js';
 import { prepareCutout } from './lib/cutout.js';
 import { checkMailer } from './lib/mailer.js';
+import { expireStalePayments } from './modules/payments/service.js';
 
 if (config.ai.misplacedKey) {
   logger.warn('ANTHROPIC_API_KEY holds a Google Gemini key. It works (Gemini is used), but rename the variable to GEMINI_API_KEY in apps/api/.env.');
@@ -18,7 +19,17 @@ const server = app.listen(config.port, () => {
   logger.info(`KRAMA API listening on http://localhost:${config.port}/api${config.ai.enabled ? ` · AI drafts: ${config.ai.provider} (${config.ai.model})` : ' · AI drafts off'}`);
 });
 
+// Unpaid orders whose payment time ran out are cancelled and their stock released (after one last provider check).
+if (config.payments.provider && config.payments.unavailableReason) logger.warn(`Checkout is closed: ${config.payments.unavailableReason}`);
+else if (!config.payments.provider) logger.warn('Checkout is closed: no payment provider is configured (PAYMENT_PROVIDER).');
+else if (config.payments.provider === 'demo') logger.warn('Payments use the DEMO provider: test payments only, no money moves. Never use this in a live store.');
+const sweep = setInterval(() => {
+  expireStalePayments().catch((err) => logger.error({ err }, 'Payment expiry sweep failed'));
+}, 60_000);
+sweep.unref();
+
 async function shutdown() {
+  clearInterval(sweep);
   server.close();
   await prisma.$disconnect();
   process.exit(0);

@@ -31,7 +31,8 @@ const listQuery = z.object({
   sale: z.enum(['true', 'false']).optional(),
 });
 
-function buildWhere(q: Omit<z.infer<typeof listQuery>, 'sizes' | 'colors'> & { sizes?: string[]; colors?: string[] }) {
+/** Catalogue filter shared by the shop and the Krama assistant's product search. Active products only. */
+export function buildWhere(q: Omit<z.infer<typeof listQuery>, 'sizes' | 'colors'> & { sizes?: string[]; colors?: string[] }) {
   const where: Prisma.ProductWhereInput = { active: true };
   const and: Prisma.ProductWhereInput[] = [];
   if (q.q) {

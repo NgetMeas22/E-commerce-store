@@ -6,6 +6,7 @@ import { account } from './messages/account';
 import { auth } from './messages/auth';
 import { admin } from './messages/admin';
 import { looks } from './messages/looks';
+import { assistant } from './messages/assistant';
 
 export const LOCALES = ['km', 'en'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -31,8 +32,8 @@ export function pathForLocale(pathname: string, locale: Locale) {
  * area name, e.g. `shop.addToBag`), so screens never hard-code Khmer or English text.
  */
 export const messages = {
-  en: { ...common.en, ...home.en, ...shop.en, ...cart.en, ...account.en, ...auth.en, ...admin.en, ...looks.en },
-  km: { ...common.km, ...home.km, ...shop.km, ...cart.km, ...account.km, ...auth.km, ...admin.km, ...looks.km },
+  en: { ...common.en, ...home.en, ...shop.en, ...cart.en, ...account.en, ...auth.en, ...admin.en, ...looks.en, ...assistant.en },
+  km: { ...common.km, ...home.km, ...shop.km, ...cart.km, ...account.km, ...auth.km, ...admin.km, ...looks.km, ...assistant.km },
 };
 
 export type TranslationKey = keyof (typeof messages)['en'];

@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Package } from 'lucide-react';
+import { Clock, Package, XCircle } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
-import type { Order } from '@/lib/types';
+import type { Order, Payment } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -15,18 +15,38 @@ import { EmptyState, Skeleton } from '@/components/ui/Misc';
 import { TotalsTable } from '@/components/cart/BagLine';
 import { rich } from '@/components/account/rich';
 import { countryName } from './countries';
+import { paymentMethodLabel } from './payment-label';
 
 export function OrderSuccess({ number, token }: { number: string; token?: string }) {
   const { user } = useAuth();
   const t = useT();
   const [order, setOrder] = useState<Order | null>(null);
+  const [payment, setPayment] = useState<Payment | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api<{ order: Order }>(`/orders/${number}`, { params: { token } })
-      .then((r) => setOrder(r.order))
+    api<{ order: Order; payment: Payment | null }>(`/orders/${number}`, { params: { token } })
+      .then((r) => {
+        setOrder(r.order);
+        setPayment(r.payment);
+      })
       .catch((e) => setError(errorMessage(e)));
   }, [number, token]);
+
+  // Still waiting for the payment: re-check now and then (the server asks the provider).
+  const waiting = order?.status === 'PENDING' && payment?.status === 'PENDING';
+  useEffect(() => {
+    if (!waiting || !payment || !order) return;
+    const id = setInterval(() => {
+      api<{ order: Order; payment: Payment }>(`/payments/${payment.id}`, { params: { token: order.accessToken } })
+        .then((r) => {
+          setOrder(r.order);
+          setPayment(r.payment);
+        })
+        .catch(() => undefined);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [waiting, payment, order]);
 
   if (error) return <EmptyState title={t('cart.orderLookupFailed')} body={error} action={<ButtonLink href="/shop">{t('cart.backToShop')}</ButtonLink>} />;
   if (!order)
@@ -38,6 +58,25 @@ export function OrderSuccess({ number, token }: { number: string; token?: string
     );
 
   const address = `${order.shipping.line1}, ${order.shipping.city} ${order.shipping.postalCode}, ${countryName(t, order.shipping.country)}`;
+
+  if (order.status === 'PENDING' || (order.status === 'CANCELLED' && !order.paidAt)) {
+    const pending = order.status === 'PENDING';
+    return (
+      <div className="mx-auto max-w-xl px-4 text-center">
+        <div className={`mx-auto flex h-20 w-20 items-center justify-center rounded-full ${pending ? 'bg-amber-100 text-amber-700' : 'bg-ink/10 text-ink/60'}`}>
+          {pending ? <Clock className="h-9 w-9" /> : <XCircle className="h-9 w-9" />}
+        </div>
+        <h1 className="mt-6 text-[clamp(28px,4vw,44px)] font-semibold leading-tight tracking-[-0.04em]">{t(pending ? 'cart.awaitingTitle' : 'cart.notPaidTitle')}</h1>
+        <p className="mx-auto mt-3 max-w-md text-[15px] text-stone">{t(pending ? 'cart.awaitingBody' : 'cart.notPaidBody', { number: order.number })}</p>
+        <div className="mt-8 flex flex-col justify-center gap-2 sm:flex-row">
+          {pending && <ButtonLink href="/checkout">{t('cart.payNowTitle')}</ButtonLink>}
+          <ButtonLink href={pending ? '/shop' : '/bag'} variant="outline">
+            {t(pending ? 'cart.keepShopping' : 'cart.backToShop')}
+          </ButtonLink>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-2xl px-4 text-center">
@@ -75,7 +114,7 @@ export function OrderSuccess({ number, token }: { number: string; token?: string
         <TotalsTable totals={order} className="mt-5 border-t border-ink/5 pt-4" />
         <div className="mt-5 flex items-start gap-3 rounded-2xl bg-paper p-4 text-[13px]">
           <Package className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{t('cart.shippingSummary', { address, card: `${order.payment.brand ?? t('cart.card')} ···· ${order.payment.last4}` })}</span>
+          <span>{t('cart.shippingSummary', { address, card: paymentMethodLabel(order.payment, t) })}</span>
         </div>
       </motion.div>
 

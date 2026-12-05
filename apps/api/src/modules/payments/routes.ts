@@ -1,0 +1,74 @@
+import { Router, type Request } from 'express';
+import { z } from 'zod';
+import { config } from '../../config.js';
+import { prisma } from '../../lib/prisma.js';
+import { body, idParam } from '../../lib/validate.js';
+import { conflict, HttpError, notFound } from '../../lib/http.js';
+import { canAccessOrder, orderInclude, serializeOrder, serializePayment } from '../orders/serialize.js';
+import { demoData, type DemoOutcome } from './demo.js';
+import { cancelUnpaidOrder, checkoutProvider, refreshPayment } from './service.js';
+
+export const paymentsRouter = Router();
+
+/** What checkout can offer right now. No secrets: provider name, test mode and timing only. */
+paymentsRouter.get('/config', (_req, res) => {
+  const provider = checkoutProvider();
+  res.json({
+    available: !!provider,
+    provider: provider?.name ?? null,
+    testMode: provider?.testMode ?? false,
+    currency: config.payments.currency,
+    expiryMinutes: config.payments.expiryMinutes,
+  });
+});
+
+/** The payment and its order, for the owner or the holder of the order's access token. Unknown and forbidden look the same. */
+async function accessiblePayment(req: Request) {
+  const payment = await prisma.payment.findUnique({ where: { id: idParam(req.params.id) }, include: { order: { select: { id: true, userId: true, accessToken: true } } } });
+  const token = req.query.token ?? req.body?.token;
+  if (!payment || !canAccessOrder(payment.order, req.auth?.userId, token)) throw notFound('Payment');
+  return payment;
+}
+
+async function current(paymentId: string, orderId: string) {
+  const [payment, order] = await Promise.all([
+    prisma.payment.findUniqueOrThrow({ where: { id: paymentId } }),
+    prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude }),
+  ]);
+  return { payment: serializePayment(payment), order: serializeOrder(order) };
+}
+
+/**
+ * Where the payment stands. While it is pending this asks the provider (server to server) and applies the answer,
+ * so polling this is how checkout learns that a KHQR payment went through or the time ran out.
+ */
+paymentsRouter.get('/:id', async (req, res) => {
+  const payment = await accessiblePayment(req);
+  if (payment.status === 'PENDING') await refreshPayment(payment.id, req);
+  res.json(await current(payment.id, payment.order.id));
+});
+
+/**
+ * Demo provider only (development and tests): the customer picks the outcome; the result then goes through the same
+ * verification as a real provider's answer. There is no card form and no card data anywhere.
+ */
+paymentsRouter.post('/:id/demo', async (req, res) => {
+  const payment = await accessiblePayment(req);
+  if (payment.provider !== 'demo' || config.isProd) throw new HttpError(404, 'Payment not found', 'NOT_FOUND');
+  const { outcome } = body(req, z.object({ outcome: z.enum(['succeed', 'decline']), token: z.string().optional() }));
+  if (payment.status === 'PENDING') {
+    // Record the choice once (it plays the provider's own record); the answer is then applied with the usual guards.
+    const chosen = payment.providerData && typeof payment.providerData === 'object' && 'outcome' in payment.providerData;
+    if (!chosen) await prisma.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { providerData: demoData(outcome as DemoOutcome) } });
+    await refreshPayment(payment.id, req);
+  }
+  res.json(await current(payment.id, payment.order.id));
+});
+
+/** The customer gives up on paying: the order is cancelled and its stock released (once). */
+paymentsRouter.post('/:id/cancel', async (req, res) => {
+  const payment = await accessiblePayment(req);
+  if (payment.status !== 'PENDING') throw conflict('This payment is no longer waiting to be paid');
+  await cancelUnpaidOrder(payment.order.id, req, 'The customer cancelled the payment');
+  res.json(await current(payment.id, payment.order.id));
+});

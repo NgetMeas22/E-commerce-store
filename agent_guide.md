@@ -27,8 +27,11 @@ krama/
 │  │  │  ├─ index.ts            Server bootstrap
 │  │  │  ├─ app.ts              Express app wiring
 │  │  │  ├─ config.ts           Env parsing + defaults
-│  │  │  ├─ modules/            auth, catalog, cart, wishlist, addresses, orders, admin, ai
+│  │  │  ├─ modules/            auth, catalog, cart, wishlist, addresses, orders, payments, looks, admin, ai
 │  │  │  │  ├─ auth/            Password, 2FA, sessions, Google OAuth, email OTP (social-otp.ts)
+│  │  │  │  ├─ orders/          Checkout (routes.ts), order serialisation + access (serialize.ts)
+│  │  │  │  ├─ payments/        Payment state machine (service.ts), provider interface, demo + Bakong adapters, routes
+│  │  │  │  ├─ assistant/       Krama chat: Gemini tool loop (agent.ts), read-only tools (tools.ts), store facts (store-info.ts)
 │  │  │  │  ├─ admin/           Products, orders, customers, inventory, audit, media, analytics
 │  │  │  │  └─ ai/              Product draft generation/tidying (used by admin media routes)
 │  │  │  ├─ middleware/         auth, security, errors
@@ -126,7 +129,8 @@ Run from the repository root unless noted.
   ```
 - **Permissions, not roles.** Admin routes call `requirePermission('products:write')` etc. The source of truth is `src/lib/permissions.ts`. The web app mirrors the permission names only to hide UI.
 - **Money is integer cents.** Never use floats for prices, shipping or totals.
-- **Stock changes are transactional.** Check `src/modules/orders/routes.ts` / `payment.ts` before touching order placement or cancellation.
+- **Stock changes are transactional.** Checkout reserves stock in `src/modules/orders/routes.ts`; every release goes through `releaseStock()` in `src/modules/payments/service.ts`, which claims `Order.stockReleasedAt` so stock comes back at most once. Never increment stock for an order anywhere else.
+- **Orders become PAID only through `applyVerified()`** in `src/modules/payments/service.ts`, from a provider answer verified server-side (amount + currency checked). No route, admin action or script may set `PAID` directly. All order/payment transitions are conditional `updateMany` calls inside transactions; keep that pattern.
 - **Order items are snapshots.** Product edits must not rewrite history.
 - **Audit important actions** with `audit(...)` and `AUDIT_ACTIONS` from `src/lib/audit.ts`.
 - **Seed changes** belong in `prisma/seed.ts`; the seed is guarded against wiping real accounts.
@@ -183,7 +187,9 @@ See `apps/api/prisma/schema.prisma` for the full model.
 - `MediaAsset` — uploaded/processed WebP photos; cut-outs can point to a `sourceId` original.
 - `CartItem` — unique per user+variant.
 - `WishlistItem` — unique per user+product.
-- `Order` / `OrderItem` — line items keep snapshots of name, price, colour, size and image.
+- `Order` / `OrderItem` — line items keep snapshots of name, price, colour, size and image. `Order.status`: `PENDING` (awaiting payment, stock reserved) → `PAID` → `SHIPPED` → `DELIVERED`, or `CANCELLED` / `REFUNDED`. Also `currency`, `checkoutKey` (hashed idempotency key, unique), `paidAt`, `stockReleasedAt`.
+- `Payment` — one attempt per order: provider, `providerRef`, `testMode`, `status` (`PENDING`, `SUCCEEDED`, `FAILED`, `EXPIRED`, `CANCELLED`, `REFUNDED`), amount/currency, `expiresAt`, instructions for the customer (never card data), `reviewReason` when a person must act, refund fields.
+- `PaymentEvent` — provider confirmations, unique per `(provider, eventId)`, so repeats are ignored.
 - `Session` — DB-backed device sessions; refresh token stored as hash and rotated.
 - `AuthToken` — email verification / password reset, hashed and single-use.
 - `BackupCode` — hashed two-factor recovery codes.
@@ -217,6 +223,8 @@ Do not commit secrets. `.env`, `.env.local`, uploads and models are git-ignored.
 - Google OAuth: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`.
 - AI drafts: `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`, optional `AI_PROVIDER`, `GEMINI_MODEL`, `AI_MODEL`.
 - Uploads/background removal: `UPLOAD_DIR`, `BG_REMOVAL`, `BG_MODEL`.
+- Krama assistant: uses `GEMINI_API_KEY`; `ASSISTANT=off` disables it; `ASSISTANT_MODEL` (default `gemini-3.5-flash-lite`); `SUPPORT_CONTACT_URL`, `SUPPORT_EMAIL` for the "Talk to a person" link. Parsed in `src/lib/assistant-config.ts`.
+- Payments: `PAYMENT_PROVIDER` (`demo` dev/test only — refused in production; `bakong` — skeleton, keeps checkout closed; `none`), `PAYMENT_EXPIRY_MINUTES` (default 15), `BAKONG_API_BASE`, `BAKONG_ACCOUNT_ID`, `BAKONG_API_TOKEN`, `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY`. Parsed in `src/lib/payment-config.ts`.
 
 `apps/web/.env.local`:
 
@@ -228,7 +236,8 @@ API_URL=http://localhost:4000
 
 - `npm test` runs API integration tests. The suite creates/migrates/seeds `TEST_DATABASE_URL` and refuses to run if it equals `DATABASE_URL`.
 - Tests use a fake AI generator and throwaway upload folder; never real API keys or your photos.
-- Current API test files include `api.test.ts`, `admin.test.ts`, `security.test.ts`, `ai-config.test.ts`, `ai-models.test.ts`, `social-otp.test.ts`.
+- Current API test files include `api.test.ts`, `admin.test.ts`, `security.test.ts`, `payments.test.ts`, `assistant.test.ts`, `looks.test.ts`, `ai-config.test.ts`, `ai-models.test.ts`, `social-otp.test.ts`.
+- Checkout in tests: send an `Idempotency-Key` header; `placeOrder()` in `tests/helpers.ts` places an order and pays it with the demo provider. `setCheckoutProviderForTests()` swaps the provider (null = unavailable). The suite forces `PAYMENT_PROVIDER=demo`.
 - Test helpers live in `apps/api/tests/helpers.ts` (cookie-keeping browser, TOTP, mail outbox).
 - `npm run typecheck` checks both apps.
 - Web lint: `npm run lint -w apps/web`.
@@ -254,7 +263,17 @@ npm run lint -w apps/web  # if you touched web code
 - **Images:** uploaded photos and background-removal models are local disk by default; change through `UPLOAD_DIR` / `MODEL_DIR` or the storage interface.
 - **AI drafts:** admin product drafts are generated in `apps/api/src/modules/ai/*` and exposed via admin media routes; they require AI env config and never set prices.
 - **Locale routing:** public English URLs end with `/en`; `proxy.ts` rewrites them internally. Preserve this when adding links/redirects.
-- **Payments are simulated.** Replace `chargeCard()` in `apps/api/src/modules/orders/payment.ts` for a real provider.
+- **No real payments yet.** Checkout uses a provider interface (`src/modules/payments/provider.ts`). The `demo` provider is for development/tests only and is refused in production; the Bakong adapter is a skeleton that keeps checkout closed. Never add a card form or accept card numbers: `POST /orders` rejects a `payment` field. Never mark an order paid from a browser signal.
+- **Krama assistant.**
+  - Its tools in `apps/api/src/modules/assistant/tools.ts` are read-only.
+  - Validate every argument (it comes from the model) and never return addresses, phone numbers or emails.
+  - Order lookups must use the same ownership rules as `canAccessOrder`.
+  - Store policies it may quote live in `store-info.ts`. A `null` field means "not published", and Krama must then say it doesn't know.
+  - Gemini refuses request deadlines under 10 s.
+  - The whole reply has a ~25 s budget because Next's rewrite proxy cuts requests at 30 s.
+  - Tests use `setAssistantModelForTests()`.
+- **Checkout idempotency.** `POST /orders` needs an `Idempotency-Key` header (16–100 chars); the same key from the same buyer returns the same order (200, `replayed: true`).
+- **Expiry sweep.** `src/index.ts` runs `expireStalePayments()` every minute (not in tests; call it directly there).
 - **Next docs:** read `node_modules/next/dist/docs/` before changing Next APIs.
 - **Do not commit unless the user explicitly asks.**
 
@@ -270,6 +289,9 @@ npm run lint -w apps/web  # if you touched web code
 | Change auth/session | `apps/api/src/lib/sessions.ts`, `apps/api/src/modules/auth/routes.ts`, `apps/api/src/modules/auth/social-otp.ts`, `apps/web/src/proxy.ts` |
 | Change i18n/locale routing | `apps/web/src/lib/i18n.ts`, `apps/web/src/components/providers/LocaleProvider.tsx`, `apps/web/src/proxy.ts` |
 | Change AI product drafts | `apps/api/src/modules/ai/`, `apps/api/src/modules/admin/media.ts`, `apps/web/src/components/admin/` |
+| Change the Krama assistant | `apps/api/src/modules/assistant/`, `apps/api/src/lib/assistant-config.ts`, `apps/web/src/components/assistant/KramaAssistant.tsx`, `apps/web/src/lib/messages/assistant.ts` |
+| Change checkout / payments | `apps/api/src/modules/orders/routes.ts`, `apps/api/src/modules/payments/`, `apps/api/src/lib/payment-config.ts`, `apps/web/src/components/checkout/` |
+| Add a payment provider | Implement `PaymentProvider` (`apps/api/src/modules/payments/provider.ts`), register it in `service.ts`, extend `payment-config.ts`; see the steps in `bakong.ts` |
 | Change shop UI | `apps/web/src/app/shop/`, `apps/web/src/components/shop/` |
 | Change product page | `apps/web/src/app/product/[slug]/`, `apps/web/src/components/product/` |
 | Change home animations | `apps/web/src/components/rack/`, `fitting/`, `looks/`, `shoes/`, `home/` |
@@ -286,3 +308,59 @@ npm run lint -w apps/web  # if you touched web code
 5. Run typecheck, tests and web lint as applicable.
 6. Report verification results and any blockers.
 7. Do not commit, push, or open a PR unless explicitly asked.
+
+## 15. Production-readiness roadmap (recommended)
+
+KRAMA has a strong application foundation, but it is **not yet ready to process real customer payments**. The payment and order state model is in place (see P0.1 status below); no real provider is implemented yet, so production checkout stays closed until one is configured and tested.
+
+Build the following in priority order. Keep this list current as production capabilities are delivered.
+
+### P0 — required before a real customer launch
+
+1. **Status (2026-12-05): foundation delivered, provider pending.**
+   - **Delivered:**
+     - The `Payment` / `PaymentEvent` models, with orders created `PENDING` and stock reserved.
+     - Server-verified confirmation through `applyVerified()`, with amount and currency checks.
+     - De-duplicated events and guarded transitions.
+     - A checkout idempotency key.
+     - Stock released exactly once.
+     - Expiry (a 1-minute sweep plus a check on status reads) and late-payment flagging.
+     - Full refunds (`orders:refund`, through the provider or recorded manually).
+     - No manual "mark paid".
+     - Revenue limited to paid orders.
+     - Audit events `payment.*` and `order.refunded`.
+     - A dev/test-only demo provider with no card fields.
+     - `tests/payments.test.ts`.
+   - **Remaining:**
+     - Implement and sandbox-test a real adapter (Bakong KHQR steps are in `apps/api/src/modules/payments/bakong.ts`).
+     - Render the KHQR image in checkout.
+     - Partial refunds.
+     - Multi-currency (KHR).
+     - Payment emails.
+     - A reconciliation report against the provider's statements.
+     - A signed-webhook route if the chosen provider pushes events.
+   - **Rollback:** before any real payment exists, drop `PaymentEvent`, `Payment`, the `PaymentStatus` type and the new `Order` columns from migration `20261205090000_payments`. `REFUNDED` remains in the enum, unused.
+   **Original requirement — replace simulated payments with a real provider.** Use provider-hosted payment fields/redirects so raw card PAN and CVC never reach KRAMA. Create a `Payment` record with provider, provider payment ID, currency, amount, status, expiry and idempotency key. Create orders as `PENDING_PAYMENT`, then mark them paid only after a server-side, authenticated provider callback/webhook or verified payment-status response. Deduplicate callbacks, validate the expected amount/currency/order, retain the provider event ID, and implement refund/reconciliation paths. If the first market is Cambodia, evaluate [Bakong KHQR's official merchant integration](https://bakong.nbc.gov.kh/en/download/QR%20Payment%20Integration.pdf): generate one unique, expiring QR per order and verify its status from the server; do not trust a browser "payment succeeded" signal.
+2. **Make money, tax and fulfilment rules configurable.** Prices already use integer cents—keep that rule. Add an explicit `currency` to orders/payments, move the fixed tax and shipping thresholds out of source code, and support delivery zones, shipping methods, fulfilment status, carrier, tracking number and refund/return reasons. Preserve the applied rules as order snapshots.
+3. **Deploy safely and repeatably.** Add production Dockerfiles, a deployment configuration and a CI pipeline which installs from the lockfile, runs typecheck, API tests, web lint and production builds on every pull request. Run migrations as a controlled release step, not as an implicit application startup action. Add a rollback/runbook document.
+4. **Protect data and recover from failure.** Move uploads from local disk to private S3-compatible object storage plus a CDN, retaining the existing `Storage` interface. Schedule encrypted PostgreSQL backups, test restores regularly, define retention, and ensure uploaded assets are backed up or reproducible. Keep production secrets in the hosting provider's secret manager and rotate them without committing `.env` files.
+5. **Operate the service.** Keep `/api/health` as a lightweight liveness check and add a readiness check that verifies database connectivity. Add uptime checks, structured-log retention, error tracking, latency/error-rate monitoring and actionable alerts. Do not expose secrets, payment payloads or personal data in telemetry.
+
+### P1 — complete soon after launch
+
+1. **Customer operations.** Send transactional order, payment, shipment, cancellation and refund emails; provide an admin fulfilment workflow with notes and audit history. Publish support contact details, shipping times, return/refund policy, privacy policy, terms, and cookie choices appropriate to the markets served.
+2. **Inventory reliability.** Keep the current transactional stock decrement. Reservation expiry and exactly-once release for cancelled/expired payments are done (`stockReleasedAt`, expiry sweep). Still to add: low-stock alerts, stock-adjustment reasons/audit entries, and a periodic reconciliation report.
+3. **Discoverability and trust.** Add route metadata, canonical URLs, `robots.txt`, XML sitemap, product/category JSON-LD, social preview images and Search Console verification. Use real product photos, accurate size guides, availability, delivery expectations and clear returns information before investing in more visual effects.
+4. **Confidence through testing.** Keep the API integration suite and add browser end-to-end tests for guest checkout, account checkout, payment failure/expiry, cancellation/refund, admin permissions and the Khmer/English routing rules. Run an accessibility scan and keyboard/mobile walkthrough in CI; set Core Web Vitals budgets for image-heavy pages.
+
+### P2 — growth and convenience
+
+1. **Search and merchandising.** Add typo-tolerant search, synonym handling in Khmer and English, relevance controls, zero-result reports and product recommendations. Begin with PostgreSQL search only if the catalogue is small; introduce a managed search service when search quality or catalogue size demands it.
+2. **Commerce intelligence.** Track privacy-respecting funnel events (view, search, add-to-bag, checkout start, paid order), consent where required, and build a small operations dashboard for conversion, stock risk, refund rate and failed payments.
+3. **Service resilience.** Put slow work—image processing, mail, AI generation, payment reconciliation and notifications—on a durable job queue with retries, idempotency and a dead-letter path. Add rate limits specific to expensive endpoints and per-provider circuit breakers.
+
+### Suggested delivery sequence
+
+`payments + order state model` → `shipping/fulfilment + emails` → `object storage + backups + monitoring` → `CI/deployment` → `SEO, E2E and accessibility` → `search and growth features`.
+
+When implementing any item above, add the data migration, permission checks, audit events, API tests, operating documentation and an explicit rollback/cleanup plan in the same change.

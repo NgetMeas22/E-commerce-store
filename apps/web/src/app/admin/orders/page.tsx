@@ -2,15 +2,17 @@
 
 import { Suspense, useState } from 'react';
 import { toast } from 'sonner';
-import { CheckCircle2, PackageCheck, Truck, XCircle } from 'lucide-react';
-import { api, errorMessage } from '@/lib/api';
-import type { Order, OrderStatus } from '@/lib/types';
+import { AlertTriangle, PackageCheck, RotateCcw, Truck, XCircle } from 'lucide-react';
+import { api, ApiError, errorMessage } from '@/lib/api';
+import { can, type Order, type OrderStatus } from '@/lib/types';
 import type { AdminOrderList } from '@/lib/admin-types';
-import { formatPrice } from '@/lib/utils';
-import { StatusPill, statusLabel } from '@/components/account/StatusPill';
+import { cn, formatPrice } from '@/lib/utils';
+import { PAYMENT_KEYS, StatusPill, statusLabel } from '@/components/account/StatusPill';
+import { paymentMethodLabel } from '@/components/checkout/payment-label';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { ProductThumb } from '@/components/product/ProductMedia';
 import { Button } from '@/components/ui/Button';
-import { Drawer } from '@/components/ui/Overlay';
+import { Drawer, Modal } from '@/components/ui/Overlay';
 import { Skeleton } from '@/components/ui/Misc';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import type { TranslationKey } from '@/lib/i18n';
@@ -19,7 +21,18 @@ import {
   type Column,
 } from '@/components/admin/AdminKit';
 
-const STATUSES: OrderStatus[] = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED'];
+const STATUSES: OrderStatus[] = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'];
+const FULFILMENT: OrderStatus[] = ['PAID', 'SHIPPED', 'DELIVERED'];
+
+/**
+ * The moves staff can make by hand (the API enforces the same rules): an unpaid order can only be cancelled, paid
+ * orders move between paid, shipped and delivered, and nothing is ever marked paid by hand. Refunds have their own button.
+ */
+const choicesFor = (s: OrderStatus): OrderStatus[] => (s === 'PENDING' ? ['PENDING', 'CANCELLED'] : FULFILMENT.includes(s) ? FULFILMENT : [s]);
+
+/** A paid order, or a cancelled one whose money arrived late, can be refunded. */
+const refundable = (o: Order) => FULFILMENT.includes(o.status) || (o.status === 'CANCELLED' && o.payment.status === 'SUCCEEDED');
+const needsAttention = (o: Order) => !!o.payments?.some((p) => p.reviewReason);
 const DEFAULTS = { q: '', status: '', from: '', to: '', sort: 'created', dir: 'desc', page: '1', limit: '20' };
 
 export default function AdminOrdersPage() {
@@ -38,6 +51,8 @@ function AdminOrders() {
   const [open, setOpen] = useState<Order | null>(null);
   const [busy, setBusy] = useState<OrderStatus | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [refunding, setRefunding] = useState<Order | null>(null);
+  const canRefund = can(useAuth().user, 'orders:refund');
 
   const replace = (order: Order) => {
     setData((d) => (d ? { ...d, orders: d.orders.map((o) => (o.id === order.id ? order : o)) } : d));
@@ -58,8 +73,9 @@ function AdminOrders() {
   const bulk = async (status: OrderStatus) => {
     setBusy(status);
     try {
-      const r = await api<{ updated: number }>('/admin/orders/bulk', { method: 'POST', body: { ids: [...selected], status } });
-      toast.success(t('admin.orders.marked', { number: plural(t, r.updated, 'admin.count.ordersOne', 'admin.count.orders'), status: statusLabel(status, t).toLowerCase() }));
+      const r = await api<{ updated: number; skipped: { id: string; reason: string }[] }>('/admin/orders/bulk', { method: 'POST', body: { ids: [...selected], status } });
+      if (r.updated) toast.success(t('admin.orders.marked', { number: plural(t, r.updated, 'admin.count.ordersOne', 'admin.count.orders'), status: statusLabel(status, t).toLowerCase() }));
+      if (r.skipped.length) toast.warning(t('admin.orders.skipped', { count: r.skipped.length, reason: r.skipped[0]!.reason }));
       setSelected(new Set());
       setConfirmCancel(false);
       reload();
@@ -105,7 +121,18 @@ function AdminOrders() {
       ),
     },
     { key: 'total', header: t('total'), sort: 'total', className: 'tabular-nums', cell: (o) => formatPrice(o.totalCents) },
-    { key: 'payment', header: t('admin.word.payment'), className: 'text-stone whitespace-nowrap', cell: (o) => (o.payment.last4 ? `${o.payment.brand} •• ${o.payment.last4}` : '—') },
+    {
+      key: 'payment',
+      header: t('admin.word.payment'),
+      className: 'whitespace-nowrap',
+      cell: (o) => (
+        <span className="flex items-center gap-1.5 text-[13px]">
+          {needsAttention(o) && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-danger" aria-label={t('admin.orders.needsAttention')} />}
+          <span className="text-stone">{o.payment.status ? t(PAYMENT_KEYS[o.payment.status]) : paymentMethodLabel(o.payment, t)}</span>
+          {o.payment.testMode && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{t('cart.testMode')}</span>}
+        </span>
+      ),
+    },
     { key: 'status', header: t('admin.word.status'), cell: (o) => <StatusPill status={o.status} /> },
     {
       key: 'update',
@@ -114,11 +141,12 @@ function AdminOrders() {
         <select
           aria-label={t('admin.orders.updateStatusOf', { number: o.number })}
           value={o.status}
+          disabled={choicesFor(o.status).length < 2}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => setStatus(o, e.target.value as OrderStatus)}
-          className="h-9 rounded-full border border-ink/10 bg-white px-3 text-[13px] outline-none"
+          className="h-9 rounded-full border border-ink/10 bg-white px-3 text-[13px] outline-none disabled:opacity-50"
         >
-          {STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s, t)}</option>)}
+          {choicesFor(o.status).map((s) => <option key={s} value={s}>{statusLabel(s, t)}</option>)}
         </select>
       ),
     },
@@ -165,9 +193,6 @@ function AdminOrders() {
       <Pager pagination={data?.pagination} onPage={(page) => set({ page: String(page) })} onLimit={(limit) => set({ limit: String(limit) })} />
 
       <BulkBar count={selected.size} onClear={() => setSelected(new Set())}>
-        <Button size="sm" variant="ghost" loading={busy === 'PAID'} onClick={() => bulk('PAID')}>
-          <CheckCircle2 className="h-4 w-4" /> {t('confirm')}
-        </Button>
         <Button size="sm" variant="ghost" loading={busy === 'SHIPPED'} onClick={() => bulk('SHIPPED')}>
           <Truck className="h-4 w-4" /> {t('admin.orders.ship')}
         </Button>
@@ -190,7 +215,8 @@ function AdminOrders() {
         onClose={() => setConfirmCancel(false)}
       />
 
-      <OrderDrawer order={open} onClose={() => setOpen(null)} onStatus={setStatus} />
+      <OrderDrawer order={open} onClose={() => setOpen(null)} onStatus={setStatus} onRefund={canRefund ? setRefunding : undefined} />
+      <RefundDialog order={refunding} onClose={() => setRefunding(null)} onDone={(o) => { replace(o); setRefunding(null); }} />
     </div>
   );
 }
@@ -201,8 +227,9 @@ const SUMS: { key: TranslationKey; field: 'subtotalCents' | 'shippingCents' | 't
   { key: 'admin.orders.tax', field: 'taxCents' },
 ];
 
-function OrderDrawer({ order, onClose, onStatus }: { order: Order | null; onClose: () => void; onStatus: (o: Order, s: OrderStatus) => void }) {
+function OrderDrawer({ order, onClose, onStatus, onRefund }: { order: Order | null; onClose: () => void; onStatus: (o: Order, s: OrderStatus) => void; onRefund?: (o: Order) => void }) {
   const { t, locale } = useLocale();
+  const when = (d: string) => new Date(d).toLocaleString(dateLocale(locale), { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <Drawer
       open={!!order}
@@ -213,8 +240,8 @@ function OrderDrawer({ order, onClose, onStatus }: { order: Order | null; onClos
           <div className="flex flex-wrap gap-2">
             {order.status === 'PAID' && <Button className="flex-1" onClick={() => onStatus(order, 'SHIPPED')}><Truck className="h-4 w-4" /> {t('admin.orders.markShipped')}</Button>}
             {order.status === 'SHIPPED' && <Button className="flex-1" onClick={() => onStatus(order, 'DELIVERED')}><PackageCheck className="h-4 w-4" /> {t('admin.orders.markDelivered')}</Button>}
-            {order.status === 'PENDING' && <Button className="flex-1" onClick={() => onStatus(order, 'PAID')}><CheckCircle2 className="h-4 w-4" /> {t('confirm')}</Button>}
-            {['PENDING', 'PAID'].includes(order.status) && <Button variant="outline" onClick={() => onStatus(order, 'CANCELLED')}>{t('admin.orders.cancelOrder')}</Button>}
+            {order.status === 'PENDING' && <Button variant="outline" className="flex-1" onClick={() => onStatus(order, 'CANCELLED')}><XCircle className="h-4 w-4" /> {t('admin.orders.cancelOrder')}</Button>}
+            {onRefund && refundable(order) && <Button variant="outline" onClick={() => onRefund(order)}><RotateCcw className="h-4 w-4" /> {t('admin.orders.refund')}</Button>}
           </div>
         )
       }
@@ -256,11 +283,111 @@ function OrderDrawer({ order, onClose, onStatus }: { order: Order | null; onClos
               <p className="eyebrow mb-1.5 text-stone">{t('admin.word.customer')}</p>
               <p className="break-all">{order.email}</p>
               <p className="mt-3 eyebrow mb-1.5 text-stone">{t('admin.word.payment')}</p>
-              <p>{order.payment.last4 ? `${order.payment.brand} •• ${order.payment.last4}` : '—'}</p>
+              <p>{paymentMethodLabel(order.payment, t)}</p>
             </div>
+          </div>
+          {order.status === 'PENDING' && <p className="rounded-2xl bg-amber-50 px-4 py-3 text-[13px] text-amber-900">{t('admin.orders.paidByProvider')}</p>}
+          <div>
+            <p className="eyebrow mb-2 text-stone">{t('admin.orders.attempts')}</p>
+            {order.payments?.length ? (
+              <ul className="space-y-2">
+                {order.payments.map((p) => (
+                  <li key={p.id} className={cn('rounded-2xl bg-white/70 p-3 text-[13px]', p.reviewReason && 'ring-2 ring-danger/40')}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium">
+                        {p.provider}
+                        {p.testMode && <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{t('admin.orders.testPayment')}</span>}
+                      </span>
+                      <span className="tabular-nums">{formatPrice(p.amountCents)} · {t(PAYMENT_KEYS[p.status])}</span>
+                    </div>
+                    <p className="mt-1 text-[12px] text-stone">
+                      {when(p.createdAt ?? p.expiresAt)}
+                      {p.paidAt && <> · {t('account.paySucceeded')} {when(p.paidAt)}</>}
+                      {p.refundedAt && <> · {t('account.payRefunded')} {when(p.refundedAt)}{p.refundReference ? ` (${p.refundReference})` : ''}</>}
+                    </p>
+                    {p.failureMessage && p.status !== 'SUCCEEDED' && <p className="mt-1 text-[12px] text-stone">{p.failureMessage}</p>}
+                    {p.refundReason && <p className="mt-1 text-[12px] text-stone">“{p.refundReason}”</p>}
+                    {p.reviewReason && (
+                      <p className="mt-2 flex items-start gap-1.5 text-[12px] font-medium text-danger">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {p.reviewReason}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[13px] text-stone">{t('admin.orders.legacyPayment')}</p>
+            )}
           </div>
         </div>
       )}
     </Drawer>
+  );
+}
+
+/** Full refund with a reason. Providers without automatic refunds need the "already refunded outside KRAMA" box. */
+function RefundDialog({ order, onClose, onDone }: { order: Order | null; onClose: () => void; onDone: (o: Order) => void }) {
+  const { t } = useLocale();
+  const [reason, setReason] = useState('');
+  const [manual, setManual] = useState(false);
+  const [manualNeeded, setManualNeeded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const close = () => {
+    setReason('');
+    setManual(false);
+    setManualNeeded(false);
+    setError(null);
+    onClose();
+  };
+
+  const submit = async () => {
+    if (!order) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await api<{ order: Order }>(`/admin/orders/${order.id}/refund`, { method: 'POST', body: { reason, manual } });
+      toast.success(t('admin.orders.refundedToast', { number: order.number }));
+      onDone(r.order);
+      close();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'REFUND_MANUAL_REQUIRED') setManualNeeded(true);
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open={!!order} onClose={close} label={t('admin.orders.refund')} className="max-w-md p-6 sm:p-7">
+      {order && (
+        <>
+          <h3 className="pr-10 text-xl font-semibold tracking-tight">{t('admin.orders.refundTitle', { number: order.number })}</h3>
+          <p className="mt-2 text-[14px] text-stone">{t('admin.orders.refundBody', { amount: formatPrice(order.totalCents) })}</p>
+          <label className="mt-5 block text-[13px] font-medium" htmlFor="refund-reason">{t('admin.orders.refundReason')}</label>
+          <textarea
+            id="refund-reason"
+            rows={3}
+            maxLength={300}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className="mt-1.5 w-full rounded-2xl border border-ink/10 bg-white/80 px-3 py-2 text-[14px] outline-none focus:border-ink/40"
+          />
+          {manualNeeded && <p className="mt-3 rounded-2xl bg-amber-50 px-3 py-2 text-[12px] text-amber-900">{t('admin.orders.refundManualHint')}</p>}
+          <label className="mt-3 flex items-start gap-2 text-[13px]">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-ink" checked={manual} onChange={(e) => setManual(e.target.checked)} />
+            {t('admin.orders.refundManual')}
+          </label>
+          {error && <p role="alert" className="mt-3 rounded-2xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{error}</p>}
+          <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row">
+            <Button variant="outline" onClick={close} className="sm:flex-1">{t('cancel')}</Button>
+            <Button variant="danger" onClick={submit} loading={saving} disabled={reason.trim().length < 3} className="sm:flex-1">
+              <RotateCcw className="h-4 w-4" /> {t('admin.orders.refundConfirm', { amount: formatPrice(order.totalCents) })}
+            </Button>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }

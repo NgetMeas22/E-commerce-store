@@ -34,6 +34,12 @@ export const AUDIT_ACTIONS = [
   'inventory.stock_changed',
   'order.status_changed',
   'order.cancelled_by_customer',
+  'order.refunded',
+  'payment.succeeded',
+  'payment.failed',
+  'payment.expired',
+  'payment.cancelled',
+  'payment.review_needed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

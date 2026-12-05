@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { expect } from 'vitest';
 import request from 'supertest';
 import { generateSync } from 'otplib';
@@ -48,3 +49,24 @@ export async function mailTo(address: string, subject: RegExp) {
 }
 
 export const tokenFrom = (text: string) => /token=([\w-]+)/.exec(text)?.[1] ?? '';
+
+/** Anything that can POST like supertest (an agent or `request(app)`). */
+type Poster = { post(url: string): request.Test };
+
+/** A fresh checkout safety key (what the web app sends as `Idempotency-Key`). */
+export const checkoutKey = () => crypto.randomUUID();
+
+/**
+ * Place an order, then (unless `pay: false`) pay it with the demo provider: the two steps the old one-call checkout did.
+ * Returns the order as the API answers after the last step.
+ */
+export async function placeOrder(client: Poster, body: Record<string, unknown>, { pay = true, key = checkoutKey() } = {}) {
+  const placed = await client.post('/api/orders').set('Idempotency-Key', key).send(body);
+  expect(placed.status).toBe(201);
+  expect(placed.body.order.status).toBe('PENDING');
+  if (!pay) return { order: placed.body.order, payment: placed.body.payment, placed };
+  const paid = await client.post(`/api/payments/${placed.body.payment.id}/demo`).send({ outcome: 'succeed', token: placed.body.order.accessToken });
+  expect(paid.status).toBe(200);
+  expect(paid.body.order.status).toBe('PAID');
+  return { order: paid.body.order, payment: paid.body.payment, placed };
+}

@@ -2,11 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
-import { browser, signedIn as register, STRONG_PASSWORD, uniqueEmail } from './helpers.js';
+import { browser, checkoutKey, placeOrder, signedIn as register, STRONG_PASSWORD, uniqueEmail } from './helpers.js';
 
 const app = createApp();
 const shipping = { fullName: 'Test Buyer', line1: '1 Test Street', city: 'Bangkok', postalCode: '10110', country: 'Thailand' };
-const card = { number: '4242 4242 4242 4242', expiry: '12/30', cvc: '123', name: 'Test Buyer' };
 
 const signedIn = (email = uniqueEmail()) => register(app, email);
 
@@ -153,53 +152,61 @@ describe('wishlist', () => {
 });
 
 describe('checkout & orders', () => {
-  it('places an order from the server bag, decrements stock and clears the bag', async () => {
+  it('reserves stock for an order, keeps the bag until payment, then clears it once paid', async () => {
     const agent = await signedIn();
     const v = await inStockVariant(3);
     await agent.post('/api/cart/items').send({ variantId: v.id, quantity: 2 });
-    const res = await agent.post('/api/orders').send({ email: 'buyer@test.dev', shipping, payment: card, saveAddress: true });
-    expect(res.status).toBe(201);
-    expect(res.body.order).toMatchObject({ status: 'PAID', payment: { brand: 'Visa', last4: '4242' } });
-    expect(res.body.order.items[0].quantity).toBe(2);
-    const after = await prisma.productVariant.findUniqueOrThrow({ where: { id: v.id } });
-    expect(after.stock).toBe(v.stock - 2);
+    const { order: pending, payment } = await placeOrder(agent, { email: 'buyer@test.dev', shipping, saveAddress: true }, { pay: false });
+    expect(pending).toMatchObject({ status: 'PENDING', currency: 'USD', payment: { status: 'PENDING', provider: 'demo', testMode: true } });
+    expect(payment).toMatchObject({ status: 'PENDING', amountCents: pending.totalCents, instructions: { type: 'demo' } });
+    expect(pending.items[0].quantity).toBe(2);
+    // Stock is reserved straight away; the bag stays until the payment is confirmed.
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: v.id } })).stock).toBe(v.stock - 2);
+    expect((await agent.get('/api/cart')).body.items).toHaveLength(1);
+
+    const paid = await agent.post(`/api/payments/${payment.id}/demo`).send({ outcome: 'succeed' });
+    expect(paid.body.order).toMatchObject({ status: 'PAID', payment: { status: 'SUCCEEDED' } });
+    expect(paid.body.order.paidAt).toBeTruthy();
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: v.id } })).stock).toBe(v.stock - 2);
     expect((await agent.get('/api/cart')).body.items).toHaveLength(0);
     expect((await agent.get('/api/addresses')).body.addresses).toHaveLength(1);
     expect((await agent.get('/api/orders')).body.orders).toHaveLength(1);
 
-    const cancel = await agent.post(`/api/orders/${res.body.order.number}/cancel`);
-    expect(cancel.body.order.status).toBe('CANCELLED');
-    const restocked = await prisma.productVariant.findUniqueOrThrow({ where: { id: v.id } });
-    expect(restocked.stock).toBe(v.stock);
+    // Cancelling a paid order refunds it through the provider and restocks.
+    const cancel = await agent.post(`/api/orders/${pending.number}/cancel`);
+    expect(cancel.body.order).toMatchObject({ status: 'CANCELLED', payment: { status: 'REFUNDED' } });
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: v.id } })).stock).toBe(v.stock);
   });
 
   it('supports guest checkout with a private access token', async () => {
     const v = await inStockVariant();
-    const res = await request(app)
-      .post('/api/orders')
-      .send({ email: 'guest@test.dev', shipping, payment: card, items: [{ variantId: v.id, quantity: 1 }] });
-    expect(res.status).toBe(201);
-    const { number, accessToken } = res.body.order;
+    const { order, payment } = await placeOrder(request(app), { email: 'guest@test.dev', shipping, items: [{ variantId: v.id, quantity: 1 }] });
+    const { number, accessToken } = order;
     expect((await request(app).get(`/api/orders/${number}`)).status).toBe(404);
     expect((await request(app).get(`/api/orders/${number}?token=${accessToken}`)).status).toBe(200);
     expect((await request(app).get(`/api/orders/${number}?token=${'0'.repeat(48)}`)).status).toBe(404);
+    expect((await request(app).get(`/api/payments/${payment.id}`)).status).toBe(404);
+    expect((await request(app).get(`/api/payments/${payment.id}?token=${accessToken}`)).body.payment.status).toBe('SUCCEEDED');
   });
 
-  it('rejects declined and invalid cards and empty bags', async () => {
+  it('never accepts card details, needs a checkout key and refuses empty bags', async () => {
     const v = await inStockVariant();
     const items = [{ variantId: v.id, quantity: 1 }];
-    const declined = await request(app).post('/api/orders').send({ email: 'g@test.dev', shipping, items, payment: { ...card, number: '4000 0000 0000 0002' } });
-    expect(declined.status).toBe(402);
-    const invalid = await request(app).post('/api/orders').send({ email: 'g@test.dev', shipping, items, payment: { ...card, number: '4242 4242 4242 4241' } });
-    expect(invalid.status).toBe(400);
-    expect(invalid.body.error.details.fields).toHaveProperty(['payment.number']);
-    const empty = await request(app).post('/api/orders').send({ email: 'g@test.dev', shipping, items: [], payment: card });
+    const card = { number: '4242 4242 4242 4242', expiry: '12/30', cvc: '123', name: 'Test Buyer' };
+    const withCard = await request(app).post('/api/orders').set('Idempotency-Key', checkoutKey()).send({ email: 'g@test.dev', shipping, items, payment: card });
+    expect(withCard.status).toBe(400);
+    expect(withCard.body.error.code).toBe('CARD_DETAILS_REJECTED');
+    const noKey = await request(app).post('/api/orders').send({ email: 'g@test.dev', shipping, items });
+    expect(noKey.status).toBe(400);
+    expect(noKey.body.error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const empty = await request(app).post('/api/orders').set('Idempotency-Key', checkoutKey()).send({ email: 'g@test.dev', shipping, items: [] });
     expect(empty.status).toBe(400);
+    expect((await prisma.productVariant.findUniqueOrThrow({ where: { id: v.id } })).stock).toBe(v.stock);
   });
 
   it('refuses to oversell', async () => {
     const v = await prisma.productVariant.findFirstOrThrow({ where: { stock: 2 } });
-    const res = await request(app).post('/api/orders').send({ email: 'g@test.dev', shipping, payment: card, items: [{ variantId: v.id, quantity: 3 }] });
+    const res = await request(app).post('/api/orders').set('Idempotency-Key', checkoutKey()).send({ email: 'g@test.dev', shipping, items: [{ variantId: v.id, quantity: 3 }] });
     expect(res.status).toBe(409);
   });
 });
@@ -238,7 +245,7 @@ describe('admin', () => {
     expect((await admin.delete(`/api/admin/products/${id}`)).body.deleted).toBe(true);
   });
 
-  it('updates order status and restocks on cancel', async () => {
+  it('moves paid orders through fulfilment and validates the status', async () => {
     const order = await prisma.order.findFirstOrThrow({ where: { status: 'PAID' }, include: { items: true } });
     const shipped = await admin.patch(`/api/admin/orders/${order.id}`).send({ status: 'SHIPPED' });
     expect(shipped.body.order.status).toBe('SHIPPED');

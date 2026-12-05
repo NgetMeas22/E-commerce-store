@@ -1,7 +1,7 @@
 'use client';
 
 import { translator, type Translate, type TranslationKey } from '@/lib/i18n';
-import type { OrderStatus } from '@/lib/types';
+import type { OrderStatus, PaymentStatus } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 
@@ -12,6 +12,7 @@ const STYLES: Record<OrderStatus, string> = {
   SHIPPED: 'bg-orange-100 text-orange-800',
   DELIVERED: 'bg-emerald-100 text-emerald-800',
   CANCELLED: 'bg-ink/10 text-ink/60',
+  REFUNDED: 'bg-violet-100 text-violet-800',
 };
 
 /** Translation key for each order status label. */
@@ -21,6 +22,7 @@ export const STATUS_KEYS: Record<OrderStatus, TranslationKey> = {
   SHIPPED: 'account.statusShipped',
   DELIVERED: 'account.statusDelivered',
   CANCELLED: 'account.statusCancelled',
+  REFUNDED: 'account.statusRefunded',
 };
 
 const english = translator('en');
@@ -46,3 +48,13 @@ export function useStatusLabel() {
   const t = useT();
   return (s: OrderStatus) => statusLabel(s, t);
 }
+
+/** Translation key for each payment status (customer and back office). */
+export const PAYMENT_KEYS: Record<PaymentStatus, TranslationKey> = {
+  PENDING: 'account.payPending',
+  SUCCEEDED: 'account.paySucceeded',
+  FAILED: 'account.payFailed',
+  EXPIRED: 'account.payExpired',
+  CANCELLED: 'account.payCancelled',
+  REFUNDED: 'account.payRefunded',
+};

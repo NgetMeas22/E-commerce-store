@@ -292,6 +292,8 @@ async function main() {
         paymentLast4: '4242',
         accessToken: crypto.randomBytes(24).toString('hex'),
         createdAt: new Date(Date.now() - (40 - i * 15) * 86400000),
+        // History from the old simulated checkout: paid at placement, no Payment row.
+        paidAt: new Date(Date.now() - (40 - i * 15) * 86400000),
         items: {
           create: lines.map(({ v, q }) => ({
             productId: v.productId,

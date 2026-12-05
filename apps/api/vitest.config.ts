@@ -25,6 +25,9 @@ export default defineConfig({
       ANTHROPIC_API_KEY: '',
       GEMINI_API_KEY: '',
       AI_PROVIDER: '',
+      // Checkout uses the simulated provider in tests, whatever apps/api/.env says.
+      PAYMENT_PROVIDER: 'demo',
+      PAYMENT_EXPIRY_MINUTES: '15',
       UPLOAD_DIR: path.join(os.tmpdir(), 'krama-test-uploads'),
     },
     globalSetup: './tests/global-setup.ts',

@@ -15,6 +15,8 @@ import { cartRouter } from './modules/cart/routes.js';
 import { wishlistRouter } from './modules/wishlist/routes.js';
 import { addressesRouter } from './modules/addresses/routes.js';
 import { ordersRouter } from './modules/orders/routes.js';
+import { paymentsRouter } from './modules/payments/routes.js';
+import { assistantRouter } from './modules/assistant/routes.js';
 import { adminRouter } from './modules/admin/routes.js';
 
 export function createApp() {
@@ -68,6 +70,8 @@ export function createApp() {
   api.use('/wishlist', wishlistRouter);
   api.use('/addresses', addressesRouter);
   api.use('/orders', ordersRouter);
+  api.use('/payments', paymentsRouter);
+  api.use('/assistant', assistantRouter);
   api.use('/admin', adminRouter);
   app.use('/api', api);
 

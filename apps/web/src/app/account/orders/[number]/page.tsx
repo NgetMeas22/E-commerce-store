@@ -11,7 +11,8 @@ import type { Order } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { ProductThumb } from '@/components/product/ProductMedia';
-import { StatusPill } from '@/components/account/StatusPill';
+import { PAYMENT_KEYS, StatusPill } from '@/components/account/StatusPill';
+import { paymentMethodLabel } from '@/components/checkout/payment-label';
 import { TotalsTable } from '@/components/cart/BagLine';
 import { countryName } from '@/components/checkout/countries';
 import { Button } from '@/components/ui/Button';
@@ -19,7 +20,7 @@ import { Modal } from '@/components/ui/Overlay';
 import { EmptyState, Skeleton } from '@/components/ui/Misc';
 
 const TIMELINE: TranslationKey[] = ['account.stagePlaced', 'account.stageConfirmed', 'account.stageShipped', 'account.stageDelivered'];
-const stageOf = (s: Order['status']) => ({ PENDING: 0, PAID: 1, SHIPPED: 2, DELIVERED: 3, CANCELLED: -1 })[s];
+const stageOf = (s: Order['status']) => ({ PENDING: 0, PAID: 1, SHIPPED: 2, DELIVERED: 3, CANCELLED: -1, REFUNDED: -1 })[s];
 
 export default function OrderDetailPage({ params }: { params: Promise<{ number: string }> }) {
   const { number } = use(params);
@@ -38,9 +39,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ number: 
   const cancel = async () => {
     setCancelling(true);
     try {
+      const wasPaid = order?.status !== 'PENDING';
       const r = await api<{ order: Order }>(`/orders/${number}/cancel`, { method: 'POST' });
       setOrder(r.order);
-      toast.success(t('account.orderCancelled'));
+      toast.success(t(wasPaid ? 'account.orderCancelled' : 'account.orderCancelledUnpaid'));
       setConfirm(false);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -88,8 +90,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ number: 
             ))}
           </ol>
         ) : (
-          <p className="mt-6 rounded-2xl bg-ink/5 px-4 py-3 text-[13px]">{t('account.cancelledNote')}</p>
+          <p className="mt-6 rounded-2xl bg-ink/5 px-4 py-3 text-[13px]">{t(order.status === 'REFUNDED' ? 'account.refundedNote' : 'account.cancelledNote')}</p>
         )}
+        {order.status === 'PENDING' && <p className="mt-6 rounded-2xl bg-amber-50 px-4 py-3 text-[13px] text-amber-900">{t('account.awaitingNote')}</p>}
 
         <ul className="mt-8 divide-y divide-ink/5">
           {order.items.map((i) => (
@@ -120,7 +123,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ number: 
             <br />
             {order.shipping.city} {order.shipping.postalCode}, {countryName(t, order.shipping.country)}
             <p className="eyebrow mb-2 mt-5 text-stone">{t('cart.payment')}</p>
-            {order.payment.brand} ···· {order.payment.last4}
+            {order.payment.status === 'PENDING' ? t('account.noPaymentYet') : paymentMethodLabel(order.payment, t)}
+            {order.payment.status && order.payment.status !== 'PENDING' && <span className="text-stone"> · {t(PAYMENT_KEYS[order.payment.status])}</span>}
           </div>
           <TotalsTable totals={order} />
         </div>
@@ -136,7 +140,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ number: 
 
       <Modal open={confirm} onClose={() => setConfirm(false)} label={t('account.cancelOrder')} className="max-w-md p-6 sm:p-7">
         <h3 className="pr-10 text-xl font-semibold tracking-tight">{t('account.cancelTitle', { number: order.number })}</h3>
-        <p className="mt-2 text-[14px] text-stone">{t('account.cancelBody', { amount: formatPrice(order.totalCents), brand: order.payment.brand ?? t('cart.card') })}</p>
+        <p className="mt-2 text-[14px] text-stone">
+          {order.status === 'PENDING' ? t('account.cancelBodyUnpaid') : t('account.cancelBody', { amount: formatPrice(order.totalCents), brand: paymentMethodLabel(order.payment, t) })}
+        </p>
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row">
           <Button variant="outline" onClick={() => setConfirm(false)} className="sm:flex-1">
             {t('account.keepOrder')}

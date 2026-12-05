@@ -168,8 +168,13 @@ let lastGood: { model: string; until: number } | null = null;
 
 /** Models in the order to try now. Exported for tests. */
 export function geminiModelOrder(now = Date.now()) {
+  return geminiModelOrderFrom(config.ai.model, now);
+}
+
+/** The same order, starting from another preferred model (the Krama assistant has its own setting). */
+export function geminiModelOrderFrom(preferred: string, now = Date.now()) {
   const sticky = lastGood && lastGood.until > now ? lastGood.model : null;
-  const all = [...new Set([sticky, config.ai.model, ...GEMINI_FALLBACKS].filter((m): m is string => !!m))];
+  const all = [...new Set([sticky, preferred, ...GEMINI_FALLBACKS].filter((m): m is string => !!m && !m.startsWith('claude')))];
   const ready = all.filter((m) => (coolingUntil.get(m) ?? 0) <= now);
   // Everything cooling down: try them all anyway rather than fail without asking.
   return ready.length ? ready : all;

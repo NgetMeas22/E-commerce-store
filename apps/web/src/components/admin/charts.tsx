@@ -35,6 +35,7 @@ export const STATUS_VIZ = {
   SHIPPED: { color: '#eb6834', text: '#ffffff' },
   DELIVERED: { color: '#1baf7a', text: '#121212' },
   CANCELLED: { color: '#cfcac1', text: '#121212' },
+  REFUNDED: { color: '#8b6fd6', text: '#ffffff' },
 } as const;
 
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;

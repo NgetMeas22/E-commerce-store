@@ -12,6 +12,7 @@ export const PERMISSIONS = [
   'inventory:write', // change stock levels
   'orders:read',
   'orders:manage', // change order status
+  'orders:refund', // send money back (full refunds)
   'users:read',
   'users:manage',
   'roles:manage', // change anyone's role
@@ -22,7 +23,7 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number];
 
 const STAFF: Permission[] = ['admin:access', 'products:read', 'inventory:write', 'orders:read', 'orders:manage'];
-const ADMIN: Permission[] = [...STAFF, 'reports:view', 'products:write', 'users:read', 'users:manage', 'settings:manage', 'audit:view'];
+const ADMIN: Permission[] = [...STAFF, 'reports:view', 'products:write', 'orders:refund', 'users:read', 'users:manage', 'settings:manage', 'audit:view'];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   CUSTOMER: [],

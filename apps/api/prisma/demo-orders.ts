@@ -90,6 +90,9 @@ export async function addDemoOrders(prisma: PrismaClient, opts: { days?: number;
           paymentLast4: String(1000 + Math.floor(rand() * 9000)),
           accessToken: crypto.randomBytes(24).toString('hex'),
           createdAt: new Date(date.getTime() - rand() * 86400_000 * 0.9),
+          // Demo history never took stock, so a cancelled or later-cancelled demo order must not add stock back.
+          paidAt: status === 'PENDING' || status === 'CANCELLED' ? null : date,
+          stockReleasedAt: new Date(),
           items: {
             create: lines.map(({ v, q }) => ({
               productId: v.productId,

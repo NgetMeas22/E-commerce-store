@@ -20,12 +20,25 @@ enum AuthTokenType {
   PASSWORD_RESET
 }
 
+/// PENDING = placed, stock reserved, waiting for the payment provider to confirm payment.
+/// PAID only follows a payment the server verified with the provider. REFUNDED = refunded after shipping.
 enum OrderStatus {
   PENDING
   PAID
   SHIPPED
   DELIVERED
   CANCELLED
+  REFUNDED
+}
+
+/// One payment attempt for an order, as reported by the payment provider (never by the browser).
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  EXPIRED
+  CANCELLED
+  REFUNDED
 }
 
 /// Where a piece sits on the "Try the look" figure.
@@ -264,7 +277,9 @@ model Order {
   number        String      @unique
   userId        String?
   email         String
-  status        OrderStatus @default(PAID)
+  status        OrderStatus @default(PENDING)
+  /// ISO 4217 code the totals are in.
+  currency      String      @default("USD")
   subtotalCents Int
   shippingCents Int
   taxCents      Int
@@ -280,10 +295,17 @@ model Order {
   paymentBrand  String?
   paymentLast4  String?
   accessToken   String      @unique
+  /// Hash of the checkout's idempotency key: retrying the same checkout returns this order instead of a second one.
+  checkoutKey   String?     @unique
+  /// When a verified payment made this order PAID.
+  paidAt        DateTime?
+  /// Set once when reserved stock goes back on the shelf (cancel, failed/expired payment, refund before shipping).
+  stockReleasedAt DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   user          User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
   items         OrderItem[]
+  payments      Payment[]
 
   @@index([userId])
   @@index([status, createdAt])
@@ -359,6 +381,63 @@ model BackupCode {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// A payment attempt. Amount and currency are fixed when it is created and checked against what the provider reports.
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String
+  /// "demo" (development/test only) or a real provider such as "bakong".
+  provider        String
+  /// The provider's id for this payment (e.g. a KHQR md5); unique per provider.
+  providerRef     String?
+  /// Test-mode payment: no real money moved.
+  testMode        Boolean       @default(false)
+  status          PaymentStatus @default(PENDING)
+  amountCents     Int
+  currency        String
+  /// Unique per attempt, sent to providers that support idempotent requests.
+  idempotencyKey  String        @unique
+  /// What the customer needs next (QR string, redirect URL…). Never card numbers.
+  instructions    Json?
+  /// Provider state that isn't shown to customers (the demo provider keeps its simulated outcome here).
+  providerData    Json?
+  method          String?
+  brand           String?
+  last4           String?
+  failureCode     String?
+  failureMessage  String?
+  /// Set when a person must look at it, e.g. money arrived after the order was cancelled.
+  reviewReason    String?
+  refundReason    String?
+  refundReference String?
+  expiresAt       DateTime
+  paidAt          DateTime?
+  refundedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events          PaymentEvent[]
+
+  @@unique([provider, providerRef])
+  @@index([orderId])
+  @@index([status, expiresAt])
+}
+
+/// Every provider confirmation, kept once: a repeated callback or status check with the same event id is ignored.
+model PaymentEvent {
+  id        String   @id @default(cuid())
+  paymentId String
+  provider  String
+  eventId   String
+  type      String
+  /// Sanitised summary (amount, currency, status). Never card numbers or secrets.
+  data      Json?
+  createdAt DateTime @default(now())
+  payment   Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, eventId])
+  @@index([paymentId])
 }
 
 /// Who did what, when and from where. Written by the API; read in Admin → Audit log.

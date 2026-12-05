@@ -100,13 +100,14 @@ The sign-in page has one-click buttons that fill these in. Older databases can g
 
 In development, emails (verification links, password-reset links) are printed in the API terminal instead of being sent. Set `SMTP_URL` to send real email.
 
-### Test cards (payments are simulated; no card data is stored)
+### Test payments (development only)
 
-| Card | Result |
-|---|---|
-| `4242 4242 4242 4242`, any future expiry, any CVC | Succeeds |
-| `4000 0000 0000 0002` | Declined (shows the decline flow) |
-| Any number that fails the Luhn check | Inline validation error |
+**KRAMA does not take real payments yet.** In development and tests, checkout uses a **demo payment provider**. It never asks for card details and no money moves. After *Place order*, the checkout shows **Simulate a successful payment** and **Simulate a declined payment**, plus a countdown.
+
+- Success: the order becomes paid and the bag is emptied.
+- Decline, cancel or time running out (15 minutes): the order is cancelled, the reserved stock goes back, and the bag stays as it was.
+
+The demo provider is refused when `NODE_ENV=production`. See [Payments](#payments) for how it works and what a real provider still needs.
 
 ---
 
@@ -140,7 +141,22 @@ In development, emails (verification links, password-reset links) are printed in
 - **Search:** a ⌘K or `/` command palette with live suggestions and keyboard navigation.
 - **Bag:** a drawer and a full page, quantity steppers, a free-shipping meter, rolling totals, and "In bag" badges on product cards.
 - **Wishlist:** a heart with a burst animation. Guests keep it in localStorage and it merges into the account on sign-in.
-- **Checkout:** guest checkout is the default path. Three animated steps (shipping → payment → review), saved addresses, card brand detection and formatting, and decline handling. The confirmation page draws an animated checkmark.
+- **Checkout:** guest checkout is the default path. It has three animated steps (shipping → payment method → review) and saved addresses. After *Place order* comes a payment step: the order is reserved and waits for the payment provider, with a countdown. Decline, expiry and cancel all keep the bag. No card details are ever asked for. The confirmation page draws an animated checkmark only for paid orders; otherwise it shows *Waiting for your payment* or *This order wasn't paid*.
+
+**Krama, the shopping assistant:** a chat button on every store page (not in checkout, sign-in or the back office). Krama answers in Khmer or English, following the language of each message, and runs on Google Gemini. It can:
+- search the catalogue (it turns Khmer requests into English search words) and show product cards with *View* and *Add to bag*, including the fly-to-bag animation;
+- give size help from real stock;
+- suggest outfits from *Try the look*;
+- track orders: signed-in customers see their own; guests need the order number **and** checkout email;
+- answer store questions from facts taken from the configuration (shipping, tax, payment, cancelling).
+
+What it does *not* do:
+- Change orders, the bag or accounts. It is read-only.
+- Ask for card numbers.
+- Invent policies. Returns, delivery times and contact details stay "not published" until you fill them in `apps/api/src/modules/assistant/store-info.ts`.
+- Store conversations. The browser tab keeps them, and the API logs only which tools were used and how long a reply took.
+
+Krama is rate-limited (12 messages a minute, 300 a day per visitor) and shows a *Talk to a person* link when `SUPPORT_CONTACT_URL` or `SUPPORT_EMAIL` is set.
 
 **Alerts:** signing out asks for confirmation first and then says goodbye; adding to the bag offers *View bag*, removing offers *Undo*, saving to the wishlist offers *View*; you get a notice if your session ends on another device, and when the connection drops or comes back.
 
@@ -154,7 +170,7 @@ In development, emails (verification links, password-reset links) are printed in
   - **Price guide:** the Pricing card shows the price range and median of similar items in your store, with a *Use $88* shortcut. It's a guide only.
   - **While it works:** a scanner runs over the photo with a step-by-step checklist. Afterwards, chips list what was filled, the filled fields glow briefly, and *Regenerate* tries again. Busy Gemini models are skipped for a few minutes and the last model that answered is tried first, so drafts stay quick.
 - **Products:** a data table with search (name or SKU), category and stock filters, Active / Archived tabs with counts, sortable columns (name, price, stock, updated), pagination and bulk actions (activate, archive, feature, delete). The editor has drag-to-reorder photos, per-colour photo tags, a live preview, and a "set all stock to…" shortcut.
-- **Orders:** status tabs with counts, search by number, email or name, a date range, sort by date or total, inline status changes, bulk status updates and an order detail drawer. Cancelling restocks automatically.
+- **Orders:** status tabs with counts, search by number, email or name, a date range, sort by date or total, inline status changes, bulk status updates and an order detail drawer listing every payment attempt. Staff can only make allowed moves: an unpaid order can only be cancelled (its stock goes back once), and paid orders move between paid, shipped and delivered. **Nobody can mark an order paid by hand.** Admins have a *Refund* button with a reason; a provider without automatic refunds records a refund made outside KRAMA. Payments that need a person, such as money that arrived after an order was cancelled, are flagged.
 - **Customers:** search, a role filter, sorting by orders, total spent or last order, and a profile page with stats, addresses and order history.
 - **Inventory:** every colour and size with its photo and SKU. Edit stock inline (Enter saves), filter by sold out / low / in stock, and bulk set or adjust stock.
 
@@ -164,7 +180,7 @@ Every table keeps its filters, sort and page in the URL, so views can be shared 
 
 **Background removal:** new photos get their background removed automatically, so a shirt shot on a white or grey backdrop floats on the store like the drawn art. There's a switch to turn this off. Every photo tile also has *Remove BG* / *Original*, and *Remove all backgrounds* converts existing products. It runs an open-source segmentation model (IS-Net, Apache-2.0, the model rembg uses) on the API server through onnxruntime: no API key, no per-photo cost, and the product's pixels are never redrawn. The model downloads once into `apps/api/models/`. A 5 MB model comes first and works within seconds, then the 180 MB high-quality one follows in the background; downloads resume after interruptions and are checksum-verified. `npm run models -w apps/api` fetches them ahead of time, `BG_REMOVAL=off` turns the feature off, and `BG_MODEL` picks the everyday model. When the backdrop is plain (a studio sweep, a wall, paper), the backdrop colour is traced in from the photo's edges, and anything it can't reach near the model's outline counts as product. That repairs patches a model tears out of plaid or checks, and leaves out badges or props beside the product. *Redo* on a cut-out re-runs it from the kept original with BiRefNet (MIT, ~225 MB, downloaded in the background), the strongest model on busy patterns, as a second opinion. Each photo takes about 2 s on a laptop CPU, and the result is cropped to the product with even padding, with edge colours cleaned so there's no white halo on dark pages. Each order line keeps a snapshot of the photo it was bought with.
 
-**Backend guarantees:** prices are always recomputed on the server. Stock is decremented atomically in a transaction, so overselling isn't possible. Orders keep snapshots of line items, so history survives product edits. Guests view their orders through a secret access token, and only the card brand and last 4 digits are stored.
+**Backend guarantees:** prices are always recomputed on the server. Stock is reserved atomically in a transaction, so overselling isn't possible, and it is released **at most once** per order. Orders become paid only after the server verifies the payment with the provider. A repeated checkout (same safety key) returns the same order instead of a second one, and repeated or simultaneous payment confirmations change nothing the second time. Orders keep snapshots of line items, so history survives product edits. Guests view their orders through a secret access token. No card numbers reach KRAMA.
 
 ---
 
@@ -178,8 +194,10 @@ Every table keeps its filters, sort and page in the URL, so views can be shared 
 | Bag | `GET /cart` · `POST /cart/items` · `PATCH /cart/items/:id` · `DELETE /cart/items/:id` · `DELETE /cart` · `POST /cart/merge` · `POST /cart/resolve` (guest pricing) |
 | Wishlist | `GET /wishlist` · `POST /wishlist` · `DELETE /wishlist/:productId` · `POST /wishlist/merge` · `POST /wishlist/resolve` |
 | Addresses | `GET/POST /addresses` · `PATCH/DELETE /addresses/:id` |
-| Orders | `POST /orders` (guest or user) · `GET /orders` · `GET /orders/:number[?token]` · `POST /orders/:number/cancel` |
-| Admin | `GET /admin/stats` · `GET /admin/products?q&category&status&stock&sort&dir&page&limit` · `POST /admin/products` · `POST /admin/products/bulk` · `GET/PATCH/DELETE /admin/products/:id` · `POST/PATCH/DELETE /admin/categories[/:id]` · `GET /admin/orders?q&status&from&to&sort&dir&page&limit` · `PATCH /admin/orders/:id` · `POST /admin/orders/bulk` · `GET /admin/customers?q&role&sort&dir&page&limit` · `GET /admin/customers/:id` · `GET /admin/inventory?q&category&stock&sort&dir&page&limit` · `PATCH /admin/inventory/:id` · `POST /admin/inventory/bulk` · `PATCH /admin/users/:id/role` (super admin) · `GET /admin/audit?q&action&actor&entityType&entityId&from&to&page&limit` |
+| Orders | `POST /orders` (guest or user; header `Idempotency-Key` required; card fields refused) · `GET /orders` · `GET /orders/:number[?token]` · `POST /orders/:number/cancel` |
+| Assistant (Krama) | `GET /assistant/status` · `POST /assistant/chat` `{ locale: km \| en, messages: [{ role: user \| assistant, text }] }` → `{ reply, products }` |
+| Payments | `GET /payments/config` · `GET /payments/:id[?token]` (checks with the provider while pending) · `POST /payments/:id/cancel` · `POST /payments/:id/demo` `{ outcome: succeed \| decline }` (demo provider only, never in production) |
+| Admin | `GET /admin/stats` · `GET /admin/products?q&category&status&stock&sort&dir&page&limit` · `POST /admin/products` · `POST /admin/products/bulk` · `GET/PATCH/DELETE /admin/products/:id` · `POST/PATCH/DELETE /admin/categories[/:id]` · `GET /admin/orders?q&status&from&to&sort&dir&page&limit` · `GET/PATCH /admin/orders/:id` · `POST /admin/orders/bulk` (returns `skipped` with reasons) · `POST /admin/orders/:id/refund` `{ reason, manual? }` (`orders:refund`) · `GET /admin/customers?q&role&sort&dir&page&limit` · `GET /admin/customers/:id` · `GET /admin/inventory?q&category&stock&sort&dir&page&limit` · `PATCH /admin/inventory/:id` · `POST /admin/inventory/bulk` · `PATCH /admin/users/:id/role` (super admin) · `GET /admin/audit?q&action&actor&entityType&entityId&from&to&page&limit` |
 | Photos & AI (admin) | `POST /admin/uploads` (multipart `files`) · `DELETE /admin/uploads/:id` · `GET /admin/ai/status` · `POST /admin/ai/product-draft` `{ assetIds, hint? }` · photos served at `GET /uploads/<file>.webp` |
 
 Errors share one shape: `{ "error": { "code", "message", "details": { "fields": { "email": "…" } } } }`. The forms map `fields` onto their inputs.
@@ -188,7 +206,7 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 
 ## Security
 
-**Roles and permissions.** Four roles (CUSTOMER, STAFF, ADMIN, SUPER_ADMIN) map to permissions such as `orders:manage`, `products:write`, `users:read`, `roles:manage` and `audit:view` in `apps/api/src/lib/permissions.ts`. Every admin route declares the permission it needs with `requirePermission(...)`; the web app only uses the same list to hide buttons. Only a super admin can change roles, and the last super admin can't be demoted (checked in a serializable transaction).
+**Roles and permissions.** Four roles (CUSTOMER, STAFF, ADMIN, SUPER_ADMIN) map to permissions such as `orders:manage`, `orders:refund` (admins), `products:write`, `users:read`, `roles:manage` and `audit:view` in `apps/api/src/lib/permissions.ts`. Every admin route declares the permission it needs with `requirePermission(...)`; the web app only uses the same list to hide buttons. Only a super admin can change roles, and the last super admin can't be demoted (checked in a serializable transaction).
 
 **Sessions.** Signing in creates a row in `Session` (device, IP, user agent). The browser gets two httpOnly, SameSite=Lax cookies (Secure and `__Host-` prefixed in production): a 15-minute access token and a refresh token, stored only as a hash. Each refresh rotates the refresh token. Presenting an already-rotated token (a stolen copy) revokes the session; two tabs refreshing at the same moment are recognised as a harmless race. The access token is checked against its session on every request, so signing out, revoking a device and role changes take effect immediately. Account → Security lists devices with a revoke button and "Sign out of all devices".
 
@@ -202,7 +220,7 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 
 **Pages.** `apps/web/src/proxy.ts` gives every page a fresh nonce for a strict Content-Security-Policy (scripts only with the nonce, no framing, no plugins) and checks the session for `/account` and `/admin` on the server, refreshing an expired access token on the way. Admin layouts check permissions again in server components. Other headers: HSTS (production), `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `nosniff`.
 
-**Audit log.** Sign-ins (and failures, lockouts, token reuse), password and two-factor changes, role changes, product and price edits, stock changes and order status changes are recorded with who, when, IP, browser and request id. Admin → Audit log filters by area, action, person, text and date.
+**Audit log.** Sign-ins (and failures, lockouts, token reuse), password and two-factor changes, role changes, product and price edits, stock changes, order status changes, payments (succeeded, failed, expired, cancelled, needs review) and refunds are recorded with who, when, IP, browser and request id. Admin → Audit log filters by area, action, person, text and date.
 
 ---
 
@@ -224,8 +242,70 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
   - The AI panel shows which one is active. A Gemini key put in `ANTHROPIC_API_KEY` by mistake is still recognised.
 - **AI product drafts (details):** Claude drafts use `claude-opus-5-5` (override with `AI_MODEL`) with structured outputs and server-side refusal fallbacks; Gemini drafts use JSON-schema output. Either way the reply is validated against the same product schema. The API sends at most four photos per draft, at 960 px. It is rate-limited to 60 drafts per hour, and tests use a fake generator, never the real API.
 - **Photo storage** is local disk (`apps/api/uploads`, git-ignored; change it with `UPLOAD_DIR`). `apps/api/src/lib/storage.ts` is a three-method interface, so an S3-compatible bucket can replace it for production. iPhone HEIC photos can't be decoded by the bundled image library; export them as JPG first.
-- **Payments** are simulated in `apps/api/src/modules/orders/payment.ts`. To swap in Stripe, replace `chargeCard()` with a PaymentIntent confirmation. The order flow around it stays the same.
-- **Production:** set `NODE_ENV=production`, a long random `JWT_SECRET`, a `DATA_ENCRYPTION_KEY` (32 random bytes, base64) and `SMTP_URL`/`MAIL_FROM` on the API; set `API_URL` (and `NODE_ENV=production`) for the web app; serve both over HTTPS behind the same domain, and run `npm run db:migrate` on deploy. Every variable is listed in `apps/api/.env.example`.
+- **Payments:** see [Payments](#payments) below.
+- **Production:** set `NODE_ENV=production`, a long random `JWT_SECRET`, a `DATA_ENCRYPTION_KEY` (32 random bytes, base64) and `SMTP_URL`/`MAIL_FROM` on the API. Checkout stays closed until a real, tested payment provider is configured (`PAYMENT_PROVIDER`); the demo provider stops the API from starting in production. set `API_URL` (and `NODE_ENV=production`) for the web app; serve both over HTTPS behind the same domain, and run `npm run db:migrate` on deploy. Every variable is listed in `apps/api/.env.example`.
+
+### Krama (shopping assistant)
+
+- **Turn it on:** put a Google Gemini key in `apps/api/.env` (`GEMINI_API_KEY`, the same key the AI product drafts use), then restart `npm run dev`. `ASSISTANT=off` hides it.
+- **Model:** `gemini-3.5-flash-lite` by default; change it with `ASSISTANT_MODEL`. Busy or over-quota models fall back automatically, the same way the drafts do. A reply must finish within about 25 seconds, otherwise Krama answers "busy, try again".
+- **Policies:** edit `apps/api/src/modules/assistant/store-info.ts` (returns, delivery times, support hours, shop address). Shipping, tax, payment and cancellation facts are read from the configuration, so they stay correct.
+- **Talking to a person:** set `SUPPORT_CONTACT_URL` (for example a Telegram link) and/or `SUPPORT_EMAIL`.
+- **Privacy:**
+  - Messages are sent to Google Gemini to produce the answer, so mention this in your privacy policy.
+  - Krama's order lookups never return addresses, phone numbers or emails.
+  - Conversations are not stored on the server.
+- **Tests:** `tests/assistant.test.ts` uses a scripted fake model and never calls Gemini.
+- **Next phases:** a read-only assistant for the back office, then actions that need a confirm button, ratings on answers, and a report of unanswered questions.
+
+### Payments
+
+**What works today.**
+- **Order state.** Checkout creates the order as `PENDING` (awaiting payment) with its stock reserved, plus a `Payment` row holding the provider, amount, currency, expiry and idempotency key.
+- **Verification.** The order becomes `PAID` only after the server gets a verified answer from the payment provider. A browser saying "paid" is never enough.
+- **Amount check.** The provider's amount and currency must match the order exactly, or the order is not marked paid and is flagged for review.
+- **No duplicates.** Provider events are stored once (`PaymentEvent`, unique per provider and event id). Every state change is a guarded update inside a transaction, so repeated or simultaneous confirmations do nothing the second time.
+- **Endings.** A failed, expired or cancelled payment cancels the order and returns the stock exactly once (`Order.stockReleasedAt`).
+- **Late money.** Money that arrives after an order was cancelled never revives it; the payment is flagged so an admin refunds it.
+- **Expiry.** The API sweeps expired payments every minute, after one last check with the provider.
+- **Refunds.** Full refunds only, by `orders:refund` (admins). They go through the provider when it supports refunds; otherwise staff refund outside KRAMA and record it. Before shipping, a refund cancels the order and restocks it; after shipping, the order is marked `REFUNDED` and stock is left alone.
+- **Revenue.** Revenue and customer spend count only paid, shipped and delivered orders.
+
+**Order statuses.**
+
+| Status | Meaning |
+|---|---|
+| `PENDING` | Awaiting payment; stock reserved |
+| `PAID` | Payment verified with the provider |
+| `SHIPPED`, `DELIVERED` | Fulfilment |
+| `CANCELLED` | Before shipping: unpaid, payment failed or expired, or refunded before shipping |
+| `REFUNDED` | Refunded after shipping |
+
+**Payment statuses:** `PENDING`, `SUCCEEDED`, `FAILED`, `EXPIRED`, `CANCELLED`, `REFUNDED`.
+
+**Configuration** (`apps/api/.env`, see `.env.example`):
+
+| Variable | Meaning |
+|---|---|
+| `PAYMENT_PROVIDER` | `demo` (development and tests only; refused in production), `bakong`, or `none` (checkout closed). If empty: `demo` in development, `none` in production. |
+| `PAYMENT_EXPIRY_MINUTES` | How long a customer has to pay (default 15). |
+| `BAKONG_*` | Settings for the future Bakong KHQR adapter. |
+
+**Limitations.**
+- No real money can be taken yet.
+- The Bakong KHQR adapter (`apps/api/src/modules/payments/bakong.ts`) is a prepared skeleton. With `PAYMENT_PROVIDER=bakong`, checkout reports payments as unavailable.
+- Refunds are full refunds only (no partial refunds).
+- One currency (USD).
+- No payment emails are sent yet. The confirmation page's "a confirmation has been sent" line is not true until order emails exist.
+
+**What a real provider still needs** (Bakong KHQR, for example):
+1. A merchant account, credentials from the provider, and a sandbox account.
+2. Implement `create()` and `status()` in the adapter (`PaymentProvider` in `apps/api/src/modules/payments/provider.ts`). For Bakong, create builds a dynamic KHQR per order with the exact amount, the order number and an expiry, and status asks Bakong's API from the server. The steps are written in `bakong.ts`.
+3. Draw the QR image on the checkout payment step (today it shows the raw KHQR string).
+4. Tests with recorded sandbox responses; never call the real API from the test suite.
+5. Test end to end in the sandbox: paid, unpaid, expired, wrong amount, and refunds made through the bank.
+6. Monitoring and alerts for failed status checks, plus token renewal before it expires.
+7. Only then enable it in production.
 
 
 

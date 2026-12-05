@@ -2,14 +2,15 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { Prisma, prisma } from '../../lib/prisma.js';
 import { body, id, idParam, query } from '../../lib/validate.js';
-import { badRequest, HttpError, notFound } from '../../lib/http.js';
+import { badRequest, conflict, HttpError, notFound } from '../../lib/http.js';
 import { publicUser } from '../../lib/auth.js';
 import { audit, AUDIT_ACTIONS } from '../../lib/audit.js';
 import { can } from '../../lib/permissions.js';
 import { authUserSelect, requirePermission } from '../../middleware/auth.js';
 import { imageSelect, pickImage, productListInclude, serializeDetailProduct, sortSizes } from '../catalog/serialize.js';
 import { assertSlugFree, uniqueSkus } from './catalog-tools.js';
-import { serializeOrder } from '../orders/routes.js';
+import { orderInclude, PAID_STATUSES, serializeOrder } from '../orders/serialize.js';
+import { cancelUnpaidOrder, refundOrder } from '../payments/service.js';
 import { mediaRouter } from './media.js';
 import { analyticsRouter } from './analytics.js';
 import { adminLooksRouter } from './looks.js';
@@ -38,7 +39,7 @@ const likeTerm = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 adminRouter.get('/stats', async (req, res) => {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const [revenue, orders, customers, products, lowStock, recent] = await Promise.all([
-    prisma.order.aggregate({ where: { status: { not: 'CANCELLED' }, createdAt: { gte: since } }, _sum: { totalCents: true } }),
+    prisma.order.aggregate({ where: { status: { in: [...PAID_STATUSES] }, createdAt: { gte: since } }, _sum: { totalCents: true } }),
     prisma.order.count({ where: { createdAt: { gte: since } } }),
     prisma.user.count({ where: { role: 'CUSTOMER' } }),
     prisma.product.count({ where: { active: true } }),
@@ -48,7 +49,7 @@ adminRouter.get('/stats', async (req, res) => {
       orderBy: { stock: 'asc' },
       take: 8,
     }),
-    prisma.order.findMany({ include: { items: true }, orderBy: { createdAt: 'desc' }, take: 6 }),
+    prisma.order.findMany({ include: orderInclude, orderBy: { createdAt: 'desc' }, take: 6 }),
   ]);
   res.json({
     revenue30dCents: can(req.auth!.user.role, 'reports:view') ? (revenue._sum.totalCents ?? 0) : null,
@@ -67,7 +68,7 @@ adminRouter.get('/stats', async (req, res) => {
       size: v.size,
       stock: v.stock,
     })),
-    recentOrders: recent.map(serializeOrder),
+    recentOrders: recent.map((o) => serializeOrder(o)),
   });
 });
 
@@ -362,30 +363,52 @@ adminRouter.delete('/categories/:id', requirePermission('products:write'), async
 
 /* ---------- Orders ---------- */
 
-const STATUSES = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED'] as const;
+const STATUSES = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'] as const;
 type Status = (typeof STATUSES)[number];
+const FULFILMENT: readonly Status[] = ['PAID', 'SHIPPED', 'DELIVERED'];
 
-/** Change an order's status; moving into CANCELLED restocks its items (only once). */
+/**
+ * Status changes staff can make by hand. Money never moves here:
+ *   - PAID only follows a payment the provider confirmed (never set by hand);
+ *   - an unpaid (PENDING) order can be cancelled: its payment is cancelled and the stock released, once;
+ *   - paid orders move freely between PAID, SHIPPED and DELIVERED (fulfilment, including corrections);
+ *   - a paid order is cancelled or refunded through POST /orders/:id/refund, which sends the money back first.
+ */
+function transitionError(from: Status, to: Status): string | null {
+  if (from === to) return null;
+  if (to === 'PAID' && from === 'PENDING') return 'An order becomes paid only when the payment provider confirms the payment. It cannot be marked paid by hand.';
+  if (to === 'CANCELLED' && from === 'PENDING') return null;
+  if (FULFILMENT.includes(from) && FULFILMENT.includes(to)) return null;
+  if (to === 'CANCELLED' || to === 'REFUNDED') return FULFILMENT.includes(from) ? 'This order is paid. Use Refund to cancel it and send the money back.' : 'This order is already closed.';
+  if (from === 'PENDING') return 'This order is waiting for payment. It can only be cancelled until the payment is confirmed.';
+  return 'This order is closed and its status can no longer change.';
+}
+
+/** Change an order's status by hand, within the rules above. Cancelling an unpaid order restocks its items (only once). */
 async function setOrderStatus(req: Request, orderId: string, status: Status) {
-  const order = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order) throw notFound('Order');
+  const problem = transitionError(order.status, status);
+  if (problem) throw new HttpError(409, problem, 'ORDER_TRANSITION_NOT_ALLOWED');
   if (order.status !== status) {
+    let changed: boolean;
+    if (status === 'CANCELLED') {
+      changed = await cancelUnpaidOrder(order.id, req, `Cancelled by staff (${req.auth!.user.email})`);
+      if (!changed) throw conflict('This order was paid or closed a moment ago. Reload to see its current status.');
+    } else {
+      // Conditional on the status we checked, so two staff changing it at once can't skip a step unnoticed.
+      changed = (await prisma.order.updateMany({ where: { id: order.id, status: order.status }, data: { status } })).count === 1;
+      if (!changed) throw conflict('Someone else changed this order at the same time. Reload and try again.');
+    }
     await audit(req, {
       action: 'order.status_changed',
-      summary: `${order.number}: ${order.status} → ${status}${status === 'CANCELLED' ? ' (items restocked)' : ''}`,
+      summary: `${order.number}: ${order.status} → ${status}${status === 'CANCELLED' ? ' (payment cancelled, items restocked)' : ''}`,
       entityType: 'Order',
       entityId: order.id,
       metadata: { from: order.status, to: status },
     });
   }
-  return prisma.$transaction(async (tx) => {
-    if (status === 'CANCELLED' && order.status !== 'CANCELLED') {
-      for (const item of order.items) {
-        if (item.variantId) await tx.productVariant.update({ where: { id: item.variantId }, data: { stock: { increment: item.quantity } } });
-      }
-    }
-    return tx.order.update({ where: { id: order.id }, data: { status }, include: { items: true } });
-  });
+  return prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: orderInclude });
 }
 
 adminRouter.get('/orders', requirePermission('orders:read'), async (req, res) => {
@@ -413,7 +436,7 @@ adminRouter.get('/orders', requirePermission('orders:read'), async (req, res) =>
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
-      include: { items: true },
+      include: orderInclude,
       orderBy: q.sort === 'total' ? [{ totalCents: q.dir }, { createdAt: 'desc' }] : [{ createdAt: q.dir }],
       skip: (q.page - 1) * q.limit,
       take: q.limit,
@@ -421,18 +444,47 @@ adminRouter.get('/orders', requirePermission('orders:read'), async (req, res) =>
     prisma.order.groupBy({ by: ['status'], where: base, _count: { _all: true } }),
   ]);
   const counts = Object.fromEntries(STATUSES.map((s) => [s, groups.find((g) => g.status === s)?._count._all ?? 0]));
-  res.json({ orders: orders.map(serializeOrder), pagination: pagination(q.page, q.limit, total), counts });
+  res.json({ orders: orders.map((o) => serializeOrder(o, { admin: true })), pagination: pagination(q.page, q.limit, total), counts });
+});
+
+adminRouter.get('/orders/:id', requirePermission('orders:read'), async (req, res) => {
+  const order = await prisma.order.findUnique({ where: { id: idParam(req.params.id) }, include: orderInclude });
+  if (!order) throw notFound('Order');
+  res.json({ order: serializeOrder(order, { admin: true }) });
 });
 
 adminRouter.patch('/orders/:id', requirePermission('orders:manage'), async (req, res) => {
   const { status } = body(req, z.object({ status: z.enum(STATUSES) }));
-  res.json({ order: serializeOrder(await setOrderStatus(req, idParam(req.params.id), status)) });
+  res.json({ order: serializeOrder(await setOrderStatus(req, idParam(req.params.id), status), { admin: true }) });
 });
 
+/** Same rules as one at a time; orders that can't make the move are skipped and listed with the reason. */
 adminRouter.post('/orders/bulk', requirePermission('orders:manage'), async (req, res) => {
   const data = body(req, z.object({ ids, status: z.enum(STATUSES) }));
-  for (const oid of data.ids) await setOrderStatus(req, oid, data.status);
-  res.json({ updated: data.ids.length });
+  const skipped: { id: string; reason: string }[] = [];
+  let updated = 0;
+  for (const oid of data.ids) {
+    try {
+      await setOrderStatus(req, oid, data.status);
+      updated++;
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      skipped.push({ id: oid, reason: e.message });
+    }
+  }
+  res.json({ updated, skipped });
+});
+
+/**
+ * Full refund. With a provider that can refund (the demo provider), the money is sent back through it. Otherwise staff
+ * refund outside KRAMA (e.g. by bank transfer) and set `manual: true` to record it. Needs `orders:refund` (admins).
+ */
+adminRouter.post('/orders/:id/refund', requirePermission('orders:refund'), async (req, res) => {
+  const data = body(req, z.object({ reason: z.string().trim().min(3, 'Say why it is refunded').max(300), manual: z.boolean().default(false) }));
+  const orderId = idParam(req.params.id);
+  await refundOrder(orderId, req, { reason: data.reason, manual: data.manual });
+  const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude });
+  res.json({ order: serializeOrder(order, { admin: true }) });
 });
 
 /* ---------- Customers ---------- */
@@ -465,7 +517,7 @@ adminRouter.get('/customers', requirePermission('users:read'), async (req, res) 
     prisma.$queryRaw<{ id: string; name: string; email: string; role: string; createdAt: Date; orders: number; spentCents: bigint; lastOrderAt: Date | null }[]>`
       SELECT u.id, u.name, u.email, u.role, u."createdAt",
              COUNT(o.id)::int AS "orders",
-             COALESCE(SUM(o."totalCents") FILTER (WHERE o.status <> 'CANCELLED'), 0)::bigint AS "spentCents",
+             COALESCE(SUM(o."totalCents") FILTER (WHERE o.status IN ('PAID', 'SHIPPED', 'DELIVERED')), 0)::bigint AS "spentCents",
              MAX(o."createdAt") AS "lastOrderAt"
       FROM "User" u
       LEFT JOIN "Order" o ON o."userId" = u.id
@@ -484,14 +536,14 @@ adminRouter.get('/customers', requirePermission('users:read'), async (req, res) 
 adminRouter.get('/customers/:id', requirePermission('users:read'), async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: idParam(req.params.id) },
-    include: { addresses: { orderBy: { isDefault: 'desc' } }, orders: { include: { items: true }, orderBy: { createdAt: 'desc' } } },
+    include: { addresses: { orderBy: { isDefault: 'desc' } }, orders: { include: orderInclude, orderBy: { createdAt: 'desc' } } },
   });
   if (!user) throw notFound('Customer');
-  const paid = user.orders.filter((o) => o.status !== 'CANCELLED');
+  const paid = user.orders.filter((o) => (PAID_STATUSES as readonly string[]).includes(o.status));
   res.json({
     customer: publicUser(user),
     addresses: user.addresses,
-    orders: user.orders.map(serializeOrder),
+    orders: user.orders.map((o) => serializeOrder(o, { admin: true })),
     stats: {
       orders: user.orders.length,
       spentCents: paid.reduce((s, o) => s + o.totalCents, 0),
