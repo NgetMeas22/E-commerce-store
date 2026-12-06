@@ -15,11 +15,34 @@ export interface PaymentProvider {
   readonly supportsRefunds: boolean;
   /** Start a payment for an order. Called once per attempt, after the order and the Payment row exist. */
   create(input: CreatePaymentInput): Promise<CreatedPayment>;
-  /** The provider's authoritative answer for this payment right now. */
-  status(payment: Payment): Promise<VerifiedPayment>;
+  /**
+   * The provider's authoritative answer for this payment right now. `reason` says why it is asked, so providers with a
+   * request quota (Bakong) can decide whether to really call their API or answer `{ state: 'pending', unverified: true }`.
+   */
+  status(payment: Payment, reason?: CheckReason): Promise<VerifiedPayment>;
+  /** For providers where the customer can say "I've paid": whether a check can be asked for now. */
+  confirmState?(payment: Payment): ConfirmState;
   /** Send the full amount back. Only called when `supportsRefunds` is true. */
   refund(payment: Payment, reason: string): Promise<{ reference: string }>;
 }
+
+/**
+ * Why a payment's status is being checked:
+ * - poll: the customer's checkout page refreshing (every few seconds)
+ * - confirm: the customer tapped "I've paid"
+ * - cancel: the order is about to be cancelled
+ * - final: the payment's time ran out; it is only closed after a definite "not paid"
+ */
+export type CheckReason = 'poll' | 'confirm' | 'cancel' | 'final';
+
+export type ConfirmState = {
+  /** The customer may still ask for a check (each payment has a few). */
+  canConfirm: boolean;
+  /** Seconds until the next "I've paid" check is allowed. */
+  retryAfterSeconds: number;
+  /** When the provider was last asked about this payment (ms), or null. */
+  lastCheckedAt: number | null;
+};
 
 export type CreatePaymentInput = {
   paymentId: string;
@@ -49,7 +72,8 @@ export type CreatedPayment = {
 
 /** A verified answer from the provider. `eventId` must be stable for the same provider event, so repeats are ignored. */
 export type VerifiedPayment =
-  | { state: 'pending' }
+  /** Not paid (yet). `unverified`: the provider wasn't actually asked (outage, request quota), so this proves nothing. */
+  | { state: 'pending'; unverified?: boolean }
   | {
       state: 'succeeded';
       eventId: string;

@@ -7,7 +7,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, Check, ChevronDown, FlaskConical, Lock, QrCode, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Download, FlaskConical, Lock, QrCode, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, ApiError } from '@/lib/api';
 import { messages, type TranslationKey } from '@/lib/i18n';
@@ -42,7 +42,8 @@ const STEPS: TranslationKey[] = ['shipping', 'cart.stepPayment', 'cart.stepRevie
 
 /** An order waiting for its payment. Kept in sessionStorage so a reload picks the payment up again. */
 type Paying = { order: Order; payment: Payment };
-type PayResult = { order: Order; payment: Payment };
+/** `confirm`: for providers with an "I've paid" check (Bakong); `checked`: whether that check really asked the provider. */
+type PayResult = { order: Order; payment: Payment; confirm?: { canConfirm: boolean; retryAfterSeconds: number } | null; checked?: boolean };
 const PAYING_KEY = 'krama_paying';
 const POLL_MS = 4000;
 
@@ -102,7 +103,7 @@ export function Checkout() {
   const [acting, setActing] = useState<'succeed' | 'decline' | 'cancel' | null>(null);
   const keyRef = useRef<string | null>(null);
 
-  const shipForm = useForm<Shipping>({ resolver: zodResolver(shippingSchema), defaultValues: { country: 'Thailand', saveAddress: true } });
+  const shipForm = useForm<Shipping>({ resolver: zodResolver(shippingSchema), defaultValues: { country: 'Cambodia', saveAddress: true } });
 
   const loadConfig = useCallback(() => {
     api<PaymentConfig>('/payments/config')
@@ -454,7 +455,7 @@ export function Checkout() {
 
             {paying && (
               <StepPanel key="paying">
-                <PayPanel paying={paying} acting={acting} onAction={payAction} />
+                <PayPanel paying={paying} acting={acting} onAction={payAction} onResult={handle} />
               </StepPanel>
             )}
           </AnimatePresence>
@@ -498,7 +499,7 @@ export function Checkout() {
 }
 
 /** After "Place order": what to do to pay, a countdown, and a way out. The server decides when it's paid. */
-function PayPanel({ paying, acting, onAction }: { paying: Paying; acting: 'succeed' | 'decline' | 'cancel' | null; onAction: (a: 'succeed' | 'decline' | 'cancel') => void }) {
+function PayPanel({ paying, acting, onAction, onResult }: { paying: Paying; acting: 'succeed' | 'decline' | 'cancel' | null; onAction: (a: 'succeed' | 'decline' | 'cancel') => void; onResult: (r: PayResult) => void }) {
   const t = useT();
   const { order, payment } = paying;
   const left = useCountdown(payment.expiresAt);
@@ -536,11 +537,10 @@ function PayPanel({ paying, acting, onAction }: { paying: Paying; acting: 'succe
       )}
 
       {instructions?.type === 'khqr' && (
-        <div className="mt-4 rounded-2xl bg-white/80 p-5 text-center">
-          <p className="font-semibold">{t('cart.scanToPay', { amount })}</p>
-          {/* The QR image is drawn once the Bakong adapter exists; until then the raw KHQR string is shown. */}
-          <code className="mt-3 block break-all rounded-xl bg-paper-deep p-3 text-left text-[11px]">{instructions.qr}</code>
-        </div>
+        <>
+          <KhqrCard instructions={instructions} amountCents={payment.amountCents} currency={payment.currency} orderNumber={order.number} expired={left === '00:00'} />
+          {left !== '00:00' && <PaidCheck paymentId={payment.id} token={order.accessToken} onResult={onResult} />}
+        </>
       )}
 
       {instructions?.type === 'redirect' && (
@@ -560,6 +560,123 @@ function PayPanel({ paying, acting, onAction }: { paying: Paying; acting: 'succe
           {acting === 'cancel' ? <Spinner className="inline h-4 w-4" /> : t('cart.cancelPayment')}
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The KHQR to scan, on a card in the KHQR style (red header, who is paid, the amount, then the code), with a "save"
+ * button for customers paying on the same phone: bank apps can scan a QR from the photo library.
+ */
+function KhqrCard({ instructions, amountCents, currency, orderNumber, expired }: { instructions: Extract<Payment['instructions'], { type: 'khqr' }>; amountCents: number; currency: string; orderNumber: string; expired: boolean }) {
+  const t = useT();
+  const amount = formatPrice(amountCents);
+  const number = (amountCents / 100).toLocaleString('en-US', { minimumFractionDigits: amountCents % 100 ? 2 : 0, maximumFractionDigits: 2 });
+  return (
+    <div className="mt-4">
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+        className="mx-auto w-full max-w-[300px] overflow-hidden rounded-[22px] bg-white shadow-[0_24px_60px_-30px_rgba(30,26,20,.55)] ring-1 ring-ink/5"
+      >
+        <div className="relative flex h-12 items-center justify-center bg-[#E1232E] text-[17px] font-extrabold tracking-[0.18em] text-white">
+          KHQR
+          {/* The KHQR header's folded corner */}
+          <span aria-hidden className="absolute -bottom-px right-0 h-0 w-0 border-b-[18px] border-l-[18px] border-b-white border-l-transparent" />
+        </div>
+        <div className="px-6 pb-6 pt-4 text-left">
+          <p className="truncate text-[13px] text-stone">{instructions.merchantName}</p>
+          <p className="mt-0.5 flex items-baseline gap-1.5">
+            <span className="text-[26px] font-bold tabular-nums leading-none">{number}</span>
+            <span className="text-[13px] font-medium text-stone">{currency}</span>
+          </p>
+          <div aria-hidden className="-mx-6 my-4 border-t border-dashed border-ink/15" />
+          <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a data URL drawn by the API, not an optimisable asset */}
+            <img
+              src={instructions.image}
+              alt={t('cart.khqrAlt', { amount, name: instructions.merchantName })}
+              width={240}
+              height={240}
+              className={cn('mx-auto block aspect-square w-full max-w-[240px] [image-rendering:pixelated] transition duration-500', expired && 'opacity-15 blur-[3px]')}
+            />
+            {expired && <p className="absolute inset-0 flex items-center justify-center text-center text-[14px] font-semibold">{t('cart.khqrExpired')}</p>}
+          </div>
+        </div>
+      </motion.div>
+
+      {!expired && (
+        <a
+          href={instructions.image}
+          download={`KRAMA-${orderNumber}-KHQR.png`}
+          className="mx-auto mt-3 flex min-h-11 w-full max-w-[300px] items-center justify-center gap-2 rounded-full border border-ink/15 text-[13px] font-medium transition hover:border-ink/40 hover:bg-white/70"
+        >
+          <Download className="h-4 w-4" /> {t('cart.khqrSave')}
+        </a>
+      )}
+
+      <ol className="mx-auto mt-4 max-w-[340px] space-y-2 text-left text-[13px] leading-snug text-ink/80">
+        {(['cart.khqrStep1', 'cart.khqrStep2', 'cart.khqrStep3'] as const).map((k, i) => (
+          <li key={k} className="flex gap-3">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] font-semibold text-paper">{i + 1}</span>
+            <span>{t(k)}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/**
+ * "I've paid": asks the server to check with Bakong now. Bakong allows only so many requests a day, so the page's
+ * regular refresh doesn't ask Bakong every time; this is the quick way to confirm. The server spaces checks out and says
+ * when the next one is allowed.
+ */
+function PaidCheck({ paymentId, token, onResult }: { paymentId: string; token: string; onResult: (r: PayResult) => void }) {
+  const t = useT();
+  const [state, setState] = useState<'idle' | 'checking' | 'notYet' | 'busy' | 'auto'>('idle');
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const id = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  const check = async () => {
+    setState('checking');
+    try {
+      const r = await api<PayResult>(`/payments/${paymentId}/check`, { method: 'POST', body: { token } });
+      onResult(r);
+      if (r.payment.status !== 'PENDING') return;
+      if (!r.confirm?.canConfirm) return setState('auto');
+      setState(r.checked ? 'notYet' : 'busy');
+      setWait(Math.max(r.confirm.retryAfterSeconds, r.checked ? 8 : 5));
+    } catch {
+      setState('busy');
+      setWait(8);
+    }
+  };
+
+  const note = state === 'notYet' ? t('cart.khqrNotYet') : state === 'busy' ? t('cart.khqrBusy') : state === 'auto' ? t('cart.khqrAuto') : null;
+  return (
+    <div className="mx-auto mt-4 max-w-[300px]">
+      {state !== 'auto' && (
+        <Button size="lg" className="w-full" onClick={() => void check()} loading={state === 'checking'} disabled={state === 'checking' || wait > 0}>
+          {state === 'checking' ? t('cart.khqrChecking') : wait > 0 ? t('cart.khqrRetryIn', { s: wait }) : (
+            <>
+              <Check className="h-4 w-4" /> {t('cart.khqrPaid')}
+            </>
+          )}
+        </Button>
+      )}
+      <AnimatePresence>
+        {note && (
+          <motion.p key={state} role="status" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-2 text-center text-[12px] leading-snug text-stone">
+            {note}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

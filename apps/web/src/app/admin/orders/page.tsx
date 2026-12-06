@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, PackageCheck, RotateCcw, Truck, XCircle } from 'lucide-react';
 import { api, ApiError, errorMessage } from '@/lib/api';
@@ -156,7 +156,7 @@ function AdminOrders() {
 
   return (
     <div className="pb-24">
-      <PageHeader title={t('admin.orders.title')} description={t('admin.orders.description')} />
+      <PageHeader title={t('admin.orders.title')} description={t('admin.orders.description')} actions={<BakongUsage />} />
       <Tabs
         layoutId="order-tabs"
         value={params.status}
@@ -389,5 +389,36 @@ function RefundDialog({ order, onClose, onDone }: { order: Order | null; onClose
         </>
       )}
     </Modal>
+  );
+}
+
+/**
+ * Bakong allows a fixed number of API requests a day. Shows today's use so staff know when payment checks will slow
+ * down (automatic checks pause first; "I've paid" and expiry checks continue until the limit).
+ */
+function BakongUsage() {
+  const { t } = useLocale();
+  const [usage, setUsage] = useState<{ used: number; limit: number; autoChecksUntil: number } | null>(null);
+  useEffect(() => {
+    const load = () => api<{ usage: { used: number; limit: number; autoChecksUntil: number } | null }>('/admin/payments/usage').then((r) => setUsage(r.usage)).catch(() => undefined);
+    load();
+    const id = setInterval(load, 60_000);
+    return () => clearInterval(id);
+  }, []);
+  if (!usage) return null;
+  const share = Math.min(1, usage.used / usage.limit);
+  const tone = usage.used >= usage.limit ? 'bg-danger' : usage.used >= usage.autoChecksUntil ? 'bg-amber-500' : 'bg-sage';
+  return (
+    <div className="rounded-2xl bg-white/70 px-4 py-2.5 text-[12px]" title={t('admin.orders.bakongUsageHint')}>
+      <p className="flex items-baseline justify-between gap-4">
+        <span className="font-medium">{t('admin.orders.bakongUsage')}</span>
+        <span className="tabular-nums text-stone">
+          <span className="font-semibold text-ink">{usage.used}</span> / {usage.limit}
+        </span>
+      </p>
+      <span className="mt-1.5 block h-1.5 w-44 overflow-hidden rounded-full bg-ink/10">
+        <span className={cn('block h-full rounded-full transition-[width] duration-700', tone)} style={{ width: `${share * 100}%` }} />
+      </span>
+    </div>
   );
 }

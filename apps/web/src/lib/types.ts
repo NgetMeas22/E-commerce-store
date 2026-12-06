@@ -132,7 +132,7 @@ export type OrderStatus = 'PENDING' | 'PAID' | 'SHIPPED' | 'DELIVERED' | 'CANCEL
 export type PaymentStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED' | 'CANCELLED' | 'REFUNDED';
 
 /** What the customer needs to pay. Never card data. */
-export type PaymentInstructions = { type: 'demo' } | { type: 'khqr'; qr: string } | { type: 'redirect'; url: string };
+export type PaymentInstructions = { type: 'demo' } | { type: 'khqr'; qr: string; image: string; merchantName: string } | { type: 'redirect'; url: string };
 
 export type Payment = {
   id: string;

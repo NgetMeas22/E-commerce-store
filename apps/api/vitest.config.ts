@@ -28,6 +28,10 @@ export default defineConfig({
       // Checkout uses the simulated provider in tests, whatever apps/api/.env says.
       PAYMENT_PROVIDER: 'demo',
       PAYMENT_EXPIRY_MINUTES: '15',
+      // Never the real Bakong account or token (its requests are limited per day); the Bakong tests stub fetch.
+      BAKONG_ACCOUNT_ID: '',
+      BAKONG_API_TOKEN: '',
+      BAKONG_API_BASE: 'http://127.0.0.1:9',
       UPLOAD_DIR: path.join(os.tmpdir(), 'krama-test-uploads'),
     },
     globalSetup: './tests/global-setup.ts',

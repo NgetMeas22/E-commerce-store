@@ -47,7 +47,7 @@ export default function AddressesPage() {
 
   const open = (a: Address | 'new') => {
     setEditing(a);
-    form.reset(a === 'new' ? { country: 'Thailand', isDefault: false } : { ...a, line2: a.line2 ?? '', region: a.region ?? '', phone: a.phone ?? '' });
+    form.reset(a === 'new' ? { country: 'Cambodia', isDefault: false } : { ...a, line2: a.line2 ?? '', region: a.region ?? '', phone: a.phone ?? '' });
   };
 
   const save = form.handleSubmit(async (v) => {

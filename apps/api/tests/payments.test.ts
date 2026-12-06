@@ -270,21 +270,21 @@ describe('back office', () => {
   });
 
   it('records refunds made outside KRAMA for providers without refunds, and keeps unpaid orders out of revenue', async () => {
-    // A provider without automatic refunds (shaped like the future Bakong adapter).
+    // A provider without automatic refunds (like Bakong KHQR).
     const noRefunds: PaymentProvider = {
       name: 'bakong', testMode: true, supportsRefunds: false,
-      create: async (input) => ({ providerRef: `khqr_${input.paymentId}`, instructions: { type: 'khqr', qr: 'TEST-QR' } }),
+      create: async (input) => ({ providerRef: `khqr_${input.paymentId}`, instructions: { type: 'khqr', qr: 'TEST-QR', image: 'data:image/png;base64,', merchantName: 'KRAMA' } }),
       status: async () => ({ state: 'pending' }),
       refund: async () => { throw new Error('unsupported'); },
     };
     setCheckoutProviderForTests(noRefunds);
     const revenueBefore = (await admin.get('/api/admin/analytics?range=7d&tz=UTC')).body.kpis.revenueCents;
     const { order, payment } = await placeOrder(request(app), guestOrder(1), { pay: false });
-    expect(payment.instructions).toEqual({ type: 'khqr', qr: 'TEST-QR' });
+    expect(payment.instructions).toMatchObject({ type: 'khqr', qr: 'TEST-QR' });
     expect((await request(app).post(`/api/payments/${payment.id}/demo`).send({ outcome: 'succeed', token: order.accessToken })).status).toBe(404);
     expect((await admin.get('/api/admin/analytics?range=7d&tz=UTC')).body.kpis.revenueCents).toBe(revenueBefore);
 
-    // What a verified Bakong answer will look like once the adapter exists.
+    // A verified answer from the provider.
     await applyVerified(payment.id, { state: 'succeeded', eventId: 'khqr-hash-1', amountCents: payment.amountCents, currency: 'USD', paidAt: new Date() }, null);
     expect((await orderRow(order.id)).status).toBe('PAID');
     expect((await admin.get('/api/admin/analytics?range=7d&tz=UTC')).body.kpis.revenueCents).toBe(revenueBefore + order.totalCents);
@@ -308,10 +308,21 @@ describe('payment configuration', () => {
     expect(resolvePaymentConfig({ NODE_ENV: 'production' })).toMatchObject({ provider: null, unavailableReason: expect.stringMatching(/No payment provider/) });
   });
 
-  it('keeps checkout closed while the Bakong adapter is missing credentials or not implemented', () => {
-    expect(resolvePaymentConfig({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'bakong' }).unavailableReason).toMatch(/BAKONG_ACCOUNT_ID and BAKONG_API_TOKEN/);
-    const ready = resolvePaymentConfig({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'bakong', BAKONG_ACCOUNT_ID: 'shop@bank', BAKONG_API_TOKEN: 'token' });
-    expect(ready).toMatchObject({ provider: 'bakong', unavailableReason: expect.stringMatching(/not implemented/) });
+  it('opens Bakong KHQR only when it is set up correctly, with at most 10 minutes to pay', () => {
+    const bakong = (env: Record<string, string>) => resolvePaymentConfig({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'bakong', BAKONG_ACCOUNT_ID: 'shop@aclb', BAKONG_API_TOKEN: 'token', ...env });
+    expect(resolvePaymentConfig({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'bakong' }).unavailableReason).toMatch(/BAKONG_ACCOUNT_ID is not set; BAKONG_API_TOKEN is not set/);
+    expect(bakong({})).toMatchObject({ provider: 'bakong', unavailableReason: null, expiryMinutes: 10, bakong: { apiBase: 'https://api-bakong.nbc.gov.kh', sandbox: false, accountType: 'individual', merchantName: 'KRAMA' } });
+    expect(bakong({ PAYMENT_EXPIRY_MINUTES: '5' }).expiryMinutes).toBe(5);
+    expect(bakong({ BAKONG_API_BASE: 'https://sit-api-bakong.nbc.gov.kh/' }).bakong).toMatchObject({ apiBase: 'https://sit-api-bakong.nbc.gov.kh', sandbox: true });
+    expect(bakong({ BAKONG_ACCOUNT_ID: 'not-an-account' }).unavailableReason).toMatch(/name@bank/);
+    expect(bakong({ BAKONG_MERCHANT_NAME: 'ក្រមា' }).unavailableReason).toMatch(/BAKONG_MERCHANT_NAME/);
+    expect(bakong({ BAKONG_API_BASE: 'http://bakong.example.com' }).unavailableReason).toMatch(/https/);
+    expect(bakong({ BAKONG_API_BASE: 'http://127.0.0.1:4999' }).unavailableReason).toBeNull();
+    expect(bakong({ BAKONG_ACCOUNT_TYPE: 'merchant' }).unavailableReason).toMatch(/BAKONG_MERCHANT_ID and BAKONG_ACQUIRING_BANK/);
+    expect(bakong({ BAKONG_ACCOUNT_TYPE: 'merchant', BAKONG_MERCHANT_ID: '123456', BAKONG_ACQUIRING_BANK: 'ACLEDA Bank' }).unavailableReason).toBeNull();
+    expect(bakong({}).bakong.dailyLimit).toBe(100);
+    expect(bakong({ BAKONG_DAILY_LIMIT: '500' }).bakong.dailyLimit).toBe(500);
+    expect(bakong({ BAKONG_DAILY_LIMIT: '2' }).bakong.dailyLimit).toBe(100);
     expect(() => resolvePaymentConfig({ PAYMENT_PROVIDER: 'paypal' })).toThrow(PaymentConfigError);
     expect(resolvePaymentConfig({ PAYMENT_EXPIRY_MINUTES: '30' }).expiryMinutes).toBe(30);
     expect(resolvePaymentConfig({ PAYMENT_EXPIRY_MINUTES: '0' }).expiryMinutes).toBe(15);

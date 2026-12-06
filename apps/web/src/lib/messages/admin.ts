@@ -355,6 +355,8 @@ export const admin = defineMessages({
 
     // Orders
     'admin.orders.title': 'Orders',
+    'admin.orders.bakongUsage': 'Bakong checks today',
+    'admin.orders.bakongUsageHint': 'Bakong allows a fixed number of API requests a day. Automatic checks pause near the limit; “I’ve paid” and expiry checks continue.',
     'admin.orders.description': 'Track, fulfil and update every order. Cancelling an order puts its items back in stock.',
     'admin.orders.marked': '{number} marked {status}',
     'admin.orders.order': 'Order',
@@ -795,6 +797,8 @@ export const admin = defineMessages({
     'admin.photos.allColours': 'គ្រប់ពណ៌',
 
     'admin.orders.title': 'ការបញ្ជាទិញ',
+    'admin.orders.bakongUsage': 'ការពិនិត្យ Bakong ថ្ងៃនេះ',
+    'admin.orders.bakongUsageHint': 'Bakong អនុញ្ញាតចំនួន request កំណត់ក្នុងមួយថ្ងៃ។ ពេលជិតដល់កំណត់ ការពិនិត្យស្វ័យប្រវត្តិឈប់សិន ប៉ុន្តែប៊ូតុង «ខ្ញុំបានបង់ហើយ» និងការពិនិត្យពេលផុតកំណត់នៅបន្ត។',
     'admin.orders.description': 'តាមដាន រៀបចំ និងធ្វើបច្ចុប្បន្នភាពការបញ្ជាទិញទាំងអស់។ ការលុបចោលការបញ្ជាទិញនឹងដាក់ទំនិញត្រឡប់ចូលស្តុកវិញ។',
     'admin.orders.marked': '{number} ត្រូវបានកំណត់ជា {status}',
     'admin.orders.order': 'ការបញ្ជាទិញ',

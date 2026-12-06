@@ -224,7 +224,7 @@ Do not commit secrets. `.env`, `.env.local`, uploads and models are git-ignored.
 - AI drafts: `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`, optional `AI_PROVIDER`, `GEMINI_MODEL`, `AI_MODEL`.
 - Uploads/background removal: `UPLOAD_DIR`, `BG_REMOVAL`, `BG_MODEL`.
 - Krama assistant: uses `GEMINI_API_KEY`; `ASSISTANT=off` disables it; `ASSISTANT_MODEL` (default `gemini-3.5-flash-lite`); `SUPPORT_CONTACT_URL`, `SUPPORT_EMAIL` for the "Talk to a person" link. Parsed in `src/lib/assistant-config.ts`.
-- Payments: `PAYMENT_PROVIDER` (`demo` dev/test only — refused in production; `bakong` — skeleton, keeps checkout closed; `none`), `PAYMENT_EXPIRY_MINUTES` (default 15), `BAKONG_API_BASE`, `BAKONG_ACCOUNT_ID`, `BAKONG_API_TOKEN`, `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY`. Parsed in `src/lib/payment-config.ts`.
+- Payments: `PAYMENT_PROVIDER` (`demo` dev/test only — refused in production; `bakong` — Bakong KHQR; `none`), `PAYMENT_EXPIRY_MINUTES` (default 15, capped at 10 for Bakong), `BAKONG_ACCOUNT_ID`, `BAKONG_API_TOKEN`, `BAKONG_API_BASE` (live by default; `sit-api-bakong…` = sandbox), `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY`, `BAKONG_ACCOUNT_TYPE` (+ `BAKONG_MERCHANT_ID`, `BAKONG_ACQUIRING_BANK`), `BAKONG_DAILY_LIMIT` (default 100). Parsed and validated in `src/lib/payment-config.ts` (`bakongProblems`).
 
 `apps/web/.env.local`:
 
@@ -263,7 +263,11 @@ npm run lint -w apps/web  # if you touched web code
 - **Images:** uploaded photos and background-removal models are local disk by default; change through `UPLOAD_DIR` / `MODEL_DIR` or the storage interface.
 - **AI drafts:** admin product drafts are generated in `apps/api/src/modules/ai/*` and exposed via admin media routes; they require AI env config and never set prices.
 - **Locale routing:** public English URLs end with `/en`; `proxy.ts` rewrites them internally. Preserve this when adding links/redirects.
-- **No real payments yet.** Checkout uses a provider interface (`src/modules/payments/provider.ts`). The `demo` provider is for development/tests only and is refused in production; the Bakong adapter is a skeleton that keeps checkout closed. Never add a card form or accept card numbers: `POST /orders` rejects a `payment` field. Never mark an order paid from a browser signal.
+- **Payments.** Checkout uses a provider interface (`src/modules/payments/provider.ts`). The `demo` provider is for development/tests only and is refused in production. Bakong KHQR (`bakong.ts`) builds the QR with `khqr.ts` (a dependency-free copy of NBC's SDK, pinned by the SDK's test vectors in `tests/bakong.test.ts`; keep them passing) and confirms payments only through `check_transaction_by_md5`. Bakong's "failed" answer, a 401 (expired token) and outages must stay `pending`, never failed or paid. The test suite never calls the real Bakong API (it stubs `fetch`). Bakong tokens have a daily request quota (about 100):
+  - `bakong.ts` rations checks. A customer page poll (`reason: 'poll'`) only reads the database, except for the few `AUTO_CHECK_AT_S` moments. The "I've paid" button calls `POST /api/payments/:id/check` (`'confirm'`, `TAP_GAP_MS` apart, `MAX_TAPS` per payment). Expiry and cancel use `'final'`/`'cancel'`.
+  - Every request is counted in `ProviderUsage` (per account and Cambodian day), with tiered caps (`budgetCap`).
+  - Don't add code that calls Bakong per poll.
+  - A pending answer marked `unverified` (couldn't ask) must never expire a payment: `refreshPayment` keeps it until `GIVE_UP_UNVERIFIED_MS`. Never add a card form or accept card numbers: `POST /orders` rejects a `payment` field. Never mark an order paid from a browser signal.
 - **Krama assistant.**
   - Its tools in `apps/api/src/modules/assistant/tools.ts` are read-only.
   - Validate every argument (it comes from the model) and never return addresses, phone numbers or emails.
@@ -291,7 +295,7 @@ npm run lint -w apps/web  # if you touched web code
 | Change AI product drafts | `apps/api/src/modules/ai/`, `apps/api/src/modules/admin/media.ts`, `apps/web/src/components/admin/` |
 | Change the Krama assistant | `apps/api/src/modules/assistant/`, `apps/api/src/lib/assistant-config.ts`, `apps/web/src/components/assistant/KramaAssistant.tsx`, `apps/web/src/lib/messages/assistant.ts` |
 | Change checkout / payments | `apps/api/src/modules/orders/routes.ts`, `apps/api/src/modules/payments/`, `apps/api/src/lib/payment-config.ts`, `apps/web/src/components/checkout/` |
-| Add a payment provider | Implement `PaymentProvider` (`apps/api/src/modules/payments/provider.ts`), register it in `service.ts`, extend `payment-config.ts`; see the steps in `bakong.ts` |
+| Add a payment provider | Implement `PaymentProvider` (`apps/api/src/modules/payments/provider.ts`), register it in `service.ts`, extend `payment-config.ts`; `bakong.ts` is the worked example |
 | Change shop UI | `apps/web/src/app/shop/`, `apps/web/src/components/shop/` |
 | Change product page | `apps/web/src/app/product/[slug]/`, `apps/web/src/components/product/` |
 | Change home animations | `apps/web/src/components/rack/`, `fitting/`, `looks/`, `shoes/`, `home/` |
@@ -332,8 +336,8 @@ Build the following in priority order. Keep this list current as production capa
      - A dev/test-only demo provider with no card fields.
      - `tests/payments.test.ts`.
    - **Remaining:**
-     - Implement and sandbox-test a real adapter (Bakong KHQR steps are in `apps/api/src/modules/payments/bakong.ts`).
-     - Render the KHQR image in checkout.
+     - One live low-amount Bakong payment from the production server (the adapter is tested against NBC's documented responses and a mock, not the live API; Bakong reportedly refuses non-Cambodian IPs).
+     - Token-expiry monitoring (Bakong tokens last 90 days; a 401 is logged as an error).
      - Partial refunds.
      - Multi-currency (KHR).
      - Payment emails.

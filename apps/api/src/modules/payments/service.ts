@@ -6,7 +6,7 @@ import { audit } from '../../lib/audit.js';
 import { logger } from '../../lib/logger.js';
 import { demoProvider } from './demo.js';
 import { bakongProvider } from './bakong.js';
-import type { PaymentProvider, VerifiedPayment } from './provider.js';
+import type { CheckReason, PaymentProvider, VerifiedPayment } from './provider.js';
 
 /**
  * Payment and order state, in one place. The rules:
@@ -180,23 +180,35 @@ export async function endPayment(
 
 /* ---------- Checking with the provider ---------- */
 
+/** A payment the provider couldn't be asked about after its expiry is closed (and flagged) after this long. */
+export const GIVE_UP_UNVERIFIED_MS = 24 * 60 * 60_000;
+
 /**
- * Ask the payment's provider where it stands and apply the answer; a payment still pending after its expiry is
- * expired. Safe to call any number of times, from any number of places at once.
+ * Ask the payment's provider where it stands and apply the answer. A payment past its expiry is closed only after the
+ * provider says "not paid": if the provider couldn't be asked (outage, request quota), the order is kept and asked again
+ * later, so a paid order is never cancelled for lack of an answer. Safe to call any number of times, from anywhere.
  */
-export async function refreshPayment(paymentId: string, req: Actor) {
+export async function refreshPayment(paymentId: string, req: Actor, reason: CheckReason = 'poll') {
   const payment = await prisma.payment.findUnique({ where: { id: paymentId } });
   if (!payment || payment.status !== 'PENDING') return;
-  let result: VerifiedPayment = { state: 'pending' };
+  const expired = payment.expiresAt.getTime() <= Date.now();
+  let result: VerifiedPayment = { state: 'pending', unverified: true };
   try {
-    result = await providerFor(payment.provider).status(payment);
+    result = await providerFor(payment.provider).status(payment, expired ? 'final' : reason);
   } catch (err) {
     // A provider outage is "still pending", never "paid".
     logger.warn({ err, paymentId }, 'Payment status check failed');
   }
   if (result.state !== 'pending') return applyVerified(payment.id, result, req);
-  if (payment.expiresAt.getTime() <= Date.now()) {
+  if (!expired) return;
+  if (!result.unverified) {
     await endPayment(payment.id, 'EXPIRED', { eventId: `expired:${payment.id}`, code: 'EXPIRED', message: 'The payment time ran out.' }, req);
+  } else if (Date.now() - payment.expiresAt.getTime() > GIVE_UP_UNVERIFIED_MS) {
+    await prisma.payment.updateMany({
+      where: { id: payment.id, reviewReason: null },
+      data: { reviewReason: `Could not confirm with ${payment.provider} within a day of the payment's expiry. Check your account: if the customer paid, refund them or fulfil the order by hand.` },
+    });
+    await endPayment(payment.id, 'EXPIRED', { eventId: `expired:${payment.id}`, code: 'EXPIRED_UNVERIFIED', message: 'The payment time ran out.' }, req);
   }
 }
 
@@ -205,7 +217,7 @@ export async function expireStalePayments(limit = 100) {
   const due = await prisma.payment.findMany({ where: { status: 'PENDING', expiresAt: { lte: new Date() } }, select: { id: true }, orderBy: { expiresAt: 'asc' }, take: limit });
   for (const p of due) {
     try {
-      await refreshPayment(p.id, null);
+      await refreshPayment(p.id, null, 'final');
     } catch (err) {
       logger.error({ err, paymentId: p.id }, 'Expiring a payment failed');
     }
@@ -221,7 +233,7 @@ export async function expireStalePayments(limit = 100) {
  */
 export async function cancelUnpaidOrder(orderId: string, req: Actor, reason: string) {
   const pending = await prisma.payment.findMany({ where: { orderId, status: 'PENDING' }, select: { id: true } });
-  for (const p of pending) await refreshPayment(p.id, req);
+  for (const p of pending) await refreshPayment(p.id, req, 'cancel');
   return prisma.$transaction(async (tx) => {
     const cancelled = await tx.order.updateMany({ where: { id: orderId, status: 'PENDING' }, data: { status: 'CANCELLED' } });
     if (cancelled.count === 0) return false;

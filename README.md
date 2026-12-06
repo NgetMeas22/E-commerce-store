@@ -288,24 +288,57 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 | Variable | Meaning |
 |---|---|
 | `PAYMENT_PROVIDER` | `demo` (development and tests only; refused in production), `bakong`, or `none` (checkout closed). If empty: `demo` in development, `none` in production. |
-| `PAYMENT_EXPIRY_MINUTES` | How long a customer has to pay (default 15). |
-| `BAKONG_*` | Settings for the future Bakong KHQR adapter. |
+| `PAYMENT_EXPIRY_MINUTES` | How long a customer has to pay (default 15; at most 10 with Bakong). |
+| `BAKONG_ACCOUNT_ID` | Bakong account that receives the money, e.g. `yourshop@aclb`. |
+| `BAKONG_API_TOKEN` | Bakong Open API token (expires every 90 days). |
+| `BAKONG_API_BASE` | `https://api-bakong.nbc.gov.kh` (default) or the SIT sandbox `https://sit-api-bakong.nbc.gov.kh`. |
+| `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY` | What the customer's bank app shows (25 / 15 Latin characters). |
+| `BAKONG_ACCOUNT_TYPE` | `individual` (default) or `merchant` with `BAKONG_MERCHANT_ID` and `BAKONG_ACQUIRING_BANK`. |
+| `BAKONG_DAILY_LIMIT` | Bakong API requests your token may make per day (default 100). |
 
 **Limitations.**
-- No real money can be taken yet.
-- The Bakong KHQR adapter (`apps/api/src/modules/payments/bakong.ts`) is a prepared skeleton. With `PAYMENT_PROVIDER=bakong`, checkout reports payments as unavailable.
+- Bakong KHQR is implemented and tested against NBC's documented responses and a mock server, but not yet against the live Bakong API: do one real low-amount payment before opening the store (see below).
+- Bakong has no refund API: refund from your bank app, then record it in the back office (Refund → "already refunded outside KRAMA").
 - Refunds are full refunds only (no partial refunds).
 - One currency (USD).
 - No payment emails are sent yet. The confirmation page's "a confirmation has been sent" line is not true until order emails exist.
 
-**What a real provider still needs** (Bakong KHQR, for example):
-1. A merchant account, credentials from the provider, and a sandbox account.
-2. Implement `create()` and `status()` in the adapter (`PaymentProvider` in `apps/api/src/modules/payments/provider.ts`). For Bakong, create builds a dynamic KHQR per order with the exact amount, the order number and an expiry, and status asks Bakong's API from the server. The steps are written in `bakong.ts`.
-3. Draw the QR image on the checkout payment step (today it shows the raw KHQR string).
-4. Tests with recorded sandbox responses; never call the real API from the test suite.
-5. Test end to end in the sandbox: paid, unpaid, expired, wrong amount, and refunds made through the bank.
-6. Monitoring and alerts for failed status checks, plus token renewal before it expires.
-7. Only then enable it in production.
+### Bakong KHQR
+
+How it works:
+- At checkout the API builds a **dynamic KHQR** for the order: the exact amount, the order number as bill number, and an expiry (at most 10 minutes, as NBC asks) inside the code. The checkout shows it on a KHQR card with a *Save QR image* button for customers paying on the same phone.
+- The KHQR string is built by `apps/api/src/modules/payments/khqr.ts`, which reproduces NBC's official `bakong-khqr` SDK. Its tests compare the output with the SDK's own test vectors. The SDK itself isn't installed because it depends on an old axios with known vulnerabilities.
+- The API asks Bakong, server to server, `POST /v1/check_transaction_by_md5` with the QR's md5. An order becomes PAID only when Bakong reports the transaction **for the exact amount and currency**; anything else is flagged for staff.
+- An expired token, a Bakong outage or a "failed" answer never marks an order paid or failed. It stays pending until the QR expires, then gets one last check before the order is cancelled and its stock released.
+
+**Saving requests (Bakong tokens allow about 100 a day).** Each check is one request, so KRAMA rations them:
+- The checkout page refreshes every 4 seconds, but that only reads KRAMA's database. It never calls Bakong.
+- The customer taps **"I've paid"** after paying in their bank app. That's one request, usually the only one an order needs. Taps are at least 8 seconds apart, 6 per order at most.
+- While the checkout page is open, a few automatic checks run (30 s, 75 s, 2.5 min and 5 min after the QR appears). If the page is closed, none run.
+- When a QR expires it gets **one last check** before the order is cancelled.
+- Every request is counted per day (Cambodian date) in the `ProviderUsage` table, against `BAKONG_DAILY_LIMIT`. Automatic checks stop at 75 % of the limit, taps at 95 %, and the rest is kept for expiry checks.
+- An order whose expiry check can't run (limit reached, Bakong down) is kept, not cancelled, and checked again later. After a day without an answer it is closed and flagged for staff.
+- Typical use: 1 request for a customer who taps "I've paid"; up to 5 for one who leaves the page open without paying; 1 for one who closes it. That covers roughly 30-60 orders a day.
+- The admin **Orders** page shows *Bakong checks today: used / limit*.
+- Bakong also documents a check for up to 50 md5s in one request, but it answered 403 for this account's token, so KRAMA doesn't use it.
+
+Setting it up:
+1. **Bakong account:** the account that receives the money, from your bank (ABA, ACLEDA, Wing…). Its id looks like `yourshop@aclb`; your bank app shows it with your KHQR.
+2. **API token:** register at <https://api-bakong.nbc.gov.kh> (project name, organisation, email). NBC emails a verification code, then the token. The token expires every **90 days**; NBC emails a reminder 3 days before. Renew it on the same site and replace `BAKONG_API_TOKEN`.
+3. In `apps/api/.env`:
+   ```
+   PAYMENT_PROVIDER="bakong"
+   BAKONG_ACCOUNT_ID="yourshop@aclb"
+   BAKONG_API_TOKEN="…token from the email…"
+   BAKONG_MERCHANT_NAME="KRAMA"
+   ```
+   Restart the API. The log says `Payments: Bakong KHQR to yourshop@aclb…`, or `Checkout is closed: …` with what is missing.
+4. **Test with real money once:** place an order for a cheap item, scan it with your own bank app and pay. The order should turn PAID within seconds. Also try letting one QR expire.
+
+Good to know:
+- People report that Bakong's API refuses requests from servers outside Cambodia. If the status checks time out, try from a server or network in Cambodia.
+- Each order gets a new QR. A customer who lets it expire places the order again; the stock comes back automatically.
+- If the API log says *Bakong rejected the API token*, renew the token. Until then, payments made can't be confirmed; they are checked again when the token works, as long as the QR hasn't expired. Staff can see pending orders in the back office.
 
 
 
@@ -333,25 +366,22 @@ Font ខ្មែរ: ប្រើ Kantumruy Pro លើគ្រប់ទំព�
 ស្កេន QR code។
 វាយលេខកូដ 6 ខ្ទង់ ហើយរក្សាទុកលេខកូដបម្រុង។
 ចុចប៊ូតុង «បើកផ្ទាំងគ្រប់គ្រង»។
-Bakong (ការបង់ប្រាក់ពិត)
-ឥឡូវការបង់ប្រាក់នៅជាការសាកល្បង (chargeCard() ក្នុង apps/api/src/modules/orders/payment.ts)។ ដើម្បីប្រើ Bakong KHQR ពិត៖
+Bakong KHQR (ការបង់ប្រាក់ពិត) — រួចរាល់ហើយ
+ការបង់ប្រាក់ដោយ Bakong KHQR ត្រូវបានសរសេររួច (apps/api/src/modules/payments/bakong.ts និង khqr.ts)។ របៀបដំឡើង៖
 
-គណនី: បើកគណនី Bakong តាមធនាគាររបស់អ្នក (account ID ដូចជា yourshop@aclb)។ ចុះឈ្មោះយក API token នៅ api-bakong.nbc.gov.kh។ ឯកសារពីអ្នកផ្សេង (មិនមែន NBC) និយាយថា token ត្រូវប្តូរថ្មីរៀងរាល់ ~90 ថ្ងៃ។ សាកលើ server សាកល្បង sit-api-bakong.nbc.gov.kh សិន។
-API: ដំឡើង bakong-khqr (npm) ហើយបង្កើត KHQR មានចំនួនប្រាក់ រូបិយប័ណ្ណ (USD/KHR) និងលេខបញ្ជាទិញ។ វាផ្តល់ qr និង md5។ រក្សាទុក md5 ក្នុង Order ដែលមានស្ថានភាព PENDING។
-ផ្ទាំង checkout: បង្ហាញ QR ហើយសួរ API រៀងរាល់ 3–5 វិនាទី។
-ពិនិត្យការបង់ប្រាក់: API ហៅ POST /v1/check_transaction_by_md5 ជាមួយ token។ ពេលបង់រួច និងចំនួនប្រាក់ត្រូវគ្នា ទើបប្តូរជា PAID ក្នុង transaction។ កុំជឿទិន្នន័យពី browser ដាច់ខាត។
-QR ផុតកំណត់: លុបចោលការបញ្ជាទិញ ហើយបង្វិលស្តុកវិញ។
-ខ្ញុំមិនទាន់បញ្ជាក់ថា API នេះទទួល request ពី server នៅក្រៅប្រទេសកម្ពុជាឬអត់ទេ ដូច្នេះត្រូវសាកពី server របស់អ្នកមុន។ ពេលអ្នកមាន account ID និង token ខ្ញុំអាចសរសេរ code នេះឱ្យបាន។
+គណនី: account ID របស់ Bakong ដែលទទួលប្រាក់ (ដូចជា yourshop@aclb) មាននៅក្នុងកម្មវិធីធនាគារ ជាមួយ KHQR របស់អ្នក។
+Token: ចុះឈ្មោះនៅ api-bakong.nbc.gov.kh។ NBC ផ្ញើលេខកូដផ្ទៀងផ្ទាត់ រួចផ្ញើ token តាម email។ Token ផុតកំណត់រៀងរាល់ 90 ថ្ងៃ (NBC ផ្ញើ email រំលឹក 3 ថ្ងៃមុន)។
+.env: ដាក់ PAYMENT_PROVIDER="bakong", BAKONG_ACCOUNT_ID និង BAKONG_API_TOKEN ក្នុង apps/api/.env រួច restart API។
+សាកម្តង: បញ្ជាទិញទំនិញថោកមួយ ស្កេនដោយកម្មវិធីធនាគាររបស់អ្នក ហើយបង់។ ការបញ្ជាទិញគួរប្តូរជា PAID ក្នុងរយៈពេលប៉ុន្មានវិនាទី។
+ចំណាំ: មានអ្នកនិយាយថា API របស់ Bakong ទទួលតែ request ពី server នៅកម្ពុជា។ បើការពិនិត្យការបង់ប្រាក់ timeout សូមសាកពី server នៅកម្ពុជា។
 
 ចំណុចផ្សេងទៀត
-ប្រទេសលំនាំដើម: checkout នៅតែដាក់ Thailand ជាលំនាំដើម (Cambodia នៅលើគេក្នុងបញ្ជី)។ ចង់ឱ្យខ្ញុំប្តូរទៅ Cambodia ទេ? ជាការកែតែមួយពាក្យ។
+ប្រទេសលំនាំដើម: checkout និងអាសយដ្ឋានថ្មី ឥឡូវដាក់ Cambodia ជាលំនាំដើម។
 Lint: npm run lint មិនដំណើរការទេ ព្រោះ repo គ្មាន ESLint ឬ config តាំងពីមុនមក។ ខ្ញុំមិនបានបន្ថែមវាទេ។
 Commit: commit 15136b5 របស់អ្នកមានការកែប្រែមួយផ្នែករួចហើយ។ នៅសល់ 34 file មិនទាន់ commit ទេ ហើយខ្ញុំមិនបាន commit អ្វីទាំងអស់។
 Sources (Bakong):
 
-Bakong Open API document (Scribd copy)
-KHQR API tester
-helmab/bakong (token renewal note)
-bakong-open-api gem
-ts-khqr README
-bakong-khqr (PyPI)
+Bakong QR Pay Integration (NBC): https://bakong.nbc.gov.kh/download/QR%20Payment%20Integration.pdf
+KHQR SDK guideline (NBC): https://bakong.nbc.gov.kh/download/KHQR%20SDK.pdf
+bakong-khqr (official JavaScript SDK on npm): https://www.npmjs.com/package/bakong-khqr
+Bakong Open API (token registration): https://api-bakong.nbc.gov.kh

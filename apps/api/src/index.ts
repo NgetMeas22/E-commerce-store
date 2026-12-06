@@ -23,6 +23,10 @@ const server = app.listen(config.port, () => {
 if (config.payments.provider && config.payments.unavailableReason) logger.warn(`Checkout is closed: ${config.payments.unavailableReason}`);
 else if (!config.payments.provider) logger.warn('Checkout is closed: no payment provider is configured (PAYMENT_PROVIDER).');
 else if (config.payments.provider === 'demo') logger.warn('Payments use the DEMO provider: test payments only, no money moves. Never use this in a live store.');
+else if (config.payments.provider === 'bakong') {
+  const b = config.payments.bakong;
+  logger.info(`Payments: Bakong KHQR to ${b.accountId} via ${b.apiBase}${b.sandbox ? ' (SIT sandbox: no real money)' : ''} · ${config.payments.expiryMinutes} min to pay`);
+}
 const sweep = setInterval(() => {
   expireStalePayments().catch((err) => logger.error({ err }, 'Payment expiry sweep failed'));
 }, 60_000);

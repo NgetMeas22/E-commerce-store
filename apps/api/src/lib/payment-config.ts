@@ -29,6 +29,7 @@ export type PaymentConfig = {
  *   BAKONG_MERCHANT_CITY   Max 15 characters. Default Phnom Penh.
  *   BAKONG_ACCOUNT_TYPE    individual (default: a personal or shop Bakong account) or merchant (a bank-issued
  *                          merchant account, which also needs BAKONG_MERCHANT_ID and BAKONG_ACQUIRING_BANK).
+ *   BAKONG_DAILY_LIMIT     Requests your token may make per day (default 100). KRAMA rations its checks to stay under it.
  */
 export type BakongConfig = {
   apiBase: string;
@@ -41,6 +42,8 @@ export type BakongConfig = {
   acquiringBank: string;
   /** The SIT sandbox: no real money. */
   sandbox: boolean;
+  /** Bakong API requests allowed per day for this token. */
+  dailyLimit: number;
 };
 
 /** KHQR codes must not stay valid longer than this (National Bank of Cambodia guidance). */
@@ -69,6 +72,11 @@ export function bakongProblems(b: BakongConfig): string[] {
 
 export class PaymentConfigError extends Error {}
 
+const dailyLimit = (raw: string | undefined) => {
+  const n = Number(raw || 100);
+  return Number.isInteger(n) && n >= 5 && n <= 1_000_000 ? n : 100;
+};
+
 export function resolvePaymentConfig(env: Record<string, string | undefined>): PaymentConfig {
   const production = env.NODE_ENV === 'production';
   const raw = (env.PAYMENT_PROVIDER ?? '').trim().toLowerCase();
@@ -86,6 +94,7 @@ export function resolvePaymentConfig(env: Record<string, string | undefined>): P
     merchantId: (env.BAKONG_MERCHANT_ID ?? '').trim(),
     acquiringBank: (env.BAKONG_ACQUIRING_BANK ?? '').trim(),
     sandbox: /\/\/sit-api-bakong\./i.test(apiBase),
+    dailyLimit: dailyLimit(env.BAKONG_DAILY_LIMIT),
   };
   const base = { expiryMinutes, currency: 'USD' as const, bakong };
 

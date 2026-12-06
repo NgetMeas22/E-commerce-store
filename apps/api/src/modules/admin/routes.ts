@@ -11,6 +11,8 @@ import { imageSelect, pickImage, productListInclude, serializeDetailProduct, sor
 import { assertSlugFree, uniqueSkus } from './catalog-tools.js';
 import { orderInclude, PAID_STATUSES, serializeOrder } from '../orders/serialize.js';
 import { cancelUnpaidOrder, refundOrder } from '../payments/service.js';
+import { bakongUsage } from '../payments/bakong.js';
+import { config } from '../../config.js';
 import { mediaRouter } from './media.js';
 import { analyticsRouter } from './analytics.js';
 import { adminLooksRouter } from './looks.js';
@@ -410,6 +412,11 @@ async function setOrderStatus(req: Request, orderId: string, status: Status) {
   }
   return prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: orderInclude });
 }
+
+/** Payment provider request quota for today (Bakong allows a fixed number of API requests per day). */
+adminRouter.get('/payments/usage', requirePermission('orders:read'), async (_req, res) => {
+  res.json({ usage: config.payments.provider === 'bakong' ? await bakongUsage() : null });
+});
 
 adminRouter.get('/orders', requirePermission('orders:read'), async (req, res) => {
   const q = query(

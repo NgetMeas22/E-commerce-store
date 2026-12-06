@@ -6,7 +6,7 @@ import { body, idParam } from '../../lib/validate.js';
 import { conflict, HttpError, notFound } from '../../lib/http.js';
 import { canAccessOrder, orderInclude, serializeOrder, serializePayment } from '../orders/serialize.js';
 import { demoData, type DemoOutcome } from './demo.js';
-import { cancelUnpaidOrder, checkoutProvider, refreshPayment } from './service.js';
+import { cancelUnpaidOrder, checkoutProvider, providerFor, refreshPayment } from './service.js';
 
 export const paymentsRouter = Router();
 
@@ -35,17 +35,32 @@ async function current(paymentId: string, orderId: string) {
     prisma.payment.findUniqueOrThrow({ where: { id: paymentId } }),
     prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude }),
   ]);
-  return { payment: serializePayment(payment), order: serializeOrder(order) };
+  // For providers with an "I've paid" button (Bakong): whether the customer can ask for a check now.
+  const confirm = payment.status === 'PENDING' ? (providerFor(payment.provider).confirmState?.(payment) ?? null) : null;
+  return { payment: serializePayment(payment), order: serializeOrder(order), confirm };
 }
 
 /**
- * Where the payment stands. While it is pending this asks the provider (server to server) and applies the answer,
- * so polling this is how checkout learns that a KHQR payment went through or the time ran out.
+ * Where the payment stands. While it is pending the provider decides whether to really ask its API now (Bakong rations
+ * its requests), so polling this is how checkout learns that a payment went through or the time ran out.
  */
 paymentsRouter.get('/:id', async (req, res) => {
   const payment = await accessiblePayment(req);
-  if (payment.status === 'PENDING') await refreshPayment(payment.id, req);
+  if (payment.status === 'PENDING') await refreshPayment(payment.id, req, 'poll');
   res.json(await current(payment.id, payment.order.id));
+});
+
+/**
+ * The customer says "I've paid": ask the provider now (within its limits: a few seconds apart, a few times per payment).
+ * `checked` says whether the provider was really asked; when it wasn't, `confirm.retryAfterSeconds` says when to try.
+ */
+paymentsRouter.post('/:id/check', async (req, res) => {
+  const payment = await accessiblePayment(req);
+  const provider = providerFor(payment.provider);
+  const before = provider.confirmState?.(payment).lastCheckedAt ?? null;
+  if (payment.status === 'PENDING' && provider.confirmState) await refreshPayment(payment.id, req, 'confirm');
+  const now = await current(payment.id, payment.order.id);
+  res.json({ ...now, checked: now.payment.status !== 'PENDING' || (!!now.confirm && now.confirm.lastCheckedAt !== before) });
 });
 
 /**
