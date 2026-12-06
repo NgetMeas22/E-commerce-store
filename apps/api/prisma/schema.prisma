@@ -424,6 +424,38 @@ model Payment {
   @@index([status, expiresAt])
 }
 
+/// A rating on one of Krama's answers (storefront or back office). A thumbs-up keeps no text; a thumbs-down keeps the
+/// question and the answer, with emails, phone numbers and order numbers removed, so the team can see what went wrong.
+model AssistantFeedback {
+  id         String    @id @default(cuid())
+  /// "store" or "admin"
+  scope      String
+  /// 1 (helpful) or -1 (not helpful)
+  rating     Int
+  question   String?
+  answer     String?
+  locale     String
+  tools      String[]
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([scope, createdAt])
+}
+
+/// Something Krama couldn't answer because the information is missing (an unpublished policy, a product the store
+/// doesn't carry, a feature that doesn't exist), summarised by Krama in a few English words without personal details.
+model AssistantGap {
+  id         String    @id @default(cuid())
+  scope      String
+  topic      String
+  reason     String
+  locale     String
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([scope, createdAt])
+}
+
 /// Requests made to a payment provider's API per day, for providers with a daily quota (Bakong). One row per
 /// provider key (e.g. "bakong:shop@aclb") and day (YYYY-MM-DD in Asia/Phnom_Penh).
 model ProviderUsage {

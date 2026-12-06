@@ -96,7 +96,7 @@ describe('Krama replies', () => {
     expect(seen[0]!.system).toMatch(/flat \$8\.00 per order; free on orders of \$150\.00/);
     expect(seen[0]!.system).toMatch(/TEST MODE/);
     expect(seen[0]!.system).toMatch(/Returns and exchanges: NOT PUBLISHED YET/);
-    expect(seen[0]!.tools.map((t) => t.name)).toEqual(['search_products', 'get_product', 'list_outfits', 'track_order', 'show_products']);
+    expect(seen[0]!.tools.map((t) => t.name)).toEqual(['search_products', 'get_product', 'list_outfits', 'track_order', 'show_products', 'note_gap']);
     const searched = lastToolResult(seen[1]!) as { products: Record<string, unknown>[] };
     expect(searched.products[0]).toMatchObject({ slug: expect.any(String), priceUsd: expect.any(Number), sizes: expect.any(Array) });
     expect(lastToolResult(seen[2]!)).toMatchObject({ notFound: ['test-krama-hidden', 'no-such-product'] });

@@ -4,12 +4,19 @@ import { z } from 'zod';
 import { config } from '../../config.js';
 import { body } from '../../lib/validate.js';
 import { HttpError } from '../../lib/http.js';
+import { can } from '../../lib/permissions.js';
+import { requirePermission } from '../../middleware/auth.js';
 import { ASSISTANT_NAME, assistantAvailable, reply } from './agent.js';
+import { adminReply } from './admin-agent.js';
+import { feedbackSchema, recordFeedback } from './insights.js';
 
 /**
- * Krama, the customer shopping assistant (Phase 1: read-only). It can search products, explain sizes and outfits,
- * track orders and quote store facts; it cannot change anything. Conversations are not stored: the browser keeps
- * them and sends the last few turns with each message. Only metadata (tools used, timing) is logged.
+ * Krama, the assistant.
+ * - POST /chat: customers (read-only: products, sizes, outfits, their orders, store facts).
+ * - POST /admin/chat: the KRAMA team, with tools limited to their role; changes come back as proposals they confirm.
+ * - POST /feedback: a thumbs up or down on an answer.
+ * Conversations are not stored: the browser keeps them and sends the last few turns with each message. Only metadata
+ * (tools used, timing) is logged; a thumbs-down keeps that one question and answer, with personal details removed.
  */
 export const assistantRouter = Router();
 
@@ -49,5 +56,28 @@ assistantRouter.post('/chat', perDay, perMinute, async (req, res) => {
   const started = Date.now();
   const result = await reply({ messages: data.messages, locale: data.locale, userId: req.auth?.userId ?? null });
   req.log.info({ tools: result.tools, cards: result.products.length, ms: Date.now() - started, signedIn: !!req.auth }, 'Krama replied');
-  res.json({ reply: result.reply, products: result.products });
+  res.json({ reply: result.reply, products: result.products, tools: result.tools });
+});
+
+const teamPerMinute = rateLimit({ windowMs: 60_000, limit: config.isTest ? 1000 : 20, standardHeaders: 'draft-8', legacyHeaders: false, message: tooMany('Too many messages to Krama. Wait a moment and try again.') });
+const teamPerDay = rateLimit({ windowMs: 24 * 60 * 60_000, limit: config.isTest ? 10_000 : 600, standardHeaders: 'draft-8', legacyHeaders: false, message: tooMany('Krama has answered a lot of messages today. Please try again tomorrow.') });
+
+assistantRouter.post('/admin/chat', requirePermission('admin:access'), teamPerDay, teamPerMinute, async (req, res) => {
+  if (!assistantAvailable()) throw new HttpError(503, `${ASSISTANT_NAME} is not available right now.`, 'ASSISTANT_OFF');
+  const data = body(req, chatSchema);
+  const started = Date.now();
+  const { user } = req.auth!;
+  const result = await adminReply({ messages: data.messages, locale: data.locale, user: { id: user.id, role: user.role, name: user.name } });
+  req.log.info({ tools: result.tools, actions: result.actions.map((a) => a.kind), ms: Date.now() - started, role: user.role }, 'Krama (team) replied');
+  res.json({ reply: result.reply, actions: result.actions, tools: result.tools });
+});
+
+const feedbackLimit = rateLimit({ windowMs: 60_000, limit: config.isTest ? 1000 : 30, standardHeaders: 'draft-8', legacyHeaders: false, message: tooMany('Thanks! That is enough feedback for a moment.') });
+
+assistantRouter.post('/feedback', feedbackLimit, async (req, res) => {
+  const data = body(req, feedbackSchema);
+  // Ratings on the team assistant come only from the team.
+  if (data.scope === 'admin' && !(req.auth && can(req.auth.user.role, 'admin:access'))) throw new HttpError(403, 'Not allowed', 'FORBIDDEN');
+  await recordFeedback(data);
+  res.status(201).json({ ok: true });
 });

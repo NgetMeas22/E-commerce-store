@@ -10,12 +10,14 @@ import { authUserSelect, requirePermission } from '../../middleware/auth.js';
 import { imageSelect, pickImage, productListInclude, serializeDetailProduct, sortSizes } from '../catalog/serialize.js';
 import { assertSlugFree, uniqueSkus } from './catalog-tools.js';
 import { orderInclude, PAID_STATUSES, serializeOrder } from '../orders/serialize.js';
+import { ORDER_STATUSES as STATUSES, transitionError, type OrderStatusName as Status } from '../orders/transitions.js';
 import { cancelUnpaidOrder, refundOrder } from '../payments/service.js';
 import { bakongUsage } from '../payments/bakong.js';
 import { config } from '../../config.js';
 import { mediaRouter } from './media.js';
 import { analyticsRouter } from './analytics.js';
 import { adminLooksRouter } from './looks.js';
+import { assistantInsightsRouter } from '../assistant/insights-routes.js';
 import { assertDistinctVariants, auditProductCreated, checkNewProduct, createProduct, imageInput, productSchema, replaceImages, variantSchema } from './product-create.js';
 
 export const adminRouter = Router();
@@ -24,6 +26,7 @@ adminRouter.use(requirePermission('admin:access'));
 adminRouter.use(mediaRouter);
 adminRouter.use(analyticsRouter);
 adminRouter.use('/looks', adminLooksRouter);
+adminRouter.use('/assistant', assistantInsightsRouter);
 
 /* ---------- Shared list helpers ---------- */
 
@@ -365,28 +368,7 @@ adminRouter.delete('/categories/:id', requirePermission('products:write'), async
 
 /* ---------- Orders ---------- */
 
-const STATUSES = ['PENDING', 'PAID', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'] as const;
-type Status = (typeof STATUSES)[number];
-const FULFILMENT: readonly Status[] = ['PAID', 'SHIPPED', 'DELIVERED'];
-
-/**
- * Status changes staff can make by hand. Money never moves here:
- *   - PAID only follows a payment the provider confirmed (never set by hand);
- *   - an unpaid (PENDING) order can be cancelled: its payment is cancelled and the stock released, once;
- *   - paid orders move freely between PAID, SHIPPED and DELIVERED (fulfilment, including corrections);
- *   - a paid order is cancelled or refunded through POST /orders/:id/refund, which sends the money back first.
- */
-function transitionError(from: Status, to: Status): string | null {
-  if (from === to) return null;
-  if (to === 'PAID' && from === 'PENDING') return 'An order becomes paid only when the payment provider confirms the payment. It cannot be marked paid by hand.';
-  if (to === 'CANCELLED' && from === 'PENDING') return null;
-  if (FULFILMENT.includes(from) && FULFILMENT.includes(to)) return null;
-  if (to === 'CANCELLED' || to === 'REFUNDED') return FULFILMENT.includes(from) ? 'This order is paid. Use Refund to cancel it and send the money back.' : 'This order is already closed.';
-  if (from === 'PENDING') return 'This order is waiting for payment. It can only be cancelled until the payment is confirmed.';
-  return 'This order is closed and its status can no longer change.';
-}
-
-/** Change an order's status by hand, within the rules above. Cancelling an unpaid order restocks its items (only once). */
+/** Change an order's status by hand, within the rules in orders/transitions.ts. Cancelling an unpaid order restocks its items (only once). */
 async function setOrderStatus(req: Request, orderId: string, status: Status) {
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order) throw notFound('Order');

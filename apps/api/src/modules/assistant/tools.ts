@@ -4,9 +4,10 @@ import { prisma } from '../../lib/prisma.js';
 import { buildWhere } from '../catalog/routes.js';
 import { productListInclude, serializeDetailProduct, serializeListProduct, type ListProductDTO } from '../catalog/serialize.js';
 import { lookOrder, slotToApi } from '../looks/routes.js';
+import { NOTE_GAP_DECLARATION, noteGapSchema, recordGap } from './insights.js';
 
 /**
- * What Krama can look up. Read-only: no tool changes anything. Arguments come from the model, so every tool
+ * What Krama can look up. Read-only: no tool changes the store (note_gap only records a question Krama couldn't answer). Arguments come from the model, so every tool
  * validates them; results are compact facts with no addresses, phone numbers or emails.
  */
 
@@ -17,6 +18,10 @@ export type ToolContext = {
   shown: string[];
   /** Every product a tool returned this turn (slug → name), so products named in the reply can get cards too. */
   found?: Map<string, string>;
+  /** The page language, kept with any gap Krama notes. */
+  locale?: 'km' | 'en';
+  /** Gaps noted this reply (one is enough). */
+  gapsNoted?: number;
 };
 
 const CATEGORY_SLUGS = ['tops', 'bottoms', 'outerwear', 'shoes', 'bags', 'watches', 'accessories'];
@@ -65,6 +70,7 @@ export const TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description: `Show product cards (photo, price, Add to bag) under your reply. Call it whenever you recommend specific products. Up to ${MAX_CARDS} slugs from search or outfit results.`,
     parametersJsonSchema: { type: 'object', properties: { slugs: { type: 'array', items: { type: 'string' }, maxItems: MAX_CARDS } }, required: ['slugs'] },
   },
+  NOTE_GAP_DECLARATION,
 ];
 
 const usd = (cents: number) => Math.round(cents) / 100;
@@ -130,6 +136,7 @@ const schemas = {
   list_outfits: z.object({}).passthrough(),
   track_order: z.object({ orderNumber: z.string().trim().max(20).optional(), email: z.string().trim().max(200).optional() }),
   show_products: z.object({ slugs: z.array(z.string().trim().max(120)).max(8) }),
+  note_gap: noteGapSchema,
 };
 export type ToolName = keyof typeof schemas;
 export const isToolName = (n: string): n is ToolName => n in schemas;
@@ -229,6 +236,12 @@ export async function runTool(name: string, rawArgs: unknown, ctx: ToolContext):
       }
       const missing = unique.filter((s) => !rows.some((r) => r.slug === s));
       return { showing: ctx.shown, ...(missing.length ? { notFound: missing } : {}) };
+    }
+
+    case 'note_gap': {
+      if (ctx.gapsNoted) return { noted: true };
+      ctx.gapsNoted = (ctx.gapsNoted ?? 0) + 1;
+      return recordGap('store', ctx.locale ?? 'km', args);
     }
   }
 }

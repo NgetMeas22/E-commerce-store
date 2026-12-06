@@ -40,6 +40,7 @@ export const AUDIT_ACTIONS = [
   'payment.expired',
   'payment.cancelled',
   'payment.review_needed',
+  'assistant.insights_resolved',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

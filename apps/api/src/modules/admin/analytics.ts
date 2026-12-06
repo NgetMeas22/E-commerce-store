@@ -78,7 +78,8 @@ function series(from: Date, to: Date, unit: Unit, tz: string) {
     ORDER BY b.bucket`;
 }
 
-async function totals(from: Date, to: Date) {
+/** Paid revenue, orders, average order, items sold and new customers between two moments. */
+export async function totals(from: Date, to: Date) {
   const where = { status: { in: [...PAID_STATUSES] }, createdAt: { gte: from, lt: to } };
   const [revenue, orders, items, customers] = await Promise.all([
     prisma.order.aggregate({ where, _sum: { totalCents: true } }),

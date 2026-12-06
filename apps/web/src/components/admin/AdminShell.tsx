@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion } from 'motion/react';
-import { Boxes, Layers, LayoutDashboard, LogOut, Package, ScrollText, Shirt, Store, Users } from 'lucide-react';
+import { Boxes, Layers, LayoutDashboard, LogOut, Package, ScrollText, Shirt, Sparkles, Store, Users } from 'lucide-react';
 import { SignOutButton } from '@/components/account/SignOutButton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
@@ -12,6 +12,7 @@ import { stripLocale, type TranslationKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { Avatar } from '@/components/account/Avatar';
 import { roleLabel } from './AdminKit';
+import { KramaAssistant } from '@/components/assistant/KramaAssistant';
 
 const LINKS: { href: string; label: TranslationKey; icon: typeof Store; permission: Permission }[] = [
   { href: '/admin', label: 'admin.nav.dashboard', icon: LayoutDashboard, permission: 'admin:access' },
@@ -21,6 +22,7 @@ const LINKS: { href: string; label: TranslationKey; icon: typeof Store; permissi
   { href: '/admin/customers', label: 'admin.nav.customers', icon: Users, permission: 'users:read' },
   { href: '/admin/inventory', label: 'admin.nav.inventory', icon: Boxes, permission: 'products:read' },
   { href: '/admin/audit', label: 'admin.nav.audit', icon: ScrollText, permission: 'audit:view' },
+  { href: '/admin/assistant', label: 'admin.nav.krama', icon: Sparkles, permission: 'reports:view' },
 ];
 
 /** Back-office chrome. The server layout already checked access; the nav only shows sections this role can open. */
@@ -73,6 +75,7 @@ export function AdminShell({ user: initialUser, children }: { user: User; childr
           </Link>
         </nav>
         <div className="min-w-0 flex-1">{children}</div>
+        <KramaAssistant scope="admin" />
       </div>
     </div>
   );

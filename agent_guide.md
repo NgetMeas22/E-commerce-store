@@ -31,7 +31,7 @@ krama/
 │  │  │  │  ├─ auth/            Password, 2FA, sessions, Google OAuth, email OTP (social-otp.ts)
 │  │  │  │  ├─ orders/          Checkout (routes.ts), order serialisation + access (serialize.ts)
 │  │  │  │  ├─ payments/        Payment state machine (service.ts), provider interface, demo + Bakong adapters, routes
-│  │  │  │  ├─ assistant/       Krama chat: Gemini tool loop (agent.ts), read-only tools (tools.ts), store facts (store-info.ts)
+│  │  │  │  ├─ assistant/       Krama: shared Gemini loop (agent.ts), store tools (tools.ts), team assistant (admin-agent.ts, admin-tools.ts, admin-help.ts), ratings + unanswered topics (insights.ts, insights-routes.ts), store facts (store-info.ts)
 │  │  │  │  ├─ admin/           Products, orders, customers, inventory, audit, media, analytics
 │  │  │  │  └─ ai/              Product draft generation/tidying (used by admin media routes)
 │  │  │  ├─ middleware/         auth, security, errors
@@ -236,7 +236,7 @@ API_URL=http://localhost:4000
 
 - `npm test` runs API integration tests. The suite creates/migrates/seeds `TEST_DATABASE_URL` and refuses to run if it equals `DATABASE_URL`.
 - Tests use a fake AI generator and throwaway upload folder; never real API keys or your photos.
-- Current API test files include `api.test.ts`, `admin.test.ts`, `security.test.ts`, `payments.test.ts`, `assistant.test.ts`, `looks.test.ts`, `ai-config.test.ts`, `ai-models.test.ts`, `social-otp.test.ts`.
+- Current API test files include `api.test.ts`, `admin.test.ts`, `security.test.ts`, `payments.test.ts`, `bakong.test.ts`, `assistant.test.ts`, `assistant-admin.test.ts`, `looks.test.ts`, `ai-config.test.ts`, `ai-models.test.ts`, `social-otp.test.ts`.
 - Checkout in tests: send an `Idempotency-Key` header; `placeOrder()` in `tests/helpers.ts` places an order and pays it with the demo provider. `setCheckoutProviderForTests()` swaps the provider (null = unavailable). The suite forces `PAYMENT_PROVIDER=demo`.
 - Test helpers live in `apps/api/tests/helpers.ts` (cookie-keeping browser, TOTP, mail outbox).
 - `npm run typecheck` checks both apps.
@@ -276,6 +276,12 @@ npm run lint -w apps/web  # if you touched web code
   - Gemini refuses request deadlines under 10 s.
   - The whole reply has a ~25 s budget because Next's rewrite proxy cuts requests at 30 s.
   - Tests use `setAssistantModelForTests()`.
+  - The team assistant (`POST /assistant/admin/chat`, behind `requirePermission('admin:access')`):
+    - Each tool in `admin-tools.ts` lists the permissions it needs. The model only gets the tools the role allows, and `runAdminTool` checks again.
+    - Customer emails are masked with `maskEmail`. Never return street addresses, phone numbers, tokens or settings.
+    - Changes are only proposed (`propose_action`, at most 3 per answer, validated against `orders/transitions.ts`). The browser applies them through the existing admin endpoints when the person presses Confirm (`components/assistant/AnswerExtras.tsx`). Never let a tool write to the database except `note_gap`.
+  - Insights: `note_gap` and `POST /assistant/feedback` store text only after `scrub()` (removes emails, phone numbers, order numbers, long digit runs). The report is at `/admin/assistant` (`reports:view`).
+  - Order status rules live in `src/modules/orders/transitions.ts`, shared by the admin API and the assistant.
 - **Checkout idempotency.** `POST /orders` needs an `Idempotency-Key` header (16–100 chars); the same key from the same buyer returns the same order (200, `replayed: true`).
 - **Expiry sweep.** `src/index.ts` runs `expireStalePayments()` every minute (not in tests; call it directly there).
 - **Next docs:** read `node_modules/next/dist/docs/` before changing Next APIs.
@@ -293,7 +299,7 @@ npm run lint -w apps/web  # if you touched web code
 | Change auth/session | `apps/api/src/lib/sessions.ts`, `apps/api/src/modules/auth/routes.ts`, `apps/api/src/modules/auth/social-otp.ts`, `apps/web/src/proxy.ts` |
 | Change i18n/locale routing | `apps/web/src/lib/i18n.ts`, `apps/web/src/components/providers/LocaleProvider.tsx`, `apps/web/src/proxy.ts` |
 | Change AI product drafts | `apps/api/src/modules/ai/`, `apps/api/src/modules/admin/media.ts`, `apps/web/src/components/admin/` |
-| Change the Krama assistant | `apps/api/src/modules/assistant/`, `apps/api/src/lib/assistant-config.ts`, `apps/web/src/components/assistant/KramaAssistant.tsx`, `apps/web/src/lib/messages/assistant.ts` |
+| Change the Krama assistant | `apps/api/src/modules/assistant/`, `apps/api/src/lib/assistant-config.ts`, `apps/web/src/components/assistant/KramaAssistant.tsx` (`scope="store" \| "admin"`), `AnswerExtras.tsx` (Confirm cards, ratings), `apps/web/src/app/admin/assistant/page.tsx` (insights), `apps/web/src/lib/messages/assistant.ts` |
 | Change checkout / payments | `apps/api/src/modules/orders/routes.ts`, `apps/api/src/modules/payments/`, `apps/api/src/lib/payment-config.ts`, `apps/web/src/components/checkout/` |
 | Add a payment provider | Implement `PaymentProvider` (`apps/api/src/modules/payments/provider.ts`), register it in `service.ts`, extend `payment-config.ts`; `bakong.ts` is the worked example |
 | Change shop UI | `apps/web/src/app/shop/`, `apps/web/src/components/shop/` |

@@ -6,48 +6,69 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowUp, MessageCircleHeart, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
-import { stripLocale } from '@/lib/i18n';
-import type { ProductListItem } from '@/lib/types';
+import { stripLocale, type TranslationKey } from '@/lib/i18n';
+import { can, type ProductListItem } from '@/lib/types';
 import { pickImage } from '@/lib/media';
 import { cn, formatPrice } from '@/lib/utils';
 import { useBag } from '@/components/providers/BagProvider';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { ProductThumb } from '@/components/product/ProductMedia';
+import { AnswerActions, RateAnswer, type ProposedAction } from './AnswerExtras';
 
 /**
- * Krama, the shopping assistant (Phase 1: read-only). It finds products, helps with sizes and outfits, tracks orders
- * and answers store questions in Khmer or English. The conversation lives in this browser tab only (sessionStorage);
- * each message sends the last few turns to the API, which asks Gemini and the store's read-only tools.
+ * Krama, the assistant, in two places:
+ * - scope "store": the shopping assistant. Finds products, helps with sizes and outfits, tracks orders and answers store
+ *   questions (read-only).
+ * - scope "admin": the team assistant in the back office. Answers about sales, orders, stock and customers within the
+ *   person's role, explains the back office, and prepares changes that happen only when the person presses Confirm.
+ * Khmer or English. The conversation lives in this browser tab only (sessionStorage); each message sends the last few
+ * turns to the API. Every answer can be rated with a thumbs up or down.
  */
 
-type Message = { id: string; role: 'user' | 'assistant'; text: string; products?: ProductListItem[]; failed?: boolean };
+type Scope = 'store' | 'admin';
+type Message = {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  products?: ProductListItem[];
+  actions?: ProposedAction[];
+  tools?: string[];
+  rating?: 1 | -1;
+  failed?: boolean;
+};
 type Status = { enabled: boolean; name: string; support: { url: string; email: string } };
+type Reply = { reply: string; products?: ProductListItem[]; actions?: ProposedAction[]; tools?: string[] };
 
-const STORE_KEY = 'krama.chat.v1';
+const STORE_KEYS: Record<Scope, string> = { store: 'krama.chat.v1', admin: 'krama.team.v1' };
+const STORE_CHIPS: TranslationKey[] = ['assistant.chipFind', 'assistant.chipSize', 'assistant.chipOutfit', 'assistant.chipOrder'];
 const MAX_KEPT = 30;
 const SENT_TURNS = 12;
 const HIDDEN_ON = ['/admin', '/checkout', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email'];
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-const load = (): Message[] => {
+const load = (key: string): Message[] => {
   try {
-    const raw = sessionStorage.getItem(STORE_KEY);
+    const raw = sessionStorage.getItem(key);
     return raw ? (JSON.parse(raw) as Message[]).slice(-MAX_KEPT) : [];
   } catch {
     return [];
   }
 };
-const save = (messages: Message[]) => {
+const save = (key: string, messages: Message[]) => {
   try {
-    sessionStorage.setItem(STORE_KEY, JSON.stringify(messages.slice(-MAX_KEPT)));
+    sessionStorage.setItem(key, JSON.stringify(messages.slice(-MAX_KEPT)));
   } catch {
     /* private mode: the chat just won't survive a reload */
   }
 };
 
-export function KramaAssistant() {
+export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
   const pathname = stripLocale(usePathname());
   const { t, locale } = useLocale();
+  const { user } = useAuth();
+  const team = scope === 'admin';
+  const key = STORE_KEYS[scope];
   const reduce = useReducedMotion();
   const [status, setStatus] = useState<Status | null>(null);
   const [open, setOpen] = useState(false);
@@ -61,10 +82,10 @@ export function KramaAssistant() {
     api<Status>('/assistant/status')
       .then(setStatus)
       .catch(() => setStatus(null));
-    setMessages(load());
-  }, []);
+    setMessages(load(key));
+  }, [key]);
 
-  useEffect(() => save(messages), [messages]);
+  useEffect(() => save(key, messages), [key, messages]);
 
   // Newest message in view; focus the box when the chat opens.
   useEffect(() => {
@@ -92,8 +113,8 @@ export function KramaAssistant() {
       setSending(true);
       try {
         const turns = [...base, mine].slice(-SENT_TURNS).map((m) => ({ role: m.role, text: m.text }));
-        const r = await api<{ reply: string; products: ProductListItem[] }>('/assistant/chat', { method: 'POST', body: { locale, messages: turns } });
-        setMessages((list) => [...list, { id: uid(), role: 'assistant', text: r.reply, products: r.products }]);
+        const r = await api<Reply>(team ? '/assistant/admin/chat' : '/assistant/chat', { method: 'POST', body: { locale, messages: turns } });
+        setMessages((list) => [...list, { id: uid(), role: 'assistant', text: r.reply, products: r.products, actions: r.actions?.length ? r.actions : undefined, tools: r.tools }]);
       } catch (e) {
         // Known problems in the visitor's language; anything else gets the plain "couldn't answer".
         const code = e instanceof ApiError ? e.code : '';
@@ -103,8 +124,15 @@ export function KramaAssistant() {
         setSending(false);
       }
     },
-    [messages, sending, locale, t],
+    [messages, sending, locale, t, team],
   );
+
+  const update = (id: string, patch: Partial<Message>) => setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  /** The question an answer replied to (for a thumbs-down). */
+  const questionBefore = (id: string) => {
+    const i = messages.findIndex((m) => m.id === id);
+    return [...messages.slice(0, i)].reverse().find((m) => m.role === 'user')?.text ?? '';
+  };
 
   const retry = () => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
@@ -113,11 +141,23 @@ export function KramaAssistant() {
     void send(lastUser.text, messages.slice(0, idx));
   };
 
-  if (!status?.enabled || HIDDEN_ON.some((p) => pathname.startsWith(p))) return null;
+  if (!status?.enabled || (!team && HIDDEN_ON.some((p) => pathname.startsWith(p)))) return null;
   const support = status.support;
   const supportHref = support.url || (support.email ? `mailto:${support.email}` : '');
   const fresh = messages.length === 0;
   const onProduct = pathname.startsWith('/product/');
+  const firstName = user?.name.split(' ')[0] ?? '';
+  // Team: suggestions that fit what this person's role can see and do.
+  const chips: TranslationKey[] = team
+    ? ([
+        user && can(user, 'reports:view') ? 'assistant.chipSales' : null,
+        'assistant.chipShip',
+        'assistant.chipLow',
+        user && can(user, 'orders:refund') ? 'assistant.chipRefund' : 'assistant.chipPayments',
+        user && can(user, 'reports:view') ? null : 'assistant.chipStockHow',
+      ].filter(Boolean) as TranslationKey[])
+    : STORE_CHIPS;
+  const greeting = team ? t(user && can(user, 'reports:view') ? 'assistant.teamGreetingSales' : 'assistant.teamGreeting', { name: firstName }) : t('assistant.greeting');
 
   return (
     <>
@@ -134,13 +174,13 @@ export function KramaAssistant() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.6, y: 20 }}
             transition={{ type: 'spring', stiffness: 380, damping: 26 }}
-            // Phones: a round button above the dock, the home hero's arrows and the product page's buy bar.
-            // Desktop: a labelled pill bottom-right, lifted above the product page's buy bar there.
+            // Store, phones: a round button above the dock, the home hero's arrows and the product page's buy bar.
+            // Desktop: a labelled pill bottom-right, lifted above the product page's buy bar there. Back office: bottom-right.
             className={cn(
-              'group fixed bottom-[calc(max(12px,env(safe-area-inset-bottom))+136px)] right-3 z-[45] flex items-center gap-3 rounded-full bg-ink p-1 text-paper ring-1 ring-white/10',
+              'group fixed right-3 z-[45] flex items-center gap-3 rounded-full bg-ink p-1 text-paper ring-1 ring-white/10',
               'shadow-[0_18px_40px_-16px_rgba(18,18,18,.65)] transition-[translate,box-shadow] duration-300 ease-[var(--ease-out-expo)] hover:shadow-[0_24px_48px_-16px_rgba(18,18,18,.7)] motion-safe:hover:-translate-y-0.5',
               'md:right-6 md:p-1.5 md:pr-5',
-              onProduct ? 'md:bottom-24' : 'md:bottom-6',
+              team ? 'bottom-[max(16px,env(safe-area-inset-bottom))] md:bottom-6' : cn('bottom-[calc(max(12px,env(safe-area-inset-bottom))+136px)]', onProduct ? 'md:bottom-24' : 'md:bottom-6'),
             )}
           >
             <motion.span
@@ -156,7 +196,7 @@ export function KramaAssistant() {
                 {t('assistant.open')}
                 <Sparkles aria-hidden className="h-3.5 w-3.5 text-[#e9d9a8] transition-transform duration-500 group-hover:rotate-12 group-hover:scale-110" />
               </span>
-              <span className="text-[11px] text-paper/55">{t('assistant.tagline')}</span>
+              <span className="text-[11px] text-paper/55">{t(team ? 'assistant.teamTagline' : 'assistant.tagline')}</span>
             </span>
           </motion.button>
         )}
@@ -184,7 +224,7 @@ export function KramaAssistant() {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[15px] font-semibold leading-tight">{status.name}</p>
-                <p className="truncate text-[12px] text-stone">{t('assistant.subtitle')}</p>
+                <p className="truncate text-[12px] text-stone">{t(team ? 'assistant.teamSubtitle' : 'assistant.subtitle')}</p>
               </div>
               {!fresh && (
                 <button type="button" onClick={() => setMessages([])} aria-label={t('assistant.newChat')} title={t('assistant.newChat')} className="flex h-9 w-9 items-center justify-center rounded-full text-stone transition hover:bg-ink/5 hover:text-ink">
@@ -198,10 +238,10 @@ export function KramaAssistant() {
 
             {/* Conversation */}
             <div ref={listRef} data-lenis-prevent className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4" aria-live="polite">
-              <Bubble role="assistant">{t('assistant.greeting')}</Bubble>
+              <Bubble role="assistant">{greeting}</Bubble>
               {fresh && (
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {(['assistant.chipFind', 'assistant.chipSize', 'assistant.chipOutfit', 'assistant.chipOrder'] as const).map((k, i) => (
+                  {chips.map((k, i) => (
                     <motion.button
                       key={k}
                       type="button"
@@ -227,6 +267,10 @@ export function KramaAssistant() {
                     </button>
                   )}
                   {!!m.products?.length && <ProductStrip products={m.products} />}
+                  {team && !!m.actions?.length && <AnswerActions actions={m.actions} onChange={(actions) => update(m.id, { actions })} />}
+                  {m.role === 'assistant' && !m.failed && (
+                    <RateAnswer scope={scope} rating={m.rating} question={questionBefore(m.id)} answer={m.text} tools={m.tools} onRated={(rating) => update(m.id, { rating })} />
+                  )}
                 </div>
               ))}
               {sending && <Typing label={t('assistant.typing')} />}
@@ -246,8 +290,8 @@ export function KramaAssistant() {
                   rows={1}
                   value={input}
                   maxLength={1000}
-                  placeholder={t('assistant.placeholder')}
-                  aria-label={t('assistant.placeholder')}
+                  placeholder={t(team ? 'assistant.teamPlaceholder' : 'assistant.placeholder')}
+                  aria-label={t(team ? 'assistant.teamPlaceholder' : 'assistant.placeholder')}
                   onChange={(e) => {
                     setInput(e.target.value);
                     e.target.style.height = 'auto';
@@ -271,8 +315,8 @@ export function KramaAssistant() {
                 </button>
               </form>
               <div className={cn('mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-stone', supportHref ? 'justify-between' : 'justify-center')}>
-                <span className={cn('min-w-0', supportHref ? 'flex-1' : 'text-center')}>{t('assistant.disclaimer')}</span>
-                {supportHref && (
+                <span className={cn('min-w-0', supportHref && !team ? 'flex-1' : 'text-center')}>{t(team ? 'assistant.teamDisclaimer' : 'assistant.disclaimer')}</span>
+                {supportHref && !team && (
                   <a href={supportHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-ink underline-offset-2 hover:underline">
                     <MessageCircleHeart className="h-3.5 w-3.5" /> {t('assistant.human')}
                   </a>

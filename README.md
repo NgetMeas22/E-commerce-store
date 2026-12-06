@@ -158,6 +158,24 @@ What it does *not* do:
 
 Krama is rate-limited (12 messages a minute, 300 a day per visitor) and shows a *Talk to a person* link when `SUPPORT_CONTACT_URL` or `SUPPORT_EMAIL` is set.
 
+**Krama for the team:** the same chat button in the back office, for Staff, Admin and Super Admin. It only uses what the person's role allows, so Staff never see revenue or customer accounts. It can:
+- summarise sales and best sellers;
+- find orders and explain one in detail;
+- report stock and products;
+- look up customers;
+- check payments (pending, flagged for review, the Bakong daily limit) and recent activity;
+- explain how to do things in the back office.
+
+When asked for a change, it prepares a card with **Confirm**. Nothing changes until the person presses it, and the change then goes through the normal admin endpoint, with its permission checks, validation and audit log. Krama can prepare three kinds of change:
+- an order status (shipped, delivered, cancelling an unpaid order);
+- a stock level;
+- showing or hiding a product.
+
+**Ratings and Krama insights:** every answer, in the store and the back office, has a thumbs up and down.
+- A thumbs-down keeps that question and answer, with emails, phone numbers and order numbers removed.
+- When Krama can't answer because something is missing (an unpublished policy, a product the store doesn't carry, a feature the back office lacks), it notes the topic in a few words.
+- The back office page **Krama insights** (Admin) shows the ratings and the most asked unanswered topics, with *Mark fixed* and *Mark reviewed* buttons.
+
 **Alerts:** signing out asks for confirmation first and then says goodbye; adding to the bag offers *View bag*, removing offers *Undo*, saving to the wishlist offers *View*; you get a notice if your session ends on another device, and when the connection drops or comes back.
 
 **Accounts:** register and sign in (the guest bag and wishlist merge on login), profile and password changes, an order history with a status timeline and cancel-before-shipping, and address management.
@@ -195,7 +213,8 @@ Every table keeps its filters, sort and page in the URL, so views can be shared 
 | Wishlist | `GET /wishlist` · `POST /wishlist` · `DELETE /wishlist/:productId` · `POST /wishlist/merge` · `POST /wishlist/resolve` |
 | Addresses | `GET/POST /addresses` · `PATCH/DELETE /addresses/:id` |
 | Orders | `POST /orders` (guest or user; header `Idempotency-Key` required; card fields refused) · `GET /orders` · `GET /orders/:number[?token]` · `POST /orders/:number/cancel` |
-| Assistant (Krama) | `GET /assistant/status` · `POST /assistant/chat` `{ locale: km \| en, messages: [{ role: user \| assistant, text }] }` → `{ reply, products }` |
+| Assistant (Krama) | `GET /assistant/status` · `POST /assistant/chat` `{ locale: km \| en, messages: [{ role: user \| assistant, text }] }` → `{ reply, products, tools }` · `POST /assistant/admin/chat` (back office) → `{ reply, actions, tools }` · `POST /assistant/feedback` `{ scope: store \| admin, rating: 1 \| -1, … }` |
+| Krama insights (admin) | `GET /admin/assistant/report?days=30` · `POST /admin/assistant/resolve` `{ gapIds, feedbackIds }` |
 | Payments | `GET /payments/config` · `GET /payments/:id[?token]` (checks with the provider while pending) · `POST /payments/:id/cancel` · `POST /payments/:id/demo` `{ outcome: succeed \| decline }` (demo provider only, never in production) |
 | Admin | `GET /admin/stats` · `GET /admin/products?q&category&status&stock&sort&dir&page&limit` · `POST /admin/products` · `POST /admin/products/bulk` · `GET/PATCH/DELETE /admin/products/:id` · `POST/PATCH/DELETE /admin/categories[/:id]` · `GET /admin/orders?q&status&from&to&sort&dir&page&limit` · `GET/PATCH /admin/orders/:id` · `POST /admin/orders/bulk` (returns `skipped` with reasons) · `POST /admin/orders/:id/refund` `{ reason, manual? }` (`orders:refund`) · `GET /admin/customers?q&role&sort&dir&page&limit` · `GET /admin/customers/:id` · `GET /admin/inventory?q&category&stock&sort&dir&page&limit` · `PATCH /admin/inventory/:id` · `POST /admin/inventory/bulk` · `PATCH /admin/users/:id/role` (super admin) · `GET /admin/audit?q&action&actor&entityType&entityId&from&to&page&limit` |
 | Photos & AI (admin) | `POST /admin/uploads` (multipart `files`) · `DELETE /admin/uploads/:id` · `GET /admin/ai/status` · `POST /admin/ai/product-draft` `{ assetIds, hint? }` · photos served at `GET /uploads/<file>.webp` |
@@ -245,7 +264,7 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 - **Payments:** see [Payments](#payments) below.
 - **Production:** set `NODE_ENV=production`, a long random `JWT_SECRET`, a `DATA_ENCRYPTION_KEY` (32 random bytes, base64) and `SMTP_URL`/`MAIL_FROM` on the API. Checkout stays closed until a real, tested payment provider is configured (`PAYMENT_PROVIDER`); the demo provider stops the API from starting in production. set `API_URL` (and `NODE_ENV=production`) for the web app; serve both over HTTPS behind the same domain, and run `npm run db:migrate` on deploy. Every variable is listed in `apps/api/.env.example`.
 
-### Krama (shopping assistant)
+### Krama (store and team assistant)
 
 - **Turn it on:** put a Google Gemini key in `apps/api/.env` (`GEMINI_API_KEY`, the same key the AI product drafts use), then restart `npm run dev`. `ASSISTANT=off` hides it.
 - **Model:** `gemini-3.5-flash-lite` by default; change it with `ASSISTANT_MODEL`. Busy or over-quota models fall back automatically, the same way the drafts do. A reply must finish within about 25 seconds, otherwise Krama answers "busy, try again".
@@ -253,10 +272,14 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 - **Talking to a person:** set `SUPPORT_CONTACT_URL` (for example a Telegram link) and/or `SUPPORT_EMAIL`.
 - **Privacy:**
   - Messages are sent to Google Gemini to produce the answer, so mention this in your privacy policy.
-  - Krama's order lookups never return addresses, phone numbers or emails.
-  - Conversations are not stored on the server.
-- **Tests:** `tests/assistant.test.ts` uses a scripted fake model and never calls Gemini.
-- **Next phases:** a read-only assistant for the back office, then actions that need a confirm button, ratings on answers, and a report of unanswered questions.
+  - Krama's order lookups in the store never return addresses, phone numbers or emails.
+  - The team assistant sends Gemini what the team asks about: names, partly hidden emails (`j•••@gmail.com`), city and country, never street addresses or phone numbers.
+  - Conversations are not stored on the server. What is stored: thumbs-up counts; on a thumbs-down, the question and answer with personal details removed; and short unanswered topics.
+- **The team assistant:**
+  - Its tools are in `apps/api/src/modules/assistant/admin-tools.ts`, each with the permission it needs.
+  - Its how-to guides are in `admin-help.ts`. Keep them in step when a back-office page changes.
+  - It never changes anything itself: `propose_action` returns a card, and the browser applies it with the normal admin endpoint when the person presses Confirm.
+- **Tests:** `tests/assistant.test.ts` and `tests/assistant-admin.test.ts` use a scripted fake model and never call Gemini.
 
 ### Payments
 
