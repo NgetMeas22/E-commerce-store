@@ -22,6 +22,14 @@ export function getProducts(params: Record<string, string | undefined>) {
   return get<{ products: ProductListItem[]; pagination: Pagination }>(`/products${qs ? `?${qs}` : ''}`);
 }
 
+/** Every product matching the filters, fetched 60 at a time (the API's page size limit), up to `max`. */
+export async function getAllProducts(params: Record<string, string | undefined>, max = 240) {
+  const first = await getProducts({ ...params, limit: '60', page: '1' });
+  const pages = Math.min(first.pagination.pages, Math.ceil(max / 60));
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, k) => getProducts({ ...params, limit: '60', page: String(k + 2) })));
+  return [first, ...rest].flatMap((r) => r.products).slice(0, max);
+}
+
 export function getFacets(params: { category?: string; q?: string }) {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString();
   return get<Facets>(`/products/facets${qs ? `?${qs}` : ''}`);

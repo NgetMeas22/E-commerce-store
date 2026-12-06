@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AnimatePresence, motion, useMotionTemplate, useMotionValue, useReducedMotion, useSpring, useTransform } from 'motion/react';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Move3d, RotateCw, X } from 'lucide-react';
+import { AnimatePresence, motion, useAnimationFrame, useInView, useMotionTemplate, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from 'motion/react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Move3d, Pause, Play, RotateCw, X } from 'lucide-react';
 import type { ProductListItem } from '@/lib/types';
 import { cn, formatPrice } from '@/lib/utils';
 import { pickImage } from '@/lib/media';
@@ -22,6 +22,10 @@ import { sizeLabel } from '@/components/shop/labels';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const pad = (n: number) => String(n).padStart(2, '0');
+/** How long each room-full of pieces stays before the next one drifts in. */
+const ROTATE_MS = 9000;
+/** Above this many sets the pager shows "3 / 14" instead of a dot per set. */
+const MAX_DOTS = 14;
 
 /** Where each item floats: % of the stage, depth in px (negative = further away), and a resting roll. */
 type Spot = { x: number; y: number; z: number; r: number };
@@ -169,6 +173,10 @@ const TONES: Record<string, [string, string, string]> = {
  * with the pointer and a soft light follows it, far items fall out of focus, the hovered item names itself in
  * giant type, and a click flies it forward into a close-up with colours, sizes, add-to-bag, drag-to-turn and,
  * for garments, a turn to see the back.
+ *
+ * The room holds a fixed number of spots, so a catalogue bigger than that is shown one room-full at a time: every
+ * few seconds the pieces drift forward and fade while the next set floats in from the back. It pauses while a piece
+ * is hovered or open, while the room is off screen or the tab is hidden, and never runs with reduced motion.
  */
 export function ProductRoom({
   products,
@@ -191,7 +199,13 @@ export function ProductRoom({
   const bag = useBag();
   const t = useT();
   const spots = desktop ? DESKTOP : MOBILE;
-  const entries = useMemo(() => (mixed ? mixedEntries(products, spots.length) : toRackEntries(products, true, spots.length)), [products, spots.length, mixed]);
+  const entries = useMemo(() => (mixed ? mixedEntries(products, Infinity) : toRackEntries(products, true, Infinity)), [products, mixed]);
+  const perRoom = Math.min(spots.length, entries.length);
+  const pages = Math.max(1, Math.ceil(entries.length / spots.length));
+  const [pageState, setPage] = useState(0);
+  const page = pageState % pages;
+  // The pieces in the room now. The last set is topped up from the start, so every spot is filled.
+  const visible = useMemo(() => Array.from({ length: perRoom }, (_, j) => (page * spots.length + j) % entries.length), [page, perRoom, spots.length, entries.length]);
   const [current, setCurrent] = useState(0);
   const [focus, setFocus] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -199,7 +213,12 @@ export function ProductRoom({
   const [size, setSize] = useState<string | undefined>();
   const [back, setBack] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const heroRef = useRef<HTMLDivElement>(null);
+  const seen = useInView(sectionRef, { once: true, amount: 0.2 });
+  const onScreen = useInView(sectionRef, { amount: 0.35 });
+  const [playing, setPlaying] = useState(true);
+  const [tabHidden, setTabHidden] = useState(false);
   const [stage, setStage] = useState({ w: 1200, h: 680 });
 
   useEffect(() => {
@@ -226,10 +245,25 @@ export function ProductRoom({
   const entry = entries[shown] ?? entries[0];
   const focused = focus !== null ? entries[focus] : undefined;
 
+  // Auto-rotation progress (0 → 1), advanced per frame below; the pager's active dot fills with it.
+  const progress = useMotionValue(0);
+  const goPage = useCallback(
+    (to: number) => {
+      const next = ((to % pages) + pages) % pages;
+      setPage(next);
+      setCurrent((next * spots.length) % Math.max(1, entries.length));
+      setHover(null);
+      progress.set(0);
+    },
+    [pages, spots.length, entries.length, progress],
+  );
+
   const openAt = useCallback(
     (i: number) => {
       const e = entries[i];
       if (!e) return;
+      // Stepping past this set in the close-up brings in the set that holds the piece.
+      if (!visible.includes(i)) setPage(Math.floor(i / spots.length));
       setFocus(i);
       setCurrent(i);
       setColor(e.color);
@@ -237,9 +271,24 @@ export function ProductRoom({
       const sizes = e.product.sizes;
       setSize(sizes.length === 1 ? sizes[0] : undefined);
     },
-    [entries],
+    [entries, visible, spots.length],
   );
   const step = useCallback((d: number) => openAt(((focus ?? current) + d + entries.length) % entries.length), [openAt, focus, current, entries.length]);
+
+  // Auto-rotation only advances while nobody is looking at a piece.
+  const rotating = pages > 1 && !reduce;
+  const paused = !playing || focus !== null || hover !== null || !onScreen || tabHidden;
+  useEffect(() => {
+    const onVisibility = () => setTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+  useAnimationFrame((_, delta) => {
+    if (!rotating || paused) return;
+    const next = progress.get() + Math.min(delta, 100) / ROTATE_MS;
+    if (next < 1) progress.set(next);
+    else goPage(page + 1);
+  });
 
   useEffect(() => {
     if (focus === null) return;
@@ -271,7 +320,7 @@ export function ProductRoom({
   };
 
   return (
-    <section aria-label={title} className={cn('relative isolate overflow-hidden', className)} style={{ background: `radial-gradient(ellipse at 60% 35%, ${c0} 0%, ${c1} 45%, ${c2} 100%)` }}>
+    <section ref={sectionRef} aria-label={title} className={cn('relative isolate overflow-hidden', className)} style={{ background: `radial-gradient(ellipse at 60% 35%, ${c0} 0%, ${c1} 45%, ${c2} 100%)` }}>
       {!reduce && <motion.div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: light }} />}
       <div
         ref={stageRef}
@@ -326,23 +375,37 @@ export function ProductRoom({
               <button type="button" onClick={() => openAt(shown)} className="pointer-events-auto group/vd mt-2 inline-flex items-center gap-1.5 py-1.5 text-[13px] font-medium underline-offset-4 hover:underline">
                 {t('shop.lookCloser')} <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/vd:translate-x-1" />
               </button>
+              {pages > 1 && (
+                <SetPager
+                  page={page}
+                  pages={pages}
+                  progress={progress}
+                  rotating={rotating}
+                  playing={playing}
+                  onPage={goPage}
+                  onToggle={() => setPlaying((v) => !v)}
+                />
+              )}
             </motion.div>
           )}
         </AnimatePresence>
 
         {/* ---------- 3D scene ---------- */}
         <motion.div className="absolute inset-0 [transform-style:preserve-3d]" style={{ rotateX, rotateY }}>
-          {entries.map((e, i) => {
+          <AnimatePresence>
+          {visible.map((i, j) => {
+            const e = entries[i]!;
             const aspect = aspectOf(e);
             // Similar visual weight for every kind: tall things (coats, watches) get narrower boxes.
             const width = baseW * Math.max(0.45, Math.min(1.1, Math.sqrt(0.5 / aspect)));
             const heroW = desktop ? Math.min(stage.w * 0.4, 560, (stage.h * 0.7) / aspect) : Math.min(stage.w * 0.78, (stage.h * 0.42) / aspect);
             return (
               <FloatingItem
-                key={e.key}
+                key={`${page}:${e.key}`}
                 entry={e}
-                index={i}
-                spot={spots[i]!}
+                index={j}
+                spot={spots[j]!}
+                seen={seen}
                 width={width}
                 aspect={aspect}
                 stage={stage}
@@ -362,6 +425,7 @@ export function ProductRoom({
               />
             );
           })}
+          </AnimatePresence>
         </motion.div>
 
         {focus === null && (
@@ -470,7 +534,7 @@ export function ProductRoom({
                 transition={{ duration: 0.45, ease: EASE, delay: 0.15 }}
               >
                 <div className="hidden gap-1.5 lg:flex">
-                  {entries.map((e, i) => (
+                  {visible.map((i) => ({ e: entries[i]!, i })).map(({ e, i }) => (
                     <button
                       key={e.key}
                       type="button"
@@ -511,6 +575,7 @@ function FloatingItem({
   entry,
   index,
   spot,
+  seen,
   width,
   aspect,
   stage,
@@ -528,6 +593,8 @@ function FloatingItem({
   entry: RackEntry;
   index: number;
   spot: Spot;
+  /** The room has scrolled into view: pieces float in then, not before. */
+  seen: boolean;
   width: number;
   aspect: number;
   stage: { w: number; h: number };
@@ -557,6 +624,9 @@ function FloatingItem({
   const turn = useMotionValue(0);
   const turnSpring = useSpring(turn, { stiffness: 120, damping: 14 });
   const drag = useRef<{ x: number } | null>(null);
+  // Pieces arrive one after another; once settled, hover reacts at once.
+  const [settled, setSettled] = useState(false);
+  const delay = settled ? 0 : index * 0.07;
 
   const target =
     mode === 'hero'
@@ -577,11 +647,16 @@ function FloatingItem({
     <motion.div
       className="absolute"
       style={{ left: `${spot.x}%`, top: `${spot.y}%`, width: base, marginLeft: -base / 2, marginTop: -height / 2, zIndex: isHero ? 50 : hovered ? 40 : Math.round(30 + spot.z / 30) }}
-      initial={{ opacity: 0, z: spot.z - 400, y: 40, scale: s }}
-      whileInView={mode === 'gallery' ? target : undefined}
-      animate={mode === 'gallery' ? undefined : target}
-      viewport={{ once: true, amount: 0.2 }}
-      transition={mode === 'hero' ? { type: 'spring', stiffness: 70, damping: 16, mass: 1 } : { type: 'spring', stiffness: 90, damping: 18, opacity: { duration: 0.5 } }}
+      initial={{ opacity: 0, z: spot.z - 520, y: 40, scale: s, filter: 'blur(8px)' }}
+      animate={seen || mode !== 'gallery' ? target : undefined}
+      // Leaving: a set drifts forward past the viewer and fades; a close-up slides off to the side.
+      exit={
+        isHero
+          ? { opacity: 0, x: target.x - 160, filter: 'blur(8px)', transition: { duration: 0.35 } }
+          : { z: spot.z + 520, opacity: 0, filter: 'blur(10px)', transition: { duration: 0.8, ease: [0.4, 0, 0.2, 1] } }
+      }
+      onAnimationComplete={() => !settled && setSettled(true)}
+      transition={mode === 'hero' ? { type: 'spring', stiffness: 70, damping: 16, mass: 1 } : { type: 'spring', stiffness: 90, damping: 18, delay, opacity: { duration: 0.5, delay }, filter: { duration: 0.6, delay } }}
     >
       <motion.button
         type="button"
@@ -647,5 +722,88 @@ function FloatingItem({
         />
       </motion.button>
     </motion.div>
+  );
+}
+
+/** Dots (or "3 / 14") for the sets, with previous / next and pause. The active dot fills as the next set nears. */
+function SetPager({
+  page,
+  pages,
+  progress,
+  rotating,
+  playing,
+  onPage,
+  onToggle,
+}: {
+  page: number;
+  pages: number;
+  progress: MotionValue<number>;
+  rotating: boolean;
+  playing: boolean;
+  onPage: (page: number) => void;
+  onToggle: () => void;
+}) {
+  const t = useT();
+  const fill = useTransform(progress, (v) => (rotating ? v : 1));
+  return (
+    <div className="pointer-events-auto mt-4 flex items-center gap-2" role="group" aria-label={t('shop.room.set', { n: page + 1, total: pages })}>
+      <button
+        type="button"
+        onClick={() => onPage(page - 1)}
+        aria-label={t('shop.room.prevSet')}
+        className="glass flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-white active:scale-90"
+      >
+        <ArrowLeft className="h-4 w-4" />
+      </button>
+      {pages <= MAX_DOTS ? (
+        <div className="flex items-center gap-1.5 px-1">
+          {Array.from({ length: pages }, (_, k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => onPage(k)}
+              aria-label={t('shop.room.goToSet', { n: k + 1 })}
+              aria-current={k === page ? 'true' : undefined}
+              className="group/dot flex h-6 items-center"
+            >
+              <span
+                className={cn(
+                  'relative block h-1.5 overflow-hidden rounded-full transition-[width,background-color] duration-500 ease-[var(--ease-out-expo)]',
+                  k === page ? 'w-7 bg-ink/15' : 'w-1.5 bg-ink/20 group-hover/dot:bg-ink/45',
+                )}
+              >
+                {k === page && <motion.span className="absolute inset-0 origin-left rounded-full bg-ink" style={{ scaleX: fill }} />}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <span className="flex items-center gap-2 px-1 text-[12px] tabular-nums text-stone">
+          <span className="text-ink">{pad(page + 1)}</span> / {pad(pages)}
+          <span className="relative block h-[3px] w-14 overflow-hidden rounded-full bg-ink/15">
+            <motion.span className="absolute inset-0 origin-left rounded-full bg-ink" style={{ scaleX: fill }} />
+          </span>
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={() => onPage(page + 1)}
+        aria-label={t('shop.room.nextSet')}
+        className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-paper transition hover:bg-black active:scale-90"
+      >
+        <ArrowRight className="h-4 w-4" />
+      </button>
+      {rotating && (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={t(playing ? 'shop.room.pause' : 'shop.room.play')}
+          aria-pressed={!playing}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-ink/70 transition hover:bg-white/70 hover:text-ink active:scale-90"
+        >
+          {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+        </button>
+      )}
+    </div>
   );
 }

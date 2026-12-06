@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getCategories, getFacets, getProducts } from '@/lib/server-api';
+import { getAllProducts, getCategories, getFacets, getProducts } from '@/lib/server-api';
 import { getT } from '@/lib/i18n-server';
 import { categoryName } from '@/lib/i18n';
 import { toApiQuery } from '@/lib/shop-query';
@@ -26,7 +26,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const name = categoryName(t, category.slug, category.name);
   // Every category opens with its 3D room above the grid (only on the unfiltered first page).
   const showRoom = Object.keys(sp).length === 0;
-  const room = showRoom ? (await getProducts({ category: slug, limit: '40' })).products : [];
+  const room = showRoom ? await getAllProducts({ category: slug }) : [];
   return (
     <>
     {showRoom && room.length > 2 && <ProductRoom products={room} title={t('shop.categoryRoom', { name })} tone={slug} className="pt-16" />}

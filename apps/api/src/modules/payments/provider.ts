@@ -34,7 +34,8 @@ export type CreatePaymentInput = {
 /** What the customer needs to pay. Plain data, safe to send to the browser. */
 export type PaymentInstructions =
   | { type: 'demo' }
-  | { type: 'khqr'; qr: string }
+  /** KHQR string, the same as a PNG data URL, and the name the customer's bank app will show. */
+  | { type: 'khqr'; qr: string; image: string; merchantName: string }
   | { type: 'redirect'; url: string };
 
 export type CreatedPayment = {
