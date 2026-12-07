@@ -131,10 +131,11 @@ describe('bag', () => {
     expect(merged.body.items[0].quantity).toBe(2);
   });
 
-  it('applies free shipping above the threshold', async () => {
-    const expensive = await prisma.productVariant.findFirstOrThrow({ where: { stock: { gte: 1 }, product: { priceCents: { gte: 15000 } } } });
-    const res = await request(app).post('/api/cart/resolve').send({ items: [{ variantId: expensive.id, quantity: 1 }] });
+  it('applies free shipping below the former threshold', async () => {
+    const affordable = await prisma.productVariant.findFirstOrThrow({ where: { stock: { gte: 1 }, product: { active: true, priceCents: { lt: 15000 } } } });
+    const res = await request(app).post('/api/cart/resolve').send({ items: [{ variantId: affordable.id, quantity: 1 }] });
     expect(res.body.totals.shippingCents).toBe(0);
+    expect(res.body.totals.totalCents).toBe(res.body.totals.subtotalCents + res.body.totals.taxCents);
   });
 });
 

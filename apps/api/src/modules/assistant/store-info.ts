@@ -37,7 +37,9 @@ export function storeFacts() {
           : 'Customers pay online with the payment provider after placing the order.';
   const support = config.assistant.support;
   return [
-    `Shipping: a flat ${usd(config.shipping.flatCents)} per order; free on orders of ${usd(config.shipping.freeOverCents)} or more (before tax).`,
+    config.shipping.flatCents === 0 || config.shipping.freeOverCents === 0
+      ? 'Shipping is free on all orders.'
+      : `Shipping: a flat ${usd(config.shipping.flatCents)} per order; free on orders of ${usd(config.shipping.freeOverCents)} or more (before tax).`,
     `Tax: ${Math.round(config.taxRate * 100)}% is added at checkout.`,
     `Currency: prices are in ${p.currency}.`,
     `Payment: ${payment}`,

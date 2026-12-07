@@ -13,12 +13,12 @@ export const home = defineMessages({
     'home.fittingRoom': 'Fitting room',
 
     // Promises (marquee, value cards, footer help links)
-    'home.freeShippingOver': 'Free shipping over $150',
+    'home.freeShippingOver': 'Free shipping on every order',
     'home.freeReturns': '30-day free returns',
     'home.fabrics': 'Organic & recycled fabrics',
     'home.secureCheckout': 'Secure checkout',
     'home.repairs': 'Repairs for life on outerwear',
-    'home.perk.shippingBody': 'Flat $8 under that. Tracked delivery on every order.',
+    'home.perk.shippingBody': 'Free tracked delivery on every order.',
     'home.perk.returnsBody': 'Changed your mind? Send it back, unworn, within 30 days.',
     'home.perk.secureBody': 'Guest checkout in under a minute. Card details are never stored.',
 
@@ -86,12 +86,12 @@ export const home = defineMessages({
     'home.hero.shopEverything': 'មើលទំនិញទាំងអស់',
     'home.fittingRoom': 'បន្ទប់សាក',
 
-    'home.freeShippingOver': 'ដឹកជញ្ជូនឥតគិតថ្លៃ ពេលទិញលើស $150',
+    'home.freeShippingOver': 'ដឹកជញ្ជូនឥតគិតថ្លៃគ្រប់ការបញ្ជាទិញ',
     'home.freeReturns': 'ប្តូរ/សងវិញឥតគិតថ្លៃក្នុង 30 ថ្ងៃ',
     'home.fabrics': 'ក្រណាត់សរីរាង្គ និងក្រណាត់កែច្នៃ',
     'home.secureCheckout': 'ទូទាត់ប្រាក់ដោយសុវត្ថិភាព',
     'home.repairs': 'ជួសជុលអាវក្រៅជូនពេញមួយជីវិត',
-    'home.perk.shippingBody': 'តម្លៃថេរ $8 សម្រាប់ការបញ្ជាទិញក្រោមនេះ។ រាល់ការបញ្ជាទិញអាចតាមដានការដឹកជញ្ជូនបាន។',
+    'home.perk.shippingBody': 'ដឹកជញ្ជូនឥតគិតថ្លៃ និងអាចតាមដានបានគ្រប់ការបញ្ជាទិញ។',
     'home.perk.returnsBody': 'ប្តូរចិត្តមែនទេ? ផ្ញើមកវិញក្នុងរយៈពេល 30 ថ្ងៃ ឲ្យតែមិនទាន់បានពាក់។',
     'home.perk.secureBody': 'ទូទាត់ប្រាក់ជាភ្ញៀវ ក្នុងរយៈពេលមិនដល់មួយនាទី។ យើងមិនរក្សាទុកព័ត៌មានកាតរបស់អ្នកឡើយ។',
 

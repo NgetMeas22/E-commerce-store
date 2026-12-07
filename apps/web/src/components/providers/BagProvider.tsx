@@ -19,7 +19,7 @@ type GuestLine = { variantId: string; quantity: number };
 
 const EMPTY: Bag = {
   items: [],
-  totals: { subtotalCents: 0, shippingCents: 0, taxCents: 0, totalCents: 0, freeShippingThresholdCents: 15000 },
+  totals: { subtotalCents: 0, shippingCents: 0, taxCents: 0, totalCents: 0, freeShippingThresholdCents: 0 },
 };
 
 type Flight = { id: number; from: DOMRect; to: DOMRect; art: string; color: string; image?: string };

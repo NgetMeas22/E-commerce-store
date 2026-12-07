@@ -82,7 +82,7 @@ export const config = {
   loginCode: { minutes: 5, digits: 6, maxAttempts: 5, resendSeconds: 60 },
   /** Checkout payments: provider, expiry and currency (see lib/payment-config.ts). Throws on a demo provider in production. */
   payments: resolvePaymentConfig(process.env),
-  shipping: { flatCents: 800, freeOverCents: 15000 },
+  shipping: { flatCents: 0, freeOverCents: 0 },
   taxRate: 0.07,
   uploads: {
     /** Where processed product photos are written. Served at /api/uploads. */

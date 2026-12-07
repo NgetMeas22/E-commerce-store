@@ -111,7 +111,7 @@ export function BagLine({ item, onNavigate, large }: { item: BagItem; onNavigate
 
 export function FreeShippingMeter({ subtotal, threshold }: { subtotal: number; threshold: number }) {
   const t = useT();
-  const pct = Math.min(1, subtotal / threshold);
+  const pct = threshold <= 0 ? 1 : Math.min(1, subtotal / threshold);
   const remaining = threshold - subtotal;
   return (
     <div className="rounded-2xl bg-white/60 p-4">
