@@ -98,6 +98,23 @@ URL-encode special characters in the password: `@` → `%40`, `#` → `%23`, `/`
 
 The sign-in page has one-click buttons that fill these in. Older databases can get the missing demo accounts without a reset: `npm run db:demo-users` (it only adds accounts that don't exist).
 
+**These passwords are public, so demo data stays out of a live store.**
+
+- The one-click buttons show only in development. A production build shows them only when `NEXT_PUBLIC_DEMO_ACCOUNTS=true` (for a public demo site).
+- `npm run db:seed`, `npm run setup`, `npm run db:demo-users` and `npm run db:demo-orders` refuse to run when `NODE_ENV=production`, unless `ALLOW_DEMO_DATA=true` (again, only for a public demo site).
+
+### Your own admin account (live store)
+
+On a live store, run the migrations (`npm run db:migrate`) instead of `npm run setup`, then create the owner's account:
+
+```bash
+npm run admin:create -- --email you@example.com --name "Your Name"
+```
+
+- It makes a super admin. Two-factor setup is required at the first sign-in.
+- The password comes from `ADMIN_PASSWORD` if you set it; otherwise a random one is printed once. Change it after you sign in.
+- If the email already has an account (for example, you registered on the site first), it only promotes that account and keeps its password.
+
 In development, emails (verification links, password-reset links) are printed in the API terminal instead of being sent. Set `SMTP_URL` to send real email.
 
 ### Test payments (development only)

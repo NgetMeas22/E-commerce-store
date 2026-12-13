@@ -6,6 +6,7 @@
  */
 import 'dotenv/config';
 import { prisma } from '../src/lib/prisma.js';
+import { refuseDemoDataInProduction } from './demo-guard.js';
 import { addDemoOrders, DEMO_DOMAIN, removeDemoOrders } from './demo-orders.js';
 
 if (process.argv.includes('--remove')) {
@@ -14,6 +15,7 @@ if (process.argv.includes('--remove')) {
 } else if (await prisma.user.count({ where: { email: { endsWith: DEMO_DOMAIN } } })) {
   console.log('Demo sales history is already there. Run with -- --remove first to regenerate it.');
 } else {
+  refuseDemoDataInProduction('add demo sales history');
   const r = await addDemoOrders(prisma);
   console.log(`Added ${r.orders} demo orders from ${r.customers} demo customers over the last 12 months.`);
 }

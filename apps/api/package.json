@@ -15,6 +15,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:demo-users": "tsx prisma/add-demo-users.ts",
     "db:demo-orders": "tsx prisma/manage-demo-orders.ts",
+    "admin:create": "tsx prisma/create-admin.ts",
     "db:studio": "prisma studio",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

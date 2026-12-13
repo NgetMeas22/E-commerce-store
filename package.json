@@ -17,6 +17,7 @@
     "db:demo-users": "npm run db:demo-users -w apps/api",
     "db:demo-orders": "npm run db:demo-orders -w apps/api --",
     "db:reset": "npm run db:reset -w apps/api",
+    "admin:create": "npm run admin:create -w apps/api --",
     "presetup": "node scripts/preflight.mjs",
     "setup": "npm run db:migrate && npm run db:seed",
     "test": "npm run test -w apps/api",

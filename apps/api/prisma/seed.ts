@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { prisma } from '../src/lib/prisma.js';
 import { DEMO_EMAILS, DEMO_USERS, ensureDemoUsers } from './demo-users.js';
 import { addDemoOrders, DEMO_DOMAIN } from './demo-orders.js';
+import { refuseDemoDataInProduction } from './demo-guard.js';
 
 // Deterministic PRNG so stock/ratings are stable between seeds.
 let seed = 20261201;
@@ -166,6 +167,7 @@ const looks: { name: string; mood: string; pieces: [slug: string, color: string,
 ];
 
 async function main() {
+  refuseDemoDataInProduction('seed demo data');
   const realUsers = await prisma.user.count({ where: { email: { notIn: DEMO_EMAILS }, NOT: { email: { endsWith: DEMO_DOMAIN } } } });
   if (realUsers > 0 && !process.argv.includes('--force')) {
     console.error(

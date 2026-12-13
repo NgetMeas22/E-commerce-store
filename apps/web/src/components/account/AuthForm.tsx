@@ -24,7 +24,12 @@ import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
 
 type Values = { name?: string; email: string; password: string };
 
-const DEMO: { label: TranslationKey; email: string; password: string }[] = [
+/**
+ * One-click demo sign-ins. Shown in development, and in a production build only when NEXT_PUBLIC_DEMO_ACCOUNTS=true
+ * (a public demo site). A live store never ships them: the condition is fixed at build time, so the list is dropped.
+ */
+const SHOW_DEMO = process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_DEMO_ACCOUNTS === 'true';
+const DEMO: { label: TranslationKey; email: string; password: string }[] = !SHOW_DEMO ? [] : [
   { label: 'auth.demo.customer', email: 'demo@krama.shop', password: 'Demo1234!' },
   { label: 'auth.demo.staff', email: 'staff@krama.shop', password: 'Staff1234!' },
   { label: 'auth.demo.admin', email: 'admin@krama.shop', password: 'Admin123!' },
@@ -303,7 +308,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
                       </Button>
                     </form>
 
-                    {isLogin && (
+                    {isLogin && SHOW_DEMO && (
                       <div className="mt-6 rounded-2xl border border-dashed border-ink/15 p-4 text-[12px] text-stone">
                         <p className="flex items-baseline justify-between gap-2">
                           <span className="font-semibold text-ink">{t('auth.demoAccounts')}</span>
