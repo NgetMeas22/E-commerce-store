@@ -2,10 +2,12 @@
 /**
  * Runs before `npm run dev` / `npm run setup`. Plain Node so it behaves the same on Windows, macOS and Linux.
  * - Fails fast with a clear message when dependencies were never installed.
- * - Creates missing env files from their .env.example templates.
+ * - Creates missing env files from their .env.example templates, with fresh random secrets in the API's.
  * - Checks that DATABASE_URL parses (catches un-encoded special characters in the password).
+ * - Points out the settings the API refuses to start without (NODE_ENV, a real JWT_SECRET).
  */
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,19 +20,34 @@ if (deps.some((d) => !existsSync(join(root, d)))) {
   process.exit(1);
 }
 
-for (const [file, example] of [
-  ['apps/api/.env', 'apps/api/.env.example'],
-  ['apps/web/.env.local', 'apps/web/.env.example'],
-]) {
-  if (!existsSync(join(root, file))) {
-    copyFileSync(join(root, example), join(root, file));
-    console.warn(`Created ${file} from ${example}. Review it before continuing.`);
-  }
+// The example's placeholder secret is refused by the API, so a new local .env gets its own random keys.
+const EXAMPLE_SECRET = 'replace-with-a-long-random-string';
+if (!existsSync(join(root, 'apps/api/.env'))) {
+  const text = readFileSync(join(root, 'apps/api/.env.example'), 'utf8')
+    .replace(`JWT_SECRET="${EXAMPLE_SECRET}"`, `JWT_SECRET="${randomBytes(48).toString('base64url')}"`)
+    .replace(/^DATA_ENCRYPTION_KEY=""$/m, `DATA_ENCRYPTION_KEY="${randomBytes(32).toString('base64')}"`);
+  writeFileSync(join(root, 'apps/api/.env'), text);
+  console.warn('Created apps/api/.env from apps/api/.env.example, with new random secrets. Review it before continuing.');
+}
+if (!existsSync(join(root, 'apps/web/.env.local'))) {
+  copyFileSync(join(root, 'apps/web/.env.example'), join(root, 'apps/web/.env.local'));
+  console.warn('Created apps/web/.env.local from apps/web/.env.example. Review it before continuing.');
 }
 
 const envText = readFileSync(join(root, 'apps/api/.env'), 'utf8');
+const envValue = (key) => new RegExp(`^${key}\\s*=\\s*(.*)$`, 'm').exec(envText)?.[1]?.trim().replace(/^(['"])(.*)\1$/, '$2');
+
+if (!process.env.NODE_ENV && !envValue('NODE_ENV')) problems.push('NODE_ENV is not set. Add NODE_ENV=development (or production on a live store).');
+const secret = process.env.JWT_SECRET || envValue('JWT_SECRET');
+if (!secret || secret === EXAMPLE_SECRET) {
+  problems.push(
+    `JWT_SECRET is ${secret ? 'still the example value' : 'not set'}. Put a random one in its place, made with:\n` +
+      `      node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`,
+  );
+}
+
 for (const key of ['DATABASE_URL', 'TEST_DATABASE_URL']) {
-  const raw = new RegExp(`^${key}\\s*=\\s*(.*)$`, 'm').exec(envText)?.[1]?.trim().replace(/^(['"])(.*)\1$/, '$2');
+  const raw = envValue(key);
   if (!raw) {
     if (key === 'DATABASE_URL') problems.push('apps/api/.env has no DATABASE_URL.');
     continue;

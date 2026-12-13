@@ -301,11 +301,25 @@ describe('back office', () => {
 });
 
 describe('payment configuration', () => {
-  it('uses the demo provider only outside production', () => {
-    expect(resolvePaymentConfig({ NODE_ENV: 'development' })).toMatchObject({ provider: 'demo', unavailableReason: null });
-    expect(resolvePaymentConfig({ NODE_ENV: 'test' }).provider).toBe('demo');
-    expect(() => resolvePaymentConfig({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'demo' })).toThrow(PaymentConfigError);
-    expect(resolvePaymentConfig({ NODE_ENV: 'production' })).toMatchObject({ provider: null, unavailableReason: expect.stringMatching(/No payment provider/) });
+  it('closes checkout when no provider is chosen, in every environment', () => {
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      expect(resolvePaymentConfig({ NODE_ENV })).toMatchObject({ provider: null, unavailableReason: expect.stringMatching(/PAYMENT_PROVIDER is not set/) });
+    }
+    expect(resolvePaymentConfig({ NODE_ENV: 'development', PAYMENT_PROVIDER: 'none' }).unavailableReason).toMatch(/PAYMENT_PROVIDER=none/);
+  });
+
+  it('uses the demo provider only when asked for, outside production, on a local address', () => {
+    const demo = (env: Record<string, string>) => resolvePaymentConfig({ NODE_ENV: 'development', PAYMENT_PROVIDER: 'demo', ...env });
+    expect(demo({})).toMatchObject({ provider: 'demo', unavailableReason: null });
+    expect(demo({ NODE_ENV: 'test' }).provider).toBe('demo');
+    expect(demo({ WEB_ORIGIN: 'http://localhost:3000', EXTRA_ALLOWED_ORIGINS: 'http://192.168.1.31:3000, http://10.0.0.5:3000,http://krama.test' }).provider).toBe('demo');
+    expect(() => demo({ NODE_ENV: 'production' })).toThrow(PaymentConfigError);
+    expect(() => demo({ NODE_ENV: 'production', ALLOW_DEMO_PAYMENTS: 'true' })).toThrow(PaymentConfigError);
+    // NODE_ENV left at development on a public site: still no free orders.
+    expect(() => demo({ WEB_ORIGIN: 'https://krama.shop' })).toThrow(/reachable at https:\/\/krama\.shop/);
+    expect(() => demo({ EXTRA_ALLOWED_ORIGINS: 'http://192.168.1.31:3000,https://abc.trycloudflare.com' })).toThrow(/abc\.trycloudflare\.com/);
+    expect(() => demo({ WEB_ORIGIN: 'not a url' })).toThrow(PaymentConfigError);
+    expect(demo({ WEB_ORIGIN: 'https://demo.krama.shop', ALLOW_DEMO_PAYMENTS: 'true' }).provider).toBe('demo');
   });
 
   it('opens Bakong KHQR only when it is set up correctly, with at most 10 minutes to pay', () => {

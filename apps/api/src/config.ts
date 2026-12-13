@@ -5,18 +5,21 @@ import { fileURLToPath } from 'node:url';
 import { resolveAiConfig } from './lib/ai-config.js';
 import { resolvePaymentConfig } from './lib/payment-config.js';
 import { resolveAssistantConfig } from './lib/assistant-config.js';
+import { extraOrigins, resolveJwtSecret, resolveMode, resolveWebOrigin } from './lib/env-guard.js';
 
-function required(name: string, fallback?: string): string {
-  const value = process.env[name] || fallback;
+function required(name: string): string {
+  const value = process.env[name];
   if (!value) throw new Error(`Missing required environment variable ${name}`);
   return value;
 }
 
-const isProd = process.env.NODE_ENV === 'production';
-const isTest = process.env.NODE_ENV === 'test';
+// Missing or unsafe settings stop the API here instead of falling back to a guess (see lib/env-guard.ts).
+const mode = resolveMode(process.env);
+const isProd = mode === 'production';
+const isTest = mode === 'test';
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const jwtSecret = required('JWT_SECRET', isProd ? undefined : 'dev-only-secret');
-const webOrigin = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
+const jwtSecret = resolveJwtSecret(process.env, mode);
+const webOrigin = resolveWebOrigin(process.env, mode);
 
 /** 32-byte key for encrypting 2FA secrets and keying backup-code hashes. Required in production. */
 function dataKey() {
@@ -39,7 +42,7 @@ export const config = {
   dataKey: dataKey(),
   webOrigin,
   /** Origins allowed to make cookie-authenticated, state-changing requests (CSRF check). */
-  allowedOrigins: [webOrigin, ...(process.env.EXTRA_ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean)],
+  allowedOrigins: [webOrigin, ...extraOrigins(process.env)],
   logLevel: process.env.LOG_LEVEL ?? (isTest ? 'silent' : 'info'),
   auth: {
     accessTtlSeconds: 15 * 60,
@@ -80,7 +83,7 @@ export const config = {
   },
   /** One-time email sign-in codes. */
   loginCode: { minutes: 5, digits: 6, maxAttempts: 5, resendSeconds: 60 },
-  /** Checkout payments: provider, expiry and currency (see lib/payment-config.ts). Throws on a demo provider in production. */
+  /** Checkout payments: provider, expiry and currency (see lib/payment-config.ts). Throws on a demo provider in a live store. */
   payments: resolvePaymentConfig(process.env),
   shipping: { flatCents: 0, freeOverCents: 0 },
   taxRate: 0.07,

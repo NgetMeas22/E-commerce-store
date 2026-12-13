@@ -1,13 +1,17 @@
 /**
  * Which payment provider takes checkout payments, read from the environment.
  *
- *   PAYMENT_PROVIDER=demo    Simulated payments for development and tests. No card details, no money. Refused in production.
+ *   PAYMENT_PROVIDER=demo    Simulated payments for development and tests. No card details, no money. Refused in
+ *                            production, and while the site is reachable at a public address (WEB_ORIGIN or
+ *                            EXTRA_ALLOWED_ORIGINS) unless ALLOW_DEMO_PAYMENTS=true.
  *   PAYMENT_PROVIDER=bakong  Bakong KHQR (Cambodia): the customer scans a QR with any Cambodian bank app; the API
  *                            confirms the payment with Bakong's Open API. Needs BAKONG_ACCOUNT_ID and BAKONG_API_TOKEN.
- *   PAYMENT_PROVIDER=none    Checkout is closed (browsing still works). The default in production.
+ *   PAYMENT_PROVIDER=none    Checkout is closed (browsing still works).
  *
- * Unset: `demo` in development and test, `none` in production.
+ * Unset means `none` everywhere: a forgotten setting closes checkout rather than marking orders paid for free.
  */
+import { extraOrigins, isLocalOrigin } from './env-guard.js';
+
 export type PaymentProviderName = 'demo' | 'bakong';
 
 export type PaymentConfig = {
@@ -80,7 +84,7 @@ const dailyLimit = (raw: string | undefined) => {
 export function resolvePaymentConfig(env: Record<string, string | undefined>): PaymentConfig {
   const production = env.NODE_ENV === 'production';
   const raw = (env.PAYMENT_PROVIDER ?? '').trim().toLowerCase();
-  const wanted = raw || (production ? 'none' : 'demo');
+  const wanted = raw || 'none';
   const minutes = Number(env.PAYMENT_EXPIRY_MINUTES ?? 15);
   const expiryMinutes = Number.isInteger(minutes) && minutes >= 2 && minutes <= 120 ? minutes : 15;
   const apiBase = (env.BAKONG_API_BASE || 'https://api-bakong.nbc.gov.kh').trim().replace(/\/+$/, '');
@@ -101,6 +105,15 @@ export function resolvePaymentConfig(env: Record<string, string | undefined>): P
   if (wanted === 'demo') {
     // The demo provider marks orders paid without any money moving: it must never run in a live store.
     if (production) throw new PaymentConfigError('PAYMENT_PROVIDER=demo is for development and tests only. Configure a real payment provider (or PAYMENT_PROVIDER=none) in production.');
+    // Outside production too: a store anyone can reach must not hand out free orders because NODE_ENV was left at development.
+    const origins = [env.WEB_ORIGIN?.trim() || 'http://localhost:3000', ...extraOrigins(env)];
+    const reachable = origins.filter((o) => !isLocalOrigin(o));
+    if (reachable.length && env.ALLOW_DEMO_PAYMENTS !== 'true') {
+      throw new PaymentConfigError(
+        `PAYMENT_PROVIDER=demo marks orders paid without any money moving, but the site is reachable at ${reachable.join(', ')}. ` +
+          'Use bakong or none, or set ALLOW_DEMO_PAYMENTS=true if this is a test site that takes no real orders.',
+      );
+    }
     return { ...base, provider: 'demo', unavailableReason: null };
   }
   if (wanted === 'bakong') {
@@ -113,6 +126,6 @@ export function resolvePaymentConfig(env: Record<string, string | undefined>): P
       unavailableReason: problems.length ? `Bakong KHQR is selected but ${problems.join('; ')}.` : null,
     };
   }
-  if (wanted === 'none') return { ...base, provider: null, unavailableReason: 'No payment provider is configured (PAYMENT_PROVIDER=none).' };
+  if (wanted === 'none') return { ...base, provider: null, unavailableReason: `No payment provider is configured (${raw ? 'PAYMENT_PROVIDER=none' : 'PAYMENT_PROVIDER is not set'}).` };
   throw new PaymentConfigError(`Unknown PAYMENT_PROVIDER "${raw}". Use demo (development only), bakong or none.`);
 }

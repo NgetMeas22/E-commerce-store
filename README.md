@@ -74,7 +74,7 @@ npm run dev
 
 Open http://localhost:3000. The API health check is at http://localhost:4000/api/health.
 
-`npm run dev` and `npm run setup` first run `scripts/preflight.mjs`. It stops with a clear message if `npm install` was never run (instead of `'tsx' is not recognized`), creates `apps/api/.env` and `apps/web/.env.local` from their `.env.example` templates if they're missing, and checks that `DATABASE_URL` parses.
+`npm run dev` and `npm run setup` first run `scripts/preflight.mjs`. It stops with a clear message if `npm install` was never run (instead of `'tsx' is not recognized`), creates `apps/api/.env` and `apps/web/.env.local` from their `.env.example` templates if they're missing (with a new random `JWT_SECRET` and `DATA_ENCRYPTION_KEY` in the API's), and checks that `DATABASE_URL` parses and that `NODE_ENV` and a real `JWT_SECRET` are set.
 
 **Connecting to your own PostgreSQL.** In `apps/api/.env`:
 
@@ -124,7 +124,7 @@ In development, emails (verification links, password-reset links) are printed in
 - Success: the order becomes paid and the bag is emptied.
 - Decline, cancel or time running out (15 minutes): the order is cancelled, the reserved stock goes back, and the bag stays as it was.
 
-The demo provider is refused when `NODE_ENV=production`. See [Payments](#payments) for how it works and what a real provider still needs.
+Checkout uses it only when `PAYMENT_PROVIDER=demo` (the example `.env` sets this). An empty `PAYMENT_PROVIDER` means checkout is closed. The demo provider is refused when `NODE_ENV=production`, and also when `WEB_ORIGIN` or `EXTRA_ALLOWED_ORIGINS` is a public address. LAN addresses such as `192.168.x.x` count as local. `ALLOW_DEMO_PAYMENTS=true` lifts the public-address check outside production, for a test site that takes no real orders. See [Payments](#payments) for how it works and what a real provider still needs.
 
 ---
 
@@ -285,7 +285,13 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 - **AI product drafts (details):** Claude drafts use `claude-opus-5-5` (override with `AI_MODEL`) with structured outputs and server-side refusal fallbacks; Gemini drafts use JSON-schema output. Either way the reply is validated against the same product schema. The API sends at most four photos per draft, at 960 px. It is rate-limited to 60 drafts per hour, and tests use a fake generator, never the real API.
 - **Photo storage** is local disk (`apps/api/uploads`, git-ignored; change it with `UPLOAD_DIR`). `apps/api/src/lib/storage.ts` is a three-method interface, so an S3-compatible bucket can replace it for production. iPhone HEIC photos can't be decoded by the bundled image library; export them as JPG first.
 - **Payments:** see [Payments](#payments) below.
-- **Production:** set `NODE_ENV=production`, a long random `JWT_SECRET`, a `DATA_ENCRYPTION_KEY` (32 random bytes, base64) and `SMTP_URL`/`MAIL_FROM` on the API. Checkout stays closed until a real, tested payment provider is configured (`PAYMENT_PROVIDER`); the demo provider stops the API from starting in production. set `API_URL` (and `NODE_ENV=production`) for the web app; serve both over HTTPS behind the same domain, and run `npm run db:migrate` on deploy. Every variable is listed in `apps/api/.env.example`.
+- **Production:** set `NODE_ENV=production`, a random `JWT_SECRET` of at least 32 characters, `WEB_ORIGIN` (the https address customers open), a `DATA_ENCRYPTION_KEY` (32 random bytes, base64) and `SMTP_URL`/`MAIL_FROM` on the API. The API refuses to start when:
+  - `NODE_ENV` is unset or misspelt (for example `prod`).
+  - `JWT_SECRET` is missing, still the example value, or shorter than 32 characters.
+  - `WEB_ORIGIN` is missing or not https.
+  - `DATA_ENCRYPTION_KEY` is missing.
+
+  Checkout stays closed until a real, tested payment provider is configured (`PAYMENT_PROVIDER`); the demo provider stops the API from starting in production. Set `API_URL` (and `NODE_ENV=production`) for the web app; serve both over HTTPS behind the same domain, and run `npm run db:migrate` on deploy. Every variable is listed in `apps/api/.env.example`.
 
 ### Krama (store and team assistant)
 
@@ -333,7 +339,7 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 
 | Variable | Meaning |
 |---|---|
-| `PAYMENT_PROVIDER` | `demo` (development and tests only; refused in production), `bakong`, or `none` (checkout closed). If empty: `demo` in development, `none` in production. |
+| `PAYMENT_PROVIDER` | `demo` (development and tests only: refused in production; on a public `WEB_ORIGIN` it also needs `ALLOW_DEMO_PAYMENTS=true`), `bakong`, or `none` (checkout closed). Empty means `none`. |
 | `PAYMENT_EXPIRY_MINUTES` | How long a customer has to pay (default 15; at most 10 with Bakong). |
 | `BAKONG_ACCOUNT_ID` | Bakong account that receives the money, e.g. `yourshop@aclb`. |
 | `BAKONG_API_TOKEN` | Bakong Open API token (expires every 90 days). |

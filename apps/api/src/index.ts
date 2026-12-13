@@ -5,6 +5,13 @@ import { logger } from './lib/logger.js';
 import { prepareCutout } from './lib/cutout.js';
 import { checkMailer } from './lib/mailer.js';
 import { expireStalePayments, lateCheckCancelledPayments } from './modules/payments/service.js';
+import { isLocalOrigin } from './lib/env-guard.js';
+
+// Development mode skips Secure cookies, HSTS and the required production keys: fine on your own network, not on a live store.
+const reachable = config.allowedOrigins.filter((o) => !isLocalOrigin(o));
+if (!config.isProd && !config.isTest && reachable.length) {
+  logger.warn(`NODE_ENV=development, but the site is reachable at ${reachable.join(', ')}. If customers use it, set NODE_ENV=production.`);
+}
 
 if (config.ai.misplacedKey) {
   logger.warn('ANTHROPIC_API_KEY holds a Google Gemini key. It works (Gemini is used), but rename the variable to GEMINI_API_KEY in apps/api/.env.');
@@ -21,8 +28,9 @@ const server = app.listen(config.port, () => {
 
 // Unpaid orders whose payment time ran out are cancelled and their stock released (after one last provider check).
 if (config.payments.provider && config.payments.unavailableReason) logger.warn(`Checkout is closed: ${config.payments.unavailableReason}`);
-else if (!config.payments.provider) logger.warn('Checkout is closed: no payment provider is configured (PAYMENT_PROVIDER).');
-else if (config.payments.provider === 'demo') logger.warn('Payments use the DEMO provider: test payments only, no money moves. Never use this in a live store.');
+else if (!config.payments.provider) {
+  logger.warn(`Checkout is closed: no payment provider is configured (PAYMENT_PROVIDER).${config.isProd ? '' : ' To try checkout with test payments, set PAYMENT_PROVIDER=demo in apps/api/.env.'}`);
+} else if (config.payments.provider === 'demo') logger.warn('Payments use the DEMO provider: test payments only, no money moves. Never use this in a live store.');
 else if (config.payments.provider === 'bakong') {
   const b = config.payments.bakong;
   logger.info(`Payments: Bakong KHQR to ${b.accountId} via ${b.apiBase}${b.sandbox ? ' (SIT sandbox: no real money)' : ''} · ${config.payments.expiryMinutes} min to pay`);
