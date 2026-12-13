@@ -96,4 +96,37 @@ export const otpEmailLimiter = rateLimit({
   message: { error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many sign-in codes requested. Wait a few minutes and try again.' } },
 });
 
+/* Placing orders and checking payments. Every order reserves stock until it is paid or expires, and checks of a
+ * payment can call the provider, whose requests are rationed per day (Bakong), so a script must not be able to
+ * empty the shelves or use up the day's checks. Ordinary shoppers stay far below these numbers. */
+
+const ipKey = (req: Request) => `ip:${ipKeyGenerator(req.ip ?? '')}`;
+
+/** Per IP: placing orders (10 per 15 minutes). */
+export const checkoutIpLimiter = rateLimit({
+  ...common,
+  windowMs: 15 * 60_000,
+  limit: limit(10),
+  keyGenerator: ipKey,
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many orders from this network in a short time. Wait a few minutes and try again.' } },
+});
+
+/** Per buyer (the account, or the email for guests): placing orders (10 per hour). */
+export const checkoutBuyerLimiter = rateLimit({
+  ...common,
+  windowMs: 60 * 60_000,
+  limit: limit(10),
+  keyGenerator: (req) => (req.auth?.userId ? `user:${req.auth.userId}` : emailKey(req)),
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many orders in a short time. Wait a while and try again.' } },
+});
+
+/** Per IP: "I've paid" checks and cancelling unpaid orders (30 per 15 minutes). */
+export const paymentActionLimiter = rateLimit({
+  ...common,
+  windowMs: 15 * 60_000,
+  limit: limit(30),
+  keyGenerator: ipKey,
+  message: { error: { code: 'RATE_LIMITED', message: 'Too many payment checks in a short time. Wait a few minutes and try again.' } },
+});
+
 export const tooManyAttempts = () => new HttpError(429, TOO_MANY, 'TOO_MANY_ATTEMPTS');

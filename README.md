@@ -248,6 +248,12 @@ Errors share one shape: `{ "error": { "code", "message", "details": { "fields": 
 
 **Signing in.** Five wrong passwords in a row lock the account for 15 minutes, with per-IP and per-email rate limits. Unknown emails and wrong passwords get the same answer, take the same time, and the forgot-password form always says the same thing, so nobody can discover which emails have accounts. Passwords use bcrypt cost 12 (older hashes are upgraded on the next sign-in), must be at least 10 characters, and common, sequential or name-based passwords are refused; the forms show a live strength meter. Changing the password signs out every other device.
 
+**Checkout limits.** Every unpaid order holds its stock, and payment checks use the provider's daily request budget, so ordering is limited:
+- 10 orders per 15 minutes per IP address, and 10 per hour per buyer (account, or email for guests).
+- At most 3 unpaid orders per buyer at a time (they free up when paid, cancelled or expired).
+- At most 10 of one item per order; a bag that lists the same item twice is added up.
+- "I've paid" checks and cancelling an unpaid order: 30 per 15 minutes per IP address (on top of the per-payment limits below).
+
 **Email links.** Sign-up sends a verification link (48 hours). "Forgot password" sends a single-use reset link valid for 30 minutes; using it signs out every device. Both tokens are stored hashed. Mail goes through a `Mailer` interface: console output in development, SMTP (Resend, Postmark, any provider via `SMTP_URL`) in production.
 
 **Two-factor.** Any account can turn on TOTP two-factor (QR code + setup key, then 10 one-time backup codes). It's required for super admins: until they set it up they can use their account but not the back office. Secrets are AES-256-GCM encrypted at rest, backup codes are stored as keyed hashes, and a code can't be used twice.
@@ -356,7 +362,7 @@ How it works:
 - The customer taps **"I've paid"** after paying in their bank app. That's one request, usually the only one an order needs. Taps are at least 8 seconds apart, 6 per order at most.
 - While the checkout page is open, a few automatic checks run (30 s, 75 s, 2.5 min and 5 min after the QR appears). If the page is closed, none run.
 - When a QR expires it gets **one last check** before the order is cancelled.
-- Every request is counted per day (Cambodian date) in the `ProviderUsage` table, against `BAKONG_DAILY_LIMIT`. Automatic checks stop at 75 % of the limit, taps at 95 %, and the rest is kept for expiry checks.
+- Every request is counted per day (Cambodian date) in the `ProviderUsage` table, against `BAKONG_DAILY_LIMIT`. Automatic checks stop at 75 % of the limit, taps and cancels at 95 %, and the rest is kept for expiry checks.
 - An order whose expiry check can't run (limit reached, Bakong down) is kept, not cancelled, and checked again later. After a day without an answer it is closed and flagged for staff.
 - A **cancelled** order gets one more check 2 minutes after its QR expires. A customer may have saved the QR and paid it after cancelling, or the check made at cancel time may have been skipped or failed. Money found is flagged for a refund; if Bakong can't be asked for a day, the payment is flagged for staff to check their account.
 - Typical use: 1 request for a customer who taps "I've paid"; up to 5 for one who leaves the page open without paying; 1 for one who closes it; 2 for one who cancels. That covers roughly 30-60 orders a day.

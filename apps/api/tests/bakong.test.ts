@@ -411,6 +411,22 @@ describe('cancelled KHQR payments are checked once more after they expire', () =
     expect(await reviews(placed.order.id)).toBe(1);
   });
 
+  it('asks Bakong when cancelling from the "I have paid" share, never the share kept for expiry checks', async () => {
+    const placed = await place();
+    await setUsed(budgetCap('tap'));
+    expect((await cancel(placed)).body.order.status).toBe('CANCELLED');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await used()).toBe(budgetCap('tap'));
+
+    // With budget left, a cancel asks, and doesn't count as one of the customer's "I've paid" taps.
+    await setUsed(0);
+    const next = await place();
+    await cancel(next);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const checks = ((await row(next.payment.id)).providerData as { checks: { taps: number } }).checks;
+    expect(checks.taps).toBe(0);
+  });
+
   it('leaves demo payments alone (nothing can be paid once they are cancelled)', async () => {
     const { order, payment } = await placeOrder(request(app), guestOrder(), { pay: false });
     await request(app).post(`/api/payments/${payment.id}/cancel`).send({ token: order.accessToken });

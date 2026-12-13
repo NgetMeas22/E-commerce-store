@@ -22,8 +22,8 @@ import type { CheckReason, ConfirmState, PaymentProvider, VerifiedPayment } from
  * - The checkout page polls KRAMA every few seconds, but that only reads the database. Bakong is asked when the customer
  *   taps "I've paid" (at least TAP_GAP_MS apart, MAX_TAPS per payment), at a few moments while the page is open
  *   (AUTO_CHECK_AT_S), before an order is cancelled, and once when the QR expires.
- * - Every request is counted per day (ProviderUsage, Cambodian calendar day). Automatic checks stop first, taps next,
- *   and the last share is kept for expiry checks. An expired payment that couldn't be checked is kept, not cancelled,
+ * - Every request is counted per day (ProviderUsage, Cambodian calendar day). Automatic checks stop first, taps and
+ *   cancels next, and the last share is kept for expiry checks. An expired payment that couldn't be checked is kept, not cancelled,
  *   and checked again later (service.refreshPayment).
  * Typical use: 1 request for a customer who taps "I've paid", up to 5 for one who leaves the page open without paying.
  */
@@ -115,13 +115,17 @@ function checksOf(p: Payment): Checks {
   return { auto: 0, taps: 0, last: 0, lastFinal: 0, ...data.checks };
 }
 
+type Plan = { tier: Tier; dueAuto?: number; tap?: boolean };
+
 /** Whether this call should really ask Bakong, and which share of the budget it uses. */
-function decide(p: Payment, reason: CheckReason, now = Date.now()): { tier: Tier; dueAuto?: number } | null {
+function decide(p: Payment, reason: CheckReason, now = Date.now()): Plan | null {
   const c = checksOf(p);
   if (reason === 'final') return c.lastFinal && now - c.lastFinal < FINAL_RETRY_MS ? null : { tier: 'final' };
   if (now - c.last < TAP_GAP_MS) return null; // just asked: the answer is a few seconds old at most
-  if (reason === 'cancel') return { tier: 'final' };
-  if (reason === 'confirm') return c.taps < MAX_TAPS ? { tier: 'tap' } : null;
+  // Cancelling shares the "I've paid" budget, so cancels (anyone can place and cancel orders) can never use up the
+  // share kept for expiry checks. Unchecked, the order is still cancelled: it is checked again after it expires.
+  if (reason === 'cancel') return { tier: 'tap' };
+  if (reason === 'confirm') return c.taps < MAX_TAPS ? { tier: 'tap', tap: true } : null;
   // A poll means the customer's page is open: run an automatic check when one is due (never more than one to catch up).
   const due = AUTO_CHECK_AT_S.filter((s) => now - p.createdAt.getTime() >= s * 1000).length;
   return due > c.auto ? { tier: 'auto', dueAuto: due } : null;
@@ -186,7 +190,7 @@ async function ask(md5: string, paymentId: string): Promise<VerifiedPayment> {
 /** One check at a time per payment: callers arriving meanwhile share its answer. */
 const inFlight = new Map<string, Promise<VerifiedPayment>>();
 
-async function check(p: Payment, plan: { tier: Tier; dueAuto?: number }): Promise<VerifiedPayment> {
+async function check(p: Payment, plan: Plan): Promise<VerifiedPayment> {
   if (!(await spend(plan.tier))) return { state: 'pending', unverified: true };
   const c = checksOf(p);
   const now = Date.now();
@@ -200,7 +204,7 @@ async function check(p: Payment, plan: { tier: Tier; dueAuto?: number }): Promis
   const next: Checks = {
     ...c,
     last: now,
-    taps: c.taps + (plan.tier === 'tap' ? 1 : 0),
+    taps: c.taps + (plan.tap ? 1 : 0),
     auto: plan.dueAuto ?? c.auto,
     lastFinal: plan.tier === 'final' && result.state === 'pending' && result.unverified ? now : c.lastFinal,
   };

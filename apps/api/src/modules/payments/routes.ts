@@ -6,6 +6,7 @@ import { body, idParam } from '../../lib/validate.js';
 import { conflict, HttpError, notFound } from '../../lib/http.js';
 import { canAccessOrder, orderInclude, serializeOrder, serializePayment } from '../orders/serialize.js';
 import { demoData, type DemoOutcome } from './demo.js';
+import { paymentActionLimiter } from '../../middleware/security.js';
 import { cancelUnpaidOrder, checkoutProvider, providerFor, refreshPayment } from './service.js';
 
 export const paymentsRouter = Router();
@@ -54,7 +55,7 @@ paymentsRouter.get('/:id', async (req, res) => {
  * The customer says "I've paid": ask the provider now (within its limits: a few seconds apart, a few times per payment).
  * `checked` says whether the provider was really asked; when it wasn't, `confirm.retryAfterSeconds` says when to try.
  */
-paymentsRouter.post('/:id/check', async (req, res) => {
+paymentsRouter.post('/:id/check', paymentActionLimiter, async (req, res) => {
   const payment = await accessiblePayment(req);
   const provider = providerFor(payment.provider);
   const before = provider.confirmState?.(payment).lastCheckedAt ?? null;
@@ -81,7 +82,7 @@ paymentsRouter.post('/:id/demo', async (req, res) => {
 });
 
 /** The customer gives up on paying: the order is cancelled and its stock released (once). */
-paymentsRouter.post('/:id/cancel', async (req, res) => {
+paymentsRouter.post('/:id/cancel', paymentActionLimiter, async (req, res) => {
   const payment = await accessiblePayment(req);
   if (payment.status !== 'PENDING') throw conflict('This payment is no longer waiting to be paid');
   await cancelUnpaidOrder(payment.order.id, req, 'The customer cancelled the payment');

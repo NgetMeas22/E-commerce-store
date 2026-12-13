@@ -98,6 +98,9 @@ export const cart = defineMessages({
     'cart.terms': 'By placing your order you agree to our terms. You can cancel until it ships.',
     'cart.placeFailed': 'We couldn’t place your order. Please try again.',
     'cart.orderNotPlaced': 'Order not placed',
+    'cart.tooManyUnpaid': 'You already have {count} orders waiting for payment. Pay or cancel one of them first (Account → Orders, or the link in the order). Unpaid orders are cancelled automatically after {minutes} minutes.',
+    'cart.tooManyOrders': 'Too many orders in a short time. Please wait a few minutes and try again.',
+    'cart.tooManyOfOne': 'You can buy at most 10 of one item per order.',
     'cart.metaOrderConfirmed': 'Order confirmed',
 
     // Checkout validation
@@ -230,6 +233,9 @@ export const cart = defineMessages({
     'cart.terms': 'ពេលបញ្ជាទិញ មានន័យថាអ្នកយល់ព្រមតាមលក្ខខណ្ឌរបស់យើង។ អ្នកអាចលុបចោលបាន រហូតដល់ពេលទំនិញត្រូវបានបញ្ចេញ។',
     'cart.placeFailed': 'មិនអាចបញ្ជាទិញបានទេ។ សូមព្យាយាមម្តងទៀត។',
     'cart.orderNotPlaced': 'ការបញ្ជាទិញមិនបានសម្រេច',
+    'cart.tooManyUnpaid': 'អ្នកមានការបញ្ជាទិញ {count} ដែលកំពុងរង់ចាំការបង់ប្រាក់រួចហើយ។ សូមបង់ ឬលុបចោលមួយក្នុងចំណោមនោះជាមុនសិន (គណនី → ការបញ្ជាទិញ ឬតំណក្នុងការបញ្ជាទិញ)។ ការបញ្ជាទិញដែលមិនបានបង់ នឹងត្រូវលុបចោលដោយស្វ័យប្រវត្តិក្រោយ {minutes} នាទី។',
+    'cart.tooManyOrders': 'មានការបញ្ជាទិញច្រើនពេកក្នុងរយៈពេលខ្លី។ សូមរង់ចាំពីរបីនាទី ហើយសាកល្បងម្តងទៀត។',
+    'cart.tooManyOfOne': 'អ្នកអាចទិញទំនិញមួយមុខបានច្រើនបំផុត 10 ក្នុងមួយការបញ្ជាទិញ។',
     'cart.metaOrderConfirmed': 'បានបញ្ជាក់ការបញ្ជាទិញ',
 
     'cart.errEmail': 'សូមបញ្ចូលអ៊ីមែលឱ្យបានត្រឹមត្រូវ',

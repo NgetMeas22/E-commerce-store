@@ -223,7 +223,16 @@ export function Checkout() {
         if (e.status < 500 || e.code === 'PAYMENTS_UNAVAILABLE' || e.code === 'PAYMENT_START_FAILED') keyRef.current = null;
         if (e.status === 409) bag.reload();
         if (e.code === 'PAYMENTS_UNAVAILABLE') loadConfig();
-        setPlaceError(e.message);
+        const d = e.details as { count?: number; expiryMinutes?: number };
+        setPlaceError(
+          e.code === 'TOO_MANY_UNPAID_ORDERS'
+            ? t('cart.tooManyUnpaid', { count: d.count ?? 3, minutes: d.expiryMinutes ?? 15 })
+            : e.code === 'RATE_LIMITED'
+              ? t('cart.tooManyOrders')
+              : e.code === 'TOO_MANY_OF_ONE_ITEM'
+                ? t('cart.tooManyOfOne')
+                : e.message,
+        );
       } else setPlaceError(t('cart.placeFailed'));
       toast.error(t('cart.orderNotPlaced'));
     } finally {

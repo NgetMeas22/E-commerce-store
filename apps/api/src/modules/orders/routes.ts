@@ -6,6 +6,7 @@ import { prisma, Prisma } from '../../lib/prisma.js';
 import { body, id } from '../../lib/validate.js';
 import { badRequest, conflict, HttpError, notFound } from '../../lib/http.js';
 import { requireAuth, userId } from '../../middleware/auth.js';
+import { checkoutBuyerLimiter, checkoutIpLimiter, paymentActionLimiter } from '../../middleware/security.js';
 import { addressSchema } from '../addresses/routes.js';
 import { computeTotals } from '../cart/routes.js';
 import { pickImage } from '../catalog/serialize.js';
@@ -26,6 +27,21 @@ const checkoutSchema = z.object({
   items: z.array(z.object({ variantId: id, quantity: z.number().int().min(1).max(10) })).max(50).optional(),
   saveAddress: z.boolean().optional(),
 });
+
+/** At most this many of one item (variant) per order, however the bag lists it. */
+const MAX_PER_ITEM = 10;
+/** Orders waiting for payment hold their stock, so one buyer can have only this many at a time. */
+export const MAX_UNPAID_ORDERS = 3;
+
+/** One line per variant: a bag listing the same item twice is added up, and too many of one item is refused. */
+function mergeLines(lines: { variantId: string; quantity: number }[]) {
+  const merged = new Map<string, number>();
+  for (const l of lines) merged.set(l.variantId, (merged.get(l.variantId) ?? 0) + l.quantity);
+  if ([...merged.values()].some((q) => q > MAX_PER_ITEM)) {
+    throw new HttpError(400, `You can buy at most ${MAX_PER_ITEM} of one item per order.`, 'TOO_MANY_OF_ONE_ITEM');
+  }
+  return [...merged].map(([variantId, quantity]) => ({ variantId, quantity }));
+}
 
 /** A client-made random key per checkout attempt (header `Idempotency-Key`). Retries with the same key get the same order. */
 const CHECKOUT_KEY = /^[A-Za-z0-9_-]{16,100}$/;
@@ -52,7 +68,7 @@ const isUniqueViolation = (e: unknown, field: string) =>
  * provider is asked to start the payment. Nothing here marks an order paid: that only happens when the provider
  * confirms the payment (see modules/payments). Card details are refused outright.
  */
-ordersRouter.post('/', async (req, res) => {
+ordersRouter.post('/', checkoutIpLimiter, checkoutBuyerLimiter, async (req, res) => {
   if (req.body && typeof req.body === 'object' && 'payment' in req.body) {
     throw new HttpError(400, 'KRAMA never accepts card details. You pay with the payment provider after the order is placed.', 'CARD_DETAILS_REJECTED');
   }
@@ -67,9 +83,20 @@ ordersRouter.post('/', async (req, res) => {
   const provider = checkoutProvider();
   if (!provider) throw paymentsUnavailable();
 
-  const lines = uid
-    ? (await prisma.cartItem.findMany({ where: { userId: uid } })).map((l) => ({ variantId: l.variantId, quantity: l.quantity }))
-    : (data.items ?? []);
+  // Each unpaid order holds its stock until it is paid or expires: a buyer gets only a few at a time.
+  const unpaid = await prisma.order.count({ where: { status: 'PENDING', ...(uid ? { userId: uid } : { userId: null, email: data.email }) } });
+  if (unpaid >= MAX_UNPAID_ORDERS) {
+    throw new HttpError(
+      429,
+      `You already have ${unpaid} orders waiting for payment. Pay or cancel one of them first; unpaid orders are cancelled automatically after ${config.payments.expiryMinutes} minutes.`,
+      'TOO_MANY_UNPAID_ORDERS',
+      { count: unpaid, expiryMinutes: config.payments.expiryMinutes },
+    );
+  }
+
+  const lines = mergeLines(
+    uid ? (await prisma.cartItem.findMany({ where: { userId: uid } })).map((l) => ({ variantId: l.variantId, quantity: l.quantity })) : (data.items ?? []),
+  );
   if (!lines.length) throw badRequest('Your bag is empty');
 
   const variants = await prisma.productVariant.findMany({
@@ -222,7 +249,7 @@ ordersRouter.get('/:number', async (req, res) => {
  * Customer cancellation, before shipping. Unpaid: the pending payment is cancelled and the stock released.
  * Paid: refunded through the provider when it can (otherwise the customer is asked to contact the shop), then cancelled.
  */
-ordersRouter.post('/:number/cancel', async (req, res) => {
+ordersRouter.post('/:number/cancel', paymentActionLimiter, async (req, res) => {
   const order = await findAccessibleOrder(String(req.params.number), req.auth?.userId, req.query.token ?? req.body?.token);
   const who = req.auth ? 'the customer' : 'a guest with the order link';
   const from = order.status;

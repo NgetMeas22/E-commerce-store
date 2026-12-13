@@ -342,3 +342,56 @@ describe('signed-in checkout', () => {
     expect((await agent.get(`/api/orders/${order.number}`)).body.order.status).toBe('PAID');
   });
 });
+
+describe('checkout limits', () => {
+  const cancelOrder = (o: { number: string; accessToken: string }) => request(app).post(`/api/orders/${o.number}/cancel`).send({ token: o.accessToken });
+
+  it('holds at most 3 unpaid orders per buyer, and frees a slot when one is cancelled', async () => {
+    const before = await stock();
+    const email = `cap${Date.now()}@pay.test`;
+    const firstKey = checkoutKey();
+    const first = await placeOrder(request(app), guestOrder(1, email), { pay: false, key: firstKey });
+    const others = [await placeOrder(request(app), guestOrder(1, email), { pay: false }), await placeOrder(request(app), guestOrder(1, email), { pay: false })];
+
+    const fourth = await request(app).post('/api/orders').set('Idempotency-Key', checkoutKey()).send(guestOrder(1, email));
+    expect(fourth.status).toBe(429);
+    expect(fourth.body.error).toMatchObject({ code: 'TOO_MANY_UNPAID_ORDERS', details: { count: 3 } });
+    expect(await stock()).toBe(before - 3);
+
+    // The same checkout sent again still gets its order back (a retry is not a new order).
+    const replay = await request(app).post('/api/orders').set('Idempotency-Key', firstKey).send(guestOrder(1, email));
+    expect(replay.status).toBe(200);
+    expect(replay.body.order.number).toBe(first.order.number);
+
+    // Another buyer is not affected; cancelling one frees a slot.
+    await placeOrder(request(app), guestOrder(1), { pay: false }).then(({ order }) => cancelOrder(order));
+    await cancelOrder(first.order);
+    const again = await placeOrder(request(app), guestOrder(1, email), { pay: false });
+    for (const o of [...others, again]) await cancelOrder(o.order);
+    expect(await stock()).toBe(before);
+  });
+
+  it('adds up an item listed twice, and refuses more than 10 of one item', async () => {
+    const before = await stock();
+    const twice = { ...guestOrder(), items: [{ variantId, quantity: 2 }, { variantId, quantity: 3 }] };
+    const { order } = await placeOrder(request(app), twice, { pay: false });
+    expect(order.items).toHaveLength(1);
+    expect(order.items[0].quantity).toBe(5);
+    expect(await stock()).toBe(before - 5);
+    await cancelOrder(order);
+
+    const tooMany = await request(app).post('/api/orders').set('Idempotency-Key', checkoutKey()).send({ ...guestOrder(), items: [{ variantId, quantity: 6 }, { variantId, quantity: 6 }] });
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.body.error.code).toBe('TOO_MANY_OF_ONE_ITEM');
+    expect(await stock()).toBe(before);
+  });
+
+  it('rate-limits placing orders, "I have paid" checks and cancelling', async () => {
+    const placed = await request(app).post('/api/orders').set('Idempotency-Key', checkoutKey()).send(guestOrder(1));
+    expect(placed.headers['ratelimit-policy']).toBeTruthy();
+    const { order, payment } = placed.body;
+    expect((await request(app).post(`/api/payments/${payment.id}/check`).send({ token: order.accessToken })).headers['ratelimit-policy']).toBeTruthy();
+    expect((await request(app).post(`/api/payments/${payment.id}/cancel`).send({ token: order.accessToken })).headers['ratelimit-policy']).toBeTruthy();
+    expect((await cancelOrder(order)).headers['ratelimit-policy']).toBeTruthy();
+  });
+});
