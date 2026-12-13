@@ -49,7 +49,7 @@ export default function ForgotPasswordPage() {
           })}
         </p>
       </AuthCard>
-    );
+    );  
   }
 
   return (

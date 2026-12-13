@@ -374,3 +374,10 @@ Build the following in priority order. Keep this list current as production capa
 `payments + order state model` → `shipping/fulfilment + emails` → `object storage + backups + monitoring` → `CI/deployment` → `SEO, E2E and accessibility` → `search and growth features`.
 
 When implementing any item above, add the data migration, permission checks, audit events, API tests, operating documentation and an explicit rollback/cleanup plan in the same change.
+
+
+
+
+
+npm run dev:lan
+http://192.168.110.211:3000

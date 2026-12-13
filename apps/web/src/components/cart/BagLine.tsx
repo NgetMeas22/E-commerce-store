@@ -82,9 +82,9 @@ export function BagLine({ item, onNavigate, large }: { item: BagItem; onNavigate
           {editing && <OptionPicker item={item} busy={busy} onDone={() => setEditing(false)} />}
         </AnimatePresence>
         {item.variant.stock <= 3 && item.variant.stock > 0 && <p className="mt-1 text-[12px] text-danger">{t('onlyLeft', { count: item.variant.stock })}</p>}
-        <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+        <div className="mt-auto flex flex-nowrap items-center justify-between gap-2 pt-3 [&>*:first-child]:shrink-0">
           <QuantityStepper small value={item.quantity} max={Math.min(10, item.variant.stock)} disabled={busy} onChange={(q) => bag.update(item, q)} />
-          <div className="flex items-center">
+          <div className="flex shrink-0 items-center">
             <button
               type="button"
               onClick={() => void saveForLater()}
@@ -92,7 +92,7 @@ export function BagLine({ item, onNavigate, large }: { item: BagItem; onNavigate
               className="group/save flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] text-stone transition hover:bg-black/5 hover:text-ink disabled:opacity-50"
               aria-label={t('cart.saveForLaterNamed', { name: item.product.name })}
             >
-              <Heart className="h-3.5 w-3.5 transition-transform duration-300 group-hover/save:scale-125 group-hover/save:fill-current" /> {t('cart.saveForLater')}
+              <Heart className="h-3.5 w-3.5 shrink-0 transition-transform duration-300 group-hover/save:scale-125 group-hover/save:fill-current" /> <span className="hidden whitespace-nowrap min-[400px]:inline">{t('cart.saveForLater')}</span>
             </button>
             <button
               type="button"
@@ -100,7 +100,7 @@ export function BagLine({ item, onNavigate, large }: { item: BagItem; onNavigate
               className="flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] text-stone transition hover:bg-black/5 hover:text-ink"
               aria-label={t('cart.removeItem', { name: item.product.name })}
             >
-              <Trash2 className="h-3.5 w-3.5" /> {t('remove')}
+              <Trash2 className="h-3.5 w-3.5 shrink-0" /> <span className="hidden whitespace-nowrap min-[400px]:inline">{t('remove')}</span>
             </button>
           </div>
         </div>

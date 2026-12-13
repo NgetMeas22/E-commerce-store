@@ -25,6 +25,7 @@ export function ColorChange({
   const reduce = useReducedMotion();
   const controls = useAnimationControls();
   const first = useRef(true);
+  const nextWaveId = useRef(0);
   const [waves, setWaves] = useState<{ id: number; hex: string }[]>([]);
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export function ColorChange({
       transition: { duration: 0.7, times: [0, 0.55, 1], ease: [0.16, 1, 0.3, 1] },
     });
     if (!ripple) return;
-    const id = Date.now();
+    const id = ++nextWaveId.current;
     setWaves((w) => [...w.slice(-2), { id, hex }]);
     const t = setTimeout(() => setWaves((w) => w.filter((x) => x.id !== id)), 1000);
     return () => clearTimeout(t);

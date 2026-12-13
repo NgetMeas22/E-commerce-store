@@ -13,6 +13,7 @@ import { cn, formatPrice } from '@/lib/utils';
 import { useBag } from '@/components/providers/BagProvider';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { useScrollLock } from '@/components/providers/UIProvider';
 import { ProductThumb } from '@/components/product/ProductMedia';
 import { AnswerActions, RateAnswer, type ProposedAction } from './AnswerExtras';
 
@@ -67,6 +68,7 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
   const pathname = stripLocale(usePathname());
   const { t, locale } = useLocale();
   const { user } = useAuth();
+  const bag = useBag();
   const team = scope === 'admin';
   const key = STORE_KEYS[scope];
   const reduce = useReducedMotion();
@@ -75,8 +77,10 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [mobileViewport, setMobileViewport] = useState<{ top: number; height: number; keyboardOpen: boolean } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  useScrollLock(open && mobileViewport !== null);
 
   useEffect(() => {
     api<Status>('/assistant/status')
@@ -93,12 +97,36 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
   }, [messages, sending, open, reduce]);
   useEffect(() => {
     if (!open) return;
-    const id = setTimeout(() => inputRef.current?.focus(), 250);
+    // Opening the chat on a phone should not immediately cover it with the keyboard.
+    const id = setTimeout(() => {
+      if (window.matchMedia('(min-width: 768px)').matches) inputRef.current?.focus();
+    }, 250);
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('keydown', onKey);
     return () => {
       clearTimeout(id);
       window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const viewport = window.visualViewport;
+    const updateViewport = () => {
+      if (!viewport || window.matchMedia('(min-width: 768px)').matches) {
+        setMobileViewport(null);
+        return;
+      }
+      setMobileViewport({ top: viewport.offsetTop, height: viewport.height, keyboardOpen: window.innerHeight - viewport.height > 120 });
+    };
+    updateViewport();
+    viewport?.addEventListener('resize', updateViewport);
+    viewport?.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    return () => {
+      viewport?.removeEventListener('resize', updateViewport);
+      viewport?.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
     };
   }, [open]);
 
@@ -163,7 +191,7 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
     <>
       {/* Launcher: above the phone dock, bottom-right on desktop */}
       <AnimatePresence>
-        {!open && (
+        {!open && !(bag.open && !team) && (
           <motion.button
             key="launcher"
             type="button"
@@ -180,7 +208,7 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
               'group fixed right-3 z-[45] flex items-center gap-3 rounded-full bg-ink p-1 text-paper ring-1 ring-white/10',
               'shadow-[0_18px_40px_-16px_rgba(18,18,18,.65)] transition-[translate,box-shadow] duration-300 ease-[var(--ease-out-expo)] hover:shadow-[0_24px_48px_-16px_rgba(18,18,18,.7)] motion-safe:hover:-translate-y-0.5',
               'md:right-6 md:p-1.5 md:pr-5',
-              team ? 'bottom-[max(16px,env(safe-area-inset-bottom))] md:bottom-6' : cn('bottom-[calc(max(12px,env(safe-area-inset-bottom))+136px)]', onProduct ? 'md:bottom-24' : 'md:bottom-6'),
+              team ? 'bottom-[max(16px,env(safe-area-inset-bottom))] md:bottom-6' : cn(onProduct ? 'bottom-[calc(max(12px,env(safe-area-inset-bottom))+120px)] md:bottom-24' : 'bottom-[calc(max(12px,env(safe-area-inset-bottom))+84px)] md:bottom-6'),
             )}
           >
             <motion.span
@@ -204,6 +232,18 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
 
       <AnimatePresence>
         {open && (
+          <motion.div
+            key="mobile-chat-background"
+            aria-hidden="true"
+            className="fixed inset-0 z-[69] bg-paper md:hidden"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {open && (
           <motion.section
             key="panel"
             role="dialog"
@@ -213,8 +253,8 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 24, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-            style={{ transformOrigin: 'bottom right' }}
-            className="fixed inset-0 z-[70] flex flex-col bg-paper/95 backdrop-blur-xl md:inset-auto md:bottom-6 md:right-6 md:h-[min(620px,calc(100dvh-120px))] md:w-[390px] md:overflow-hidden md:rounded-[28px] md:border md:border-white/70 md:shadow-[0_30px_80px_-24px_rgba(30,26,20,.45)]"
+            style={{ transformOrigin: 'bottom right', ...(mobileViewport ? { top: mobileViewport.top, height: mobileViewport.height, bottom: 'auto' } : {}) }}
+            className="fixed inset-0 z-[70] flex min-h-0 flex-col overflow-hidden bg-paper/95 backdrop-blur-xl md:inset-auto md:bottom-6 md:right-6 md:h-[min(620px,calc(100dvh-120px))] md:w-[390px] md:rounded-[28px] md:border md:border-white/70 md:shadow-[0_30px_80px_-24px_rgba(30,26,20,.45)]"
           >
             {/* Header */}
             <header className="flex items-center gap-3 border-b border-ink/5 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] md:pt-3">
@@ -237,7 +277,7 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
             </header>
 
             {/* Conversation */}
-            <div ref={listRef} data-lenis-prevent className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4" aria-live="polite">
+            <div ref={listRef} data-lenis-prevent className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4" aria-live="polite">
               <Bubble role="assistant">{greeting}</Bubble>
               {fresh && (
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -277,7 +317,7 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
             </div>
 
             {/* Composer */}
-            <div className="border-t border-ink/5 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-3">
+            <div className={cn('shrink-0 border-t border-ink/5 bg-paper px-3 pt-3', mobileViewport?.keyboardOpen ? 'pb-2' : 'pb-[max(10px,env(safe-area-inset-bottom))]')}>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -303,7 +343,7 @@ export function KramaAssistant({ scope = 'store' }: { scope?: Scope }) {
                       void send(input);
                     }
                   }}
-                  className="max-h-[110px] min-h-[36px] flex-1 resize-none bg-transparent py-2 text-[14px] outline-none placeholder:text-stone/70"
+                  className="max-h-[110px] min-h-[36px] min-w-0 flex-1 resize-none bg-transparent py-2 text-[16px] outline-none placeholder:text-stone/70 md:text-[14px]"
                 />
                 <button
                   type="submit"
