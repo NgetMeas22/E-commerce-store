@@ -13,6 +13,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Dev only: other devices on your Wi-Fi (npm run dev:lan) may load the dev server's scripts.
+  allowedDevOrigins: ['192.168.*.*', '10.*.*.*', '172.16.*.*'],
   poweredByHeader: false,
   // Proxy the Express API under the same origin so the httpOnly session cookies are first-party.
   async rewrites() {

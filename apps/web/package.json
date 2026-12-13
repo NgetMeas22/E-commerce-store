@@ -5,6 +5,7 @@
   "scripts": {
     "predev": "node ../../scripts/preflight.mjs",
     "dev": "next dev --port 3000",
+    "dev:lan": "next dev --port 3000 --hostname 0.0.0.0",
     "build": "next build",
     "start": "next start --port 3000",
     "typecheck": "tsc --noEmit",

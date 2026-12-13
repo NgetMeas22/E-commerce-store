@@ -68,7 +68,7 @@ function ResetPassword() {
   }
   return (
     <AuthCard icon={<LockKeyhole className="h-6 w-6 text-sage-deep" />} title={t('account.chooseNewPassword')}>
-      <form onSubmit={submit} noValidate className="space-y-3">
+      <form onSubmit={submit} noValidate suppressHydrationWarning className="space-y-3">
         <Field label={t('account.newPassword')} type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} error={errors.password} />
         <PasswordStrength password={password} />
         <Field label={t('account.confirmNewPassword')} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={errors.confirm} />

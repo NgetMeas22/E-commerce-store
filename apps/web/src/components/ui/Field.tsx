@@ -21,6 +21,8 @@ export const Field = forwardRef<HTMLInputElement, FieldProps>(function Field({ l
         <input
           ref={ref}
           id={inputId}
+          // Chrome on iPhone adds __gcruniqueid to fields before React hydrates.
+          suppressHydrationWarning
           placeholder=" "
           aria-invalid={!!error || undefined}
           aria-describedby={error ? `${inputId}-err` : hint ? `${inputId}-hint` : undefined}
@@ -71,6 +73,7 @@ export const SelectField = forwardRef<HTMLSelectElement, React.SelectHTMLAttribu
           <select
             ref={ref}
             id={selectId}
+            suppressHydrationWarning
             className="h-14 w-full appearance-none rounded-2xl bg-transparent px-4 pb-1.5 pt-5 text-[15px] text-ink outline-none"
             {...rest}
           >

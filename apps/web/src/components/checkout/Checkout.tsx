@@ -323,6 +323,7 @@ export function Checkout() {
                 )}
                 <form
                   noValidate
+                  suppressHydrationWarning
                   onSubmit={shipForm.handleSubmit((v) => {
                     setShipping(v);
                     goto(1);

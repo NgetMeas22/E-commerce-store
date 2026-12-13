@@ -54,7 +54,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthCard icon={<KeyRound className="h-6 w-6 text-sage-deep" />} title={t('account.forgotTitle')} intro={t('account.forgotIntro')}>
-      <form onSubmit={submit} noValidate className="space-y-3">
+      <form onSubmit={submit} noValidate suppressHydrationWarning className="space-y-3">
         <Field label={t('account.email')} type="email" autoComplete="email" inputMode="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} error={error ?? undefined} />
         <Button type="submit" size="lg" className="w-full" loading={busy}>
           {t('account.sendResetLink')}

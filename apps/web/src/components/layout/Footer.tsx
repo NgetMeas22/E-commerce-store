@@ -63,12 +63,14 @@ export function Footer() {
           <p className={cn('text-[28px] sm:text-[34px]', locale === 'km' ? 'font-medium leading-[1.45]' : 'font-serif leading-[1.05] tracking-[-0.01em]')}>
             {t('home.footer.newsletter')}
           </p>
-          <form onSubmit={onSubmit} className="mt-6 flex max-w-md items-center gap-2 rounded-full bg-white/10 p-1.5 pl-5">
+          {/* Chrome on iPhone tags forms and fields (__gcruniqueid) before React hydrates; ignore that. */}
+          <form onSubmit={onSubmit} suppressHydrationWarning className="mt-6 flex max-w-md items-center gap-2 rounded-full bg-white/10 p-1.5 pl-5">
             <label htmlFor="newsletter" className="sr-only">
               {t('home.footer.email')}
             </label>
             <input
               id="newsletter"
+              suppressHydrationWarning
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}

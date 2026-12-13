@@ -600,6 +600,8 @@ export function TryTheLook({ products, looks: built = [] }: { products: ProductL
                         {colourSizes.length > 1 ? (
                           <select
                             aria-label={t('looks.sizeFor', { name: p.product.name })}
+                            // Chrome on iPhone adds __gcruniqueid to fields before React hydrates.
+                            suppressHydrationWarning
                             value={variant?.size ?? ''}
                             onChange={(e) => setSizes((s) => ({ ...s, [`${look.id}:${p.product.id}`]: e.target.value }))}
                             className="h-6 rounded-full bg-paper-deep px-2 text-[11px] outline-none transition hover:bg-sand"

@@ -272,7 +272,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
                       <span className="h-px flex-1 bg-ink/10" />
                     </div>
 
-                    <form onSubmit={onSubmit} noValidate className="space-y-3">
+                    <form onSubmit={onSubmit} noValidate suppressHydrationWarning className="space-y-3">
                       {!isLogin && <Field label={t('auth.fullName')} autoComplete="name" {...form.register('name')} error={errors.name?.message} />}
                       <Field label={t('auth.email')} type="email" autoComplete="email" inputMode="email" {...form.register('email')} error={errors.email?.message} />
                       <Field
@@ -434,7 +434,7 @@ function EmailOtpStep({
         <>
           <h1 className="mt-5 text-[clamp(28px,7vw,36px)] font-semibold leading-none tracking-[-0.045em]">{t('auth.otp.title')}</h1>
           <p className="mt-2 text-[14px] text-stone">{t('auth.otp.intro')}</p>
-          <form onSubmit={send} noValidate className="mt-7 space-y-3">
+          <form onSubmit={send} noValidate suppressHydrationWarning className="mt-7 space-y-3">
             <Field
               label={t('auth.email')}
               type="email"
@@ -470,7 +470,7 @@ function EmailOtpStep({
               {t('auth.otp.change')}
             </button>
           </p>
-          <form onSubmit={verify} noValidate className="mt-7 space-y-3">
+          <form onSubmit={verify} noValidate suppressHydrationWarning className="mt-7 space-y-3">
             <Field
               label={t('auth.otp.code')}
               value={code}
@@ -537,7 +537,7 @@ function TwoFactorStep({ onVerify, onBack }: { onVerify: (proof: { code: string 
       </span>
       <h1 className="mt-5 text-[clamp(28px,7vw,36px)] font-semibold leading-none tracking-[-0.045em]">{t('auth.2fa.title')}</h1>
       <p className="mt-2 text-[14px] text-stone">{useBackup ? t('auth.2fa.introBackup') : t('auth.2fa.introCode')}</p>
-      <form onSubmit={submit} noValidate className="mt-7 space-y-3">
+      <form onSubmit={submit} noValidate suppressHydrationWarning className="mt-7 space-y-3">
         <Field
           key={useBackup ? 'backup' : 'code'}
           label={useBackup ? t('auth.2fa.backupCode') : t('auth.otp.code')}
