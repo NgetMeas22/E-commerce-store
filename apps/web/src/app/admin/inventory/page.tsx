@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Suspense, useEffect, useState } from 'react';
 import { Check, PackagePlus } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, errorMessage } from '@/lib/api';
+import { api, ApiError, errorMessage } from '@/lib/api';
 import type { Category } from '@/lib/types';
 import type { InventoryList, InventoryRow } from '@/lib/admin-types';
 import { cn } from '@/lib/utils';
@@ -42,9 +42,20 @@ function AdminInventory() {
     api<{ categories: Category[] }>('/categories').then((r) => setCategories(r.categories)).catch(() => undefined);
   }, []);
 
+  const setRowStock = (id: string, stock: number) =>
+    setData((d) => (d ? { ...d, variants: d.variants.map((v) => (v.id === id ? { ...v, stock } : v)) } : d));
+
+  /** `from` is the number shown: if units sold or were reserved since, nothing is saved and the row shows the new number. */
   const saveStock = async (row: InventoryRow, stock: number) => {
-    await api(`/admin/inventory/${row.id}`, { method: 'PATCH', body: { stock } });
-    setData((d) => (d ? { ...d, variants: d.variants.map((v) => (v.id === row.id ? { ...v, stock } : v)) } : d));
+    try {
+      await api(`/admin/inventory/${row.id}`, { method: 'PATCH', body: { stock, from: row.stock } });
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'STOCK_CHANGED')) throw e;
+      const now = Number((e.details as { stock?: number }).stock ?? row.stock);
+      setRowStock(row.id, now);
+      throw new Error(t('admin.stockChanged', { variant: `${row.color} / ${row.size}`, now }));
+    }
+    setRowStock(row.id, stock);
   };
 
   const runBulk = async () => {

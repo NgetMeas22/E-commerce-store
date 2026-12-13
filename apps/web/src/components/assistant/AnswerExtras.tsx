@@ -32,7 +32,7 @@ function apply(a: ProposedAction) {
     case 'order_status':
       return api(`/admin/orders/${a.orderId}`, { method: 'PATCH', body: { status: a.to } });
     case 'set_stock':
-      return api(`/admin/inventory/${a.variantId}`, { method: 'PATCH', body: { stock: a.to } });
+      return api(`/admin/inventory/${a.variantId}`, { method: 'PATCH', body: { stock: a.to, from: a.from } });
     case 'product_visibility':
       return api('/admin/products/bulk', { method: 'POST', body: { ids: [a.productId], action: a.to ? 'activate' : 'archive' } });
   }

@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '../../lib/prisma.js';
 import { id } from '../../lib/validate.js';
-import { badRequest } from '../../lib/http.js';
+import { badRequest, HttpError } from '../../lib/http.js';
 import { audit } from '../../lib/audit.js';
 import { productListInclude } from '../catalog/serialize.js';
 import { assertSlugFree, uniqueSkus } from './catalog-tools.js';
@@ -24,6 +24,21 @@ export const imageInput = z.object({
   color: z.string().trim().max(40).nullable().optional(),
   alt: z.string().trim().max(200).nullable().optional(),
 });
+
+/**
+ * A variant row in a product edit. `stockWas` is the stock the editor showed when it loaded: the stock is written only
+ * when it differs from that, and only while the database still holds that number, so units sold or reserved while the
+ * page was open are never overwritten. Without `stockWas` the stock is set as given.
+ */
+export const variantUpdateSchema = variantSchema.extend({ stockWas: z.number().int().min(0).max(100000).optional() });
+
+/** 409 when stock moved after the editor or the inventory page loaded it. Nothing is saved. */
+export const stockChanged = (v: { color: string; size: string }, now: number) =>
+  new HttpError(409, `Stock for ${v.color} / ${v.size} changed to ${now} while you were editing. Nothing was saved; check the new number and try again.`, 'STOCK_CHANGED', {
+    color: v.color,
+    size: v.size,
+    stock: now,
+  });
 
 export const productSchema = z.object({
   name: z.string().trim().min(2, 'Give the product a name').max(120),

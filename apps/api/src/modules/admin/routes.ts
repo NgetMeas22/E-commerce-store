@@ -18,7 +18,7 @@ import { mediaRouter } from './media.js';
 import { analyticsRouter } from './analytics.js';
 import { adminLooksRouter } from './looks.js';
 import { assistantInsightsRouter } from '../assistant/insights-routes.js';
-import { assertDistinctVariants, auditProductCreated, checkNewProduct, createProduct, imageInput, productSchema, replaceImages, variantSchema } from './product-create.js';
+import { assertDistinctVariants, auditProductCreated, checkNewProduct, createProduct, imageInput, productSchema, replaceImages, stockChanged, variantSchema, variantUpdateSchema } from './product-create.js';
 
 export const adminRouter = Router();
 // Everyone here is back-office staff; each route then requires its own permission.
@@ -207,9 +207,11 @@ adminRouter.post('/products', requirePermission('products:write'), async (req, r
   res.status(201).json({ product: serializeDetailProduct(p) });
 });
 
+const productUpdateSchema = productSchema.partial().extend({ variants: z.array(variantUpdateSchema).min(1, 'Add at least one variant').max(200).optional() });
+
 adminRouter.patch('/products/:id', requirePermission('products:write'), async (req, res) => {
   const pid = idParam(req.params.id);
-  const { variants, images, ...data } = body(req, productSchema.partial());
+  const { variants, images, ...data } = body(req, productUpdateSchema);
   const existing = await prisma.product.findUnique({ where: { id: pid }, include: { variants: true, images: { orderBy: { sortOrder: 'asc' } } } });
   if (!existing) throw notFound('Product');
   if (variants) assertDistinctVariants(variants);
@@ -226,16 +228,32 @@ adminRouter.patch('/products/:id', requirePermission('products:write'), async (r
       const added = variants.filter((v) => !has.has(`${v.color}|${v.size}`));
       const skus = added.length ? await uniqueSkus(tx, slug, added) : [];
       const skuOf = new Map(added.map((v, i) => [`${v.color}|${v.size}`, skus[i]!]));
-      for (const v of variants) {
+      for (const { stockWas, ...v } of variants) {
         const key = `${v.color}|${v.size}`;
-        if (skuOf.has(key)) await tx.productVariant.create({ data: { ...v, productId: pid, sku: skuOf.get(key)! } });
-        else await tx.productVariant.update({ where: { productId_color_size: { productId: pid, color: v.color, size: v.size } }, data: { colorHex: v.colorHex, stock: v.stock } });
+        if (skuOf.has(key)) {
+          await tx.productVariant.create({ data: { ...v, productId: pid, sku: skuOf.get(key)! } });
+        } else if (stockWas === undefined) {
+          await tx.productVariant.update({ where: { productId_color_size: { productId: pid, color: v.color, size: v.size } }, data: { colorHex: v.colorHex, stock: v.stock } });
+        } else if (v.stock === stockWas) {
+          // Stock untouched in the editor: keep the live number (orders may have reserved units meanwhile).
+          await tx.productVariant.update({ where: { productId_color_size: { productId: pid, color: v.color, size: v.size } }, data: { colorHex: v.colorHex } });
+        } else {
+          const r = await tx.productVariant.updateMany({ where: { productId: pid, color: v.color, size: v.size, stock: stockWas }, data: { colorHex: v.colorHex, stock: v.stock } });
+          if (r.count === 0) {
+            const now = await tx.productVariant.findUniqueOrThrow({ where: { productId_color_size: { productId: pid, color: v.color, size: v.size } }, select: { stock: true } });
+            throw stockChanged(v, now.stock);
+          }
+        }
       }
     }
     if (images) await replaceImages(tx, pid, images, data.name ?? existing.name);
     return tx.product.findUniqueOrThrow({ where: { id: pid }, include: productListInclude });
   });
-  await auditProductEdit(req, existing, data, variants, images);
+  const written = variants?.map(({ stockWas, ...v }) => {
+    const before = existing.variants.find((x) => x.color === v.color && x.size === v.size);
+    return before && stockWas !== undefined && v.stock === stockWas ? { ...v, stock: before.stock } : v;
+  });
+  await auditProductEdit(req, existing, data, written, images);
   res.json({ product: serializeDetailProduct(p) });
 });
 
@@ -601,21 +619,34 @@ adminRouter.get('/inventory', requirePermission('products:read'), async (req, re
   });
 });
 
+/**
+ * Set one variant's stock. `from` is the number the page showed: the change is saved only while the database still
+ * holds it, so units sold or reserved since the page loaded are never overwritten (409 STOCK_CHANGED instead).
+ */
 adminRouter.patch('/inventory/:id', requirePermission('inventory:write'), async (req, res) => {
-  const { stock } = body(req, z.object({ stock: z.number().int().min(0).max(100000) }));
+  const { stock, from } = body(req, z.object({ stock: z.number().int().min(0).max(100000), from: z.number().int().min(0).max(100000).optional() }));
   const before = await prisma.productVariant.findUnique({ where: { id: idParam(req.params.id) }, include: { product: { select: { name: true } } } });
   if (!before) throw notFound('Variant');
-  const v = await prisma.productVariant.update({ where: { id: before.id }, data: { stock } });
-  if (before.stock !== stock) {
+  if (from === undefined) {
+    await prisma.productVariant.update({ where: { id: before.id }, data: { stock } });
+  } else {
+    const r = await prisma.productVariant.updateMany({ where: { id: before.id, stock: from }, data: { stock } });
+    if (r.count === 0) {
+      const now = await prisma.productVariant.findUniqueOrThrow({ where: { id: before.id }, select: { stock: true } });
+      throw stockChanged(before, now.stock);
+    }
+  }
+  const was = from ?? before.stock;
+  if (was !== stock) {
     await audit(req, {
       action: 'inventory.stock_changed',
-      summary: `${before.product.name} (${before.color}, ${before.size}): stock ${before.stock} → ${stock}`,
+      summary: `${before.product.name} (${before.color}, ${before.size}): stock ${was} → ${stock}`,
       entityType: 'ProductVariant',
-      entityId: v.id,
-      metadata: { sku: v.sku, from: before.stock, to: stock },
+      entityId: before.id,
+      metadata: { sku: before.sku, from: was, to: stock },
     });
   }
-  res.json({ variant: { id: v.id, stock: v.stock } });
+  res.json({ variant: { id: before.id, stock } });
 });
 
 adminRouter.post('/inventory/bulk', requirePermission('inventory:write'), async (req, res) => {

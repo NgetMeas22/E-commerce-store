@@ -693,3 +693,63 @@ describe('dashboard analytics', () => {
     expect((await customer.get('/api/admin/analytics')).status).toBe(403);
   });
 });
+
+describe('stock edits never overwrite units sold while the page was open', () => {
+  type Row = { color: string; colorHex: string; size: string; stock: number; stockWas?: number };
+  /** What the product editor holds after loading: every row remembers the stock it showed. */
+  const openEditor = async (id: string) => {
+    const { variants } = (await admin.get(`/api/admin/products/${id}`)).body.product as { variants: Row[] };
+    return variants.map((v) => ({ color: v.color, colorHex: v.colorHex, size: v.size, stock: v.stock, stockWas: v.stock }));
+  };
+  const stockOf = async (id: string, color: string) => (await prisma.productVariant.findFirstOrThrow({ where: { productId: id, color } })).stock;
+  /** A buyer reserves one unit (an unpaid order holds its stock). */
+  const reserveOne = (variantId: string) =>
+    placeOrder(request(app), { email: 'stock-race@test.dev', shipping, items: [{ variantId, quantity: 1 }] }, { pay: false });
+
+  it('the product editor keeps live stock it did not change, and refuses an edit whose starting number moved', async () => {
+    const product = await createPhotoProduct('test-photo-stock-editor', []);
+    const cobalt = product.variants.find((v: { color: string }) => v.color === 'Cobalt');
+    const rows = await openEditor(product.id); // Cobalt shows 6
+    await reserveOne(cobalt.id); // 6 → 5 while the page is open
+
+    // Saving other fields leaves the stock alone, and records no stock change.
+    const renamed = await admin.patch(`/api/admin/products/${product.id}`).send({ name: 'Test Photo Tee Renamed', variants: rows });
+    expect(renamed.status).toBe(200);
+    expect(await stockOf(product.id, 'Cobalt')).toBe(5);
+    expect(await prisma.auditLog.count({ where: { action: 'inventory.stock_changed', entityId: product.id } })).toBe(0);
+
+    // Editing a number that has moved since: refused, nothing saved (not even the name).
+    const stale = rows.map((r) => (r.color === 'Cobalt' ? { ...r, stock: 20 } : r));
+    const refused = await admin.patch(`/api/admin/products/${product.id}`).send({ name: 'Should Not Save', variants: stale });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatchObject({ code: 'STOCK_CHANGED', details: { color: 'Cobalt', size: 'M', stock: 5 } });
+    expect(await stockOf(product.id, 'Cobalt')).toBe(5);
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).name).toBe('Test Photo Tee Renamed');
+
+    // From the number now shown, the edit goes through.
+    const fresh = (await openEditor(product.id)).map((r) => (r.color === 'Cobalt' ? { ...r, stock: 20 } : r));
+    expect((await admin.patch(`/api/admin/products/${product.id}`).send({ variants: fresh })).status).toBe(200);
+    expect(await stockOf(product.id, 'Cobalt')).toBe(20);
+
+    // Without stockWas (older clients) the stock is set as given.
+    const plain = fresh.map(({ stockWas: _, ...r }) => (r.color === 'Cobalt' ? { ...r, stock: 3 } : r));
+    expect((await admin.patch(`/api/admin/products/${product.id}`).send({ variants: plain })).status).toBe(200);
+    expect(await stockOf(product.id, 'Cobalt')).toBe(3);
+  });
+
+  it('the inventory page saves only while the number it showed still holds', async () => {
+    const product = await createPhotoProduct('test-photo-stock-inventory', []);
+    const cobalt = product.variants.find((v: { color: string }) => v.color === 'Cobalt');
+    await reserveOne(cobalt.id); // the page shows 6, the shelf has 5
+
+    const refused = await admin.patch(`/api/admin/inventory/${cobalt.id}`).send({ stock: 10, from: 6 });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatchObject({ code: 'STOCK_CHANGED', details: { stock: 5 } });
+    expect(await stockOf(product.id, 'Cobalt')).toBe(5);
+
+    const saved = await admin.patch(`/api/admin/inventory/${cobalt.id}`).send({ stock: 10, from: 5 });
+    expect(saved.body.variant).toMatchObject({ id: cobalt.id, stock: 10 });
+    const entry = await prisma.auditLog.findFirstOrThrow({ where: { action: 'inventory.stock_changed', entityId: cobalt.id }, orderBy: { createdAt: 'desc' } });
+    expect(entry.metadata).toMatchObject({ from: 5, to: 10 });
+  });
+});

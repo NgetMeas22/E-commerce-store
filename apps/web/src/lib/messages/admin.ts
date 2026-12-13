@@ -451,6 +451,7 @@ export const admin = defineMessages({
     'admin.inventory.adjustPlaceholder': 'e.g. 10 or -2',
     'admin.inventory.wholeNumber': 'Stock must be a whole number, 0 or more',
     'admin.inventory.stockFor': 'Stock for {name}, {color}, {size}',
+    'admin.stockChanged': 'Stock for {variant} changed to {now} while you were editing (an order or another person). Nothing was saved: the latest number is shown now. Check it and try again.',
 
     // Audit log
     'admin.audit.title': 'Audit log',
@@ -926,6 +927,7 @@ export const admin = defineMessages({
     'admin.inventory.adjustPlaceholder': 'ឧ. 10 ឬ -2',
     'admin.inventory.wholeNumber': 'ស្តុកត្រូវតែជាចំនួនគត់ ចាប់ពី 0 ឡើងទៅ',
     'admin.inventory.stockFor': 'ស្តុកសម្រាប់ {name}, {color}, {size}',
+    'admin.stockChanged': 'ស្តុកសម្រាប់ {variant} បានប្តូរទៅ {now} ខណៈពេលអ្នកកំពុងកែ (ដោយការបញ្ជាទិញ ឬអ្នកផ្សេង)។ មិនទាន់បានរក្សាទុកអ្វីទេ៖ លេខចុងក្រោយកំពុងបង្ហាញ។ សូមពិនិត្យ ហើយសាកល្បងម្តងទៀត។',
 
     'admin.audit.title': 'កំណត់ហេតុសកម្មភាព',
     'admin.audit.description': 'រាល់ការចូលគណនី ការប្តូរតួនាទី ការកែតម្លៃ និងស្តុក ព្រមទាំងការប្តូរស្ថានភាពការបញ្ជាទិញ៖ អ្នកណាធ្វើ ពេលណា និងពីកន្លែងណា។',

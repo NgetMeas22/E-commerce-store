@@ -27,7 +27,8 @@ import { categoryName } from '@/lib/i18n';
 import { plural } from '@/components/admin/AdminKit';
 
 const ARTS: ArtKind[] = ['tee', 'ringer', 'polo', 'shirt', 'sweater', 'hoodie', 'jacket', 'coat', 'trousers', 'jeans', 'shorts', 'sneaker', 'runner', 'boot', 'tote', 'backpack', 'crossbody', 'watch', 'cap', 'beanie', 'sunglasses', 'belt', 'socks', 'scarf'];
-type VariantRow = { color: string; colorHex: string; size: string; stock: number };
+/** `stockWas`: the stock this row showed when loaded. The API writes stock only if it was edited and still holds there. */
+type VariantRow = { color: string; colorHex: string; size: string; stock: number; stockWas?: number };
 type Form = {
   name: string; slug: string; description: string; price: string; compareAt: string; categoryId: string; art: string;
   material: string; details: string; featured: boolean; isNew: boolean; active: boolean; variants: VariantRow[]; photos: EditorPhoto[];
@@ -35,6 +36,19 @@ type Form = {
 
 // Start at zero deliberately: inventory is always entered by the owner, never guessed by AI.
 const PLACEHOLDER_VARIANT: VariantRow = { color: 'Black', colorHex: '#1C1C1E', size: 'M', stock: 0 };
+/**
+ * Rows with the live stock from the API. Unedited rows show the live number; an edit is kept only while the number it
+ * started from still holds (otherwise the row shows the new number, to be edited again knowingly).
+ */
+function withLiveStock(rows: VariantRow[], live: { color: string; size: string; stock: number }[]): VariantRow[] {
+  return rows.map((r) => {
+    const now = live.find((v) => v.color === r.color && v.size === r.size)?.stock;
+    if (now === undefined) return r;
+    const kept = r.stockWas !== undefined && Number(r.stock) !== r.stockWas && now === r.stockWas;
+    return kept ? r : { ...r, stock: now, stockWas: now };
+  });
+}
+
 const EMPTY: Form = { name: '', slug: '', description: '', price: '', compareAt: '', categoryId: '', art: 'tee', material: '', details: '', featured: false, isNew: true, active: true, variants: [PLACEHOLDER_VARIANT], photos: [] };
 const IMPORT_QUEUE_KEY = 'krama.product-import-queue';
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
@@ -115,7 +129,7 @@ function ProductEditor({ id }: { id: string }) {
           setForm({
             name: p.name, slug: p.slug, description: p.description, price: (p.priceCents / 100).toString(), compareAt: p.compareAtCents ? (p.compareAtCents / 100).toString() : '',
             categoryId: p.categoryId, art: p.art, material: p.material ?? '', details: p.details.join('\n'), featured: p.featured, isNew: p.isNew, active: p.active,
-            variants: p.variants.map((v) => ({ color: v.color, colorHex: v.colorHex, size: v.size, stock: v.stock })),
+            variants: p.variants.map((v) => ({ color: v.color, colorHex: v.colorHex, size: v.size, stock: v.stock, stockWas: v.stock })),
             photos: p.images
               .filter((i): i is ProductImage & { assetId: string } => !!i.assetId)
               .map((i) => ({ assetId: i.assetId, url: i.url, blurDataUrl: i.blurDataUrl, transparent: i.transparent, color: i.color, alt: i.alt })),
@@ -219,7 +233,7 @@ function ProductEditor({ id }: { id: string }) {
     setErrors({});
     setForm((f) => {
       if (!f) return f;
-      const stockOf = (color: string, size: string) => f.variants.find((v) => v.color === color && v.size === size)?.stock ?? 0;
+      const rowOf = (color: string, size: string) => f.variants.find((v) => v.color === color && v.size === size);
       return {
         ...f,
         name: filled.has('name') ? d.name : f.name,
@@ -229,7 +243,9 @@ function ProductEditor({ id }: { id: string }) {
         art: d.art,
         material: filled.has('material') ? d.material : f.material,
         details: filled.has('details') ? d.details.join('\n') : f.details,
-        variants: keepVariants ? f.variants : d.colors.flatMap((c) => d.sizes.map((size) => ({ color: c.name, colorHex: c.hex, size, stock: stockOf(c.name, size) }))),
+        variants: keepVariants
+          ? f.variants
+          : d.colors.flatMap((c) => d.sizes.map((size) => ({ color: c.name, colorHex: c.hex, size, stock: rowOf(c.name, size)?.stock ?? 0, stockWas: rowOf(c.name, size)?.stockWas }))),
         photos: f.photos.map((p) => {
           // The draft may have read the photo before its background was removed: match the original too.
           const tag = d.images.find((i) => i.assetId === p.assetId || i.assetId === p.original?.assetId);
@@ -286,10 +302,20 @@ function ProductEditor({ id }: { id: string }) {
         // Continue directly to the next separated item when a multi-product photo created a queue.
         router.push(queuedItems ? '/admin/products/new?queue=1' : '/admin/products');
       } else {
-        await api(`/admin/products/${id}`, { method: 'PATCH', body });
+        const r = await api<{ product: ProductDetail }>(`/admin/products/${id}`, { method: 'PATCH', body });
+        setForm((f) => (f ? { ...f, variants: withLiveStock(f.variants, r.product.variants) } : f));
         toast.success(t('admin.editor.saved'));
       }
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'STOCK_CHANGED') {
+        // Units were sold or reserved while the page was open: nothing was saved. Show the latest stock instead.
+        const d = e.details as { color?: string; size?: string; stock?: number };
+        toast.error(t('admin.stockChanged', { variant: `${d.color} / ${d.size}`, now: d.stock ?? 0 }));
+        api<{ product: ProductDetail }>(`/admin/products/${id}`)
+          .then(({ product }) => setForm((f) => (f ? { ...f, variants: withLiveStock(f.variants, product.variants) } : f)))
+          .catch(() => undefined);
+        return;
+      }
       if (e instanceof ApiError) {
         setErrors(e.fields);
         if (e.fields.slug) {
@@ -586,7 +612,7 @@ function ProductEditor({ id }: { id: string }) {
                     {t('admin.editor.apply')}
                   </button>
                 </label>
-                <Button size="sm" variant="outline" onClick={() => set('variants', [...form.variants, { ...(form.variants.at(-1) ?? PLACEHOLDER_VARIANT), size: '', stock: 0 }])}>
+                <Button size="sm" variant="outline" onClick={() => set('variants', [...form.variants, { ...(form.variants.at(-1) ?? PLACEHOLDER_VARIANT), size: '', stock: 0, stockWas: undefined }])}>
                   <Plus className="h-4 w-4" /> {t('admin.editor.addVariant')}
                 </Button>
               </div>
