@@ -11,8 +11,8 @@ import { badRequest, HttpError } from '../../lib/http.js';
 import { logger } from '../../lib/logger.js';
 import { emails, mailConfigured, mailer } from '../../lib/mailer.js';
 import { ROLE_PERMISSIONS } from '../../lib/permissions.js';
-import { prisma } from '../../lib/prisma.js';
-import { signMfaChallenge, signOAuthState, verifyOAuthState } from '../../lib/sessions.js';
+import { prisma, type User } from '../../lib/prisma.js';
+import { revokeUserSessions, signMfaChallenge, signOAuthState, verifyOAuthState } from '../../lib/sessions.js';
 import { body } from '../../lib/validate.js';
 import { authIpLimiter, loginEmailLimiter, otpEmailLimiter, tooManyAttempts } from '../../middleware/security.js';
 import { completeLogin, isLocked, MFA_COOKIE, recordFailure, startSession } from './routes.js';
@@ -44,6 +44,41 @@ function nameFromEmail(addr: string) {
 
 function redirectError(res: Response, code: string) {
   return res.redirect(`${config.webOrigin}/login?error=${encodeURIComponent(code)}`);
+}
+
+/**
+ * Someone just proved they own this account's email (with Google, or a code sent to it). If the account was never
+ * verified, whoever set it up never proved that: it may be someone else who registered the address first and is waiting
+ * for its owner to arrive (pre-account takeover). So the proven owner takes it over clean: the password, two-factor and
+ * every session set up before now stop working. A verified account is returned unchanged.
+ */
+async function claimUnverifiedAccount(req: Request, user: User, how: 'Google' | 'email code'): Promise<User> {
+  if (user.emailVerifiedAt) return user;
+  const passwordHash = await hashPassword(randomToken(32));
+  const claimed = await prisma.$transaction(async (tx) => {
+    await revokeUserSessions(user.id, 'email-claimed', undefined, tx);
+    await tx.backupCode.deleteMany({ where: { userId: user.id } });
+    return tx.user.update({
+      where: { id: user.id },
+      data: {
+        emailVerifiedAt: new Date(),
+        passwordHash,
+        passwordChangedAt: new Date(),
+        twoFactorSecret: null,
+        twoFactorPendingSecret: null,
+        twoFactorEnabledAt: null,
+        twoFactorLastStep: null,
+      },
+    });
+  });
+  await audit(req, {
+    action: 'auth.email_claimed',
+    summary: `${user.email} proved their email with ${how}; the unverified account's password, two-factor and sessions were reset`,
+    entityType: 'User',
+    entityId: user.id,
+    actor: claimed,
+  });
+  return claimed;
 }
 
 export function registerSocialAndOtpRoutes(router: Router) {
@@ -126,10 +161,8 @@ export function registerSocialAndOtpRoutes(router: Router) {
         if (byEmail.googleId && byEmail.googleId !== profile.sub) {
           return redirectError(res, 'google_conflict');
         }
-        user = await prisma.user.update({
-          where: { id: byEmail.id },
-          data: { googleId: profile.sub, emailVerifiedAt: byEmail.emailVerifiedAt ?? new Date() },
-        });
+        user = await claimUnverifiedAccount(req, byEmail, 'Google');
+        user = await prisma.user.update({ where: { id: user.id }, data: { googleId: profile.sub } });
         await audit(req, {
           action: 'auth.google_linked',
           summary: `${user.email} linked their Google account`,
@@ -155,7 +188,8 @@ export function registerSocialAndOtpRoutes(router: Router) {
           actor: user,
         });
       }
-    } else if (!user.emailVerifiedAt) {
+    } else if (!user.emailVerifiedAt && user.email === profile.email) {
+      // Only the address Google vouched for: after an email change, the new address still needs its own proof.
       user = await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
     }
 
@@ -295,8 +329,8 @@ export function registerSocialAndOtpRoutes(router: Router) {
         entityId: user.id,
         actor: user,
       });
-    } else if (!user.emailVerifiedAt) {
-      user = await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+    } else {
+      user = await claimUnverifiedAccount(req, user, 'email code');
     }
 
     if (user.twoFactorEnabledAt) {

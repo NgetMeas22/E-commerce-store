@@ -6,12 +6,33 @@ import { setMxResolverForTests } from '../src/lib/email-domain.js';
 import { setGoogleExchangeForTests } from '../src/lib/google.js';
 import { outbox } from '../src/lib/mailer.js';
 import { prisma } from '../src/lib/prisma.js';
-import { browser, cookieFrom, mailTo, ORIGIN, STRONG_PASSWORD, totp } from './helpers.js';
+import { browser, cookieFrom, mailTo, ORIGIN, STRONG_PASSWORD, tokenFrom, totp, type Agent } from './helpers.js';
 
 const app = createApp();
 const { access: AT, refresh: RT } = config.auth.cookies;
 
 const otpFrom = (text: string) => /\b(\d{6})\b/.exec(text)?.[1] ?? '';
+
+/** Someone registers another person's address with their own password and two-factor, and stays signed in. */
+async function squat(prefix: string) {
+  const email = `${prefix}.${Date.now()}@realmail.example`;
+  const squatter = browser(app);
+  expect((await squatter.post('/api/auth/register').send({ name: 'Squatter', email, password: STRONG_PASSWORD })).status).toBe(201);
+  const setup = await squatter.post('/api/auth/2fa/setup');
+  expect((await squatter.post('/api/auth/2fa/enable').send({ code: totp(setup.body.secret) })).status).toBe(200);
+  return { email, squatter };
+}
+
+/** The squatter's session, password and two-factor no longer work, and the takeover is in the audit log. */
+async function expectLockedOut(email: string, squatter: Agent) {
+  expect((await squatter.get('/api/auth/me')).body.user).toBeNull();
+  const login = await browser(app).post('/api/auth/login').send({ email, password: STRONG_PASSWORD });
+  expect(login.status).toBe(401);
+  const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+  expect(user.twoFactorEnabledAt).toBeNull();
+  expect(await prisma.backupCode.count({ where: { userId: user.id } })).toBe(0);
+  expect(await prisma.auditLog.count({ where: { action: 'auth.email_claimed', entityId: user.id } })).toBe(1);
+}
 
 beforeEach(() => {
   setMxResolverForTests(async (domain) => {
@@ -186,10 +207,12 @@ describe('Google OAuth sign-in', () => {
     expect((await agent2.get('/api/auth/me')).body.user).toBeNull();
   });
 
-  it('links existing user and enforces 2FA challenge cookie when enabled', async () => {
+  it('links an existing verified user and enforces 2FA challenge cookie when enabled', async () => {
     const email = `twofa.google.${Date.now()}@gmail.com`;
     const agent = browser(app);
     await agent.post('/api/auth/register').send({ name: 'Two Factor User', email, password: STRONG_PASSWORD });
+    const confirm = await mailTo(email, /confirm your email/i);
+    expect((await browser(app).post('/api/auth/verify-email').send({ token: tokenFrom(confirm.text) })).status).toBe(200);
     const setup = await agent.post('/api/auth/2fa/setup');
     await agent.post('/api/auth/2fa/enable').send({ code: totp(setup.body.secret) });
 
@@ -212,6 +235,66 @@ describe('Google OAuth sign-in', () => {
     expect(finish.status).toBe(200);
     expect(finish.body.user.email).toBe(email);
     expect(cookieFrom(finish, AT)).toBeTruthy();
+  });
+
+  it('resets an unverified account when its email owner arrives with Google, so whoever registered it first is locked out', async () => {
+    const { email, squatter } = await squat('pre.google');
+    setGoogleExchangeForTests(async () => ({ sub: `sub-owner-${Date.now()}`, email, emailVerified: true, name: 'Real Owner' }));
+
+    const owner = browser(app);
+    const start = await owner.get('/api/auth/google?next=/account');
+    const state = new URL(start.headers.location!).searchParams.get('state')!;
+    const cb = await owner.get(`/api/auth/callback/google?code=c&state=${encodeURIComponent(state)}`);
+    expect(cb.headers.location).toBe(`${ORIGIN}/account`);
+    expect((await owner.get('/api/auth/me')).body.user).toMatchObject({ email, emailVerified: true, twoFactorEnabled: false });
+
+    await expectLockedOut(email, squatter);
+  });
+
+  it('resets an unverified account when its email owner signs in with an email code', async () => {
+    const { email, squatter } = await squat('pre.otp');
+    const owner = browser(app);
+    expect((await owner.post('/api/auth/otp/send').send({ email })).status).toBe(200);
+    const code = otpFrom((await mailTo(email, /sign-in code/i)).text);
+    const verify = await owner.post('/api/auth/otp/verify').send({ email, code });
+    expect(verify.status).toBe(200);
+    expect(verify.body.twoFactorRequired).toBeUndefined();
+    expect((await owner.get('/api/auth/me')).body.user).toMatchObject({ email, emailVerified: true });
+
+    await expectLockedOut(email, squatter);
+  });
+
+  it('keeps a verified account as it is when its owner signs in with an email code', async () => {
+    const email = `kept.${Date.now()}@realmail.example`;
+    const agent = browser(app);
+    await agent.post('/api/auth/register').send({ name: 'Kept Owner', email, password: STRONG_PASSWORD });
+    const confirm = await mailTo(email, /confirm your email/i);
+    await browser(app).post('/api/auth/verify-email').send({ token: tokenFrom(confirm.text) });
+
+    await browser(app).post('/api/auth/otp/send').send({ email });
+    const code = otpFrom((await mailTo(email, /sign-in code/i)).text);
+    expect((await browser(app).post('/api/auth/otp/verify').send({ email, code })).status).toBe(200);
+
+    expect((await agent.get('/api/auth/me')).body.user?.email).toBe(email);
+    expect((await browser(app).post('/api/auth/login').send({ email, password: STRONG_PASSWORD })).status).toBe(200);
+  });
+
+  it('verifies only the address Google vouched for, not a newer unconfirmed one', async () => {
+    const first = `linked.${Date.now()}@gmail.com`;
+    const sub = `sub-linked-${Date.now()}`;
+    setGoogleExchangeForTests(async () => ({ sub, email: first, emailVerified: true, name: 'Linked User' }));
+    const agent = browser(app);
+    const s1 = await agent.get('/api/auth/google');
+    await agent.get(`/api/auth/callback/google?code=c&state=${encodeURIComponent(new URL(s1.headers.location!).searchParams.get('state')!)}`);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email: first } });
+    // Their email changes to an address nobody has confirmed (set directly: the account has no password they know).
+    const changed = `unconfirmed.${Date.now()}@realmail.example`;
+    await prisma.user.update({ where: { id: user.id }, data: { email: changed, emailVerifiedAt: null } });
+
+    const again = browser(app);
+    const s2 = await again.get('/api/auth/google');
+    await again.get(`/api/auth/callback/google?code=c&state=${encodeURIComponent(new URL(s2.headers.location!).searchParams.get('state')!)}`);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).emailVerifiedAt).toBeNull();
   });
 
   it('reports /api/auth/methods cleanly', async () => {

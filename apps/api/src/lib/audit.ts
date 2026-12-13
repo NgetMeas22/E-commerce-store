@@ -21,6 +21,7 @@ export const AUDIT_ACTIONS = [
   'auth.backup_codes_regenerated',
   'auth.login_code_sent',
   'auth.google_linked',
+  'auth.email_claimed',
   'user.role_changed',
   'product.created',
   'product.updated',
