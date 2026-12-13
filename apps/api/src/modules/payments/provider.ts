@@ -13,6 +13,11 @@ export interface PaymentProvider {
   readonly testMode: boolean;
   /** Whether `refund()` can send money back through the provider. Otherwise staff refund outside KRAMA and record it. */
   readonly supportsRefunds: boolean;
+  /**
+   * Whether the customer can still pay after KRAMA cancels the payment (a saved KHQR stays payable until it expires).
+   * Such payments are asked about once more after they expire, so late money is found and flagged for a refund.
+   */
+  readonly payableAfterCancel: boolean;
   /** Start a payment for an order. Called once per attempt, after the order and the Payment row exist. */
   create(input: CreatePaymentInput): Promise<CreatedPayment>;
   /**

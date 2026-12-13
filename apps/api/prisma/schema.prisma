@@ -414,6 +414,9 @@ model Payment {
   expiresAt       DateTime
   paidAt          DateTime?
   refundedAt      DateTime?
+  /// A cancelled payment whose provider lets customers pay after KRAMA gives up (a saved KHQR stays payable until it
+  /// expires) is asked once more after it expires. Set when that check is done.
+  lateCheckedAt   DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)

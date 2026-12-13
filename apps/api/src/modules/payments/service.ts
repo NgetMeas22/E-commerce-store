@@ -225,11 +225,64 @@ export async function expireStalePayments(limit = 100) {
   return due.length;
 }
 
+/** How long after a cancelled payment's expiry it is asked about once more (so the provider's records have caught up). */
+export const LATE_CHECK_GRACE_MS = 2 * 60_000;
+
+const lateCheckProviders = () => Object.values(PROVIDERS).filter((p) => p.payableAfterCancel).map((p) => p.name);
+
+/**
+ * A payment cancelled before its time ran out can still be paid: the customer may have saved the KHQR, and the check
+ * made when it was cancelled may have been skipped (asked a few seconds earlier) or failed (outage, request quota).
+ * After it expires it is asked about once more. Money found → the order stays cancelled and is flagged for a refund
+ * (applySuccess). No usable answer → asked again on a later run, and flagged for staff after a day.
+ */
+export async function lateCheckCancelledPayment(paymentId: string) {
+  const payment = await prisma.payment.findUnique({ where: { id: paymentId }, include: { order: { select: { id: true, number: true } } } });
+  if (!payment || payment.status !== 'CANCELLED' || payment.lateCheckedAt) return;
+  let result: VerifiedPayment = { state: 'pending', unverified: true };
+  try {
+    result = await providerFor(payment.provider).status(payment, 'final');
+  } catch (err) {
+    logger.warn({ err, paymentId }, 'Late payment check failed');
+  }
+  if (result.state === 'succeeded') {
+    await applyVerified(payment.id, result, null);
+  } else if (result.state === 'pending' && result.unverified) {
+    if (Date.now() - payment.expiresAt.getTime() <= GIVE_UP_UNVERIFIED_MS) return; // ask again on a later run
+    const reason = `Cancelled before it expired, and ${payment.provider} could not be asked afterwards whether the customer paid anyway. Check your account: if they paid, refund them.`;
+    const flagged = await prisma.payment.updateMany({ where: { id: payment.id, reviewReason: null }, data: { reviewReason: reason } });
+    if (flagged.count) {
+      await audit(null, { action: 'payment.review_needed', summary: `${payment.order.number}: ${reason}`, entityType: 'Order', entityId: payment.order.id, metadata: { paymentId: payment.id, provider: payment.provider } });
+    }
+  }
+  await prisma.payment.updateMany({ where: { id: payment.id, lateCheckedAt: null }, data: { lateCheckedAt: new Date() } });
+}
+
+/** Run the late check on cancelled payments that are due. Run on a timer by the API; returns how many were due. */
+export async function lateCheckCancelledPayments(limit = 20) {
+  const due = await prisma.payment.findMany({
+    where: { status: 'CANCELLED', lateCheckedAt: null, provider: { in: lateCheckProviders() }, expiresAt: { lte: new Date(Date.now() - LATE_CHECK_GRACE_MS) } },
+    select: { id: true },
+    orderBy: { expiresAt: 'asc' },
+    take: limit,
+  });
+  for (const p of due) {
+    try {
+      await lateCheckCancelledPayment(p.id);
+    } catch (err) {
+      logger.error({ err, paymentId: p.id }, 'Late payment check failed');
+    }
+  }
+  return due.length;
+}
+
 /* ---------- Cancelling and refunding ---------- */
 
 /**
  * Cancel an order that hasn't been paid: its pending payment is cancelled and the stock released, once.
  * Checks with the provider first, in case the customer paid a moment ago. False when the order is no longer unpaid.
+ * That check may be skipped or fail, and a KHQR can be paid until it expires, so the payment is asked about once more
+ * after it expires (lateCheckCancelledPayments): money that arrives anyway is flagged for a refund, never lost.
  */
 export async function cancelUnpaidOrder(orderId: string, req: Actor, reason: string) {
   const pending = await prisma.payment.findMany({ where: { orderId, status: 'PENDING' }, select: { id: true } });

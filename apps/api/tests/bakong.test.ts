@@ -5,7 +5,7 @@ import { config } from '../src/config.js';
 import { prisma } from '../src/lib/prisma.js';
 import { buildKhqr, crc16, KhqrError, khqrMd5, readKhqr, type KhqrInput } from '../src/modules/payments/khqr.js';
 import { AUTO_CHECK_AT_S, bakongDay, bakongProvider, budgetCap, interpretCheck, MAX_TAPS } from '../src/modules/payments/bakong.js';
-import { GIVE_UP_UNVERIFIED_MS, refreshPayment, setCheckoutProviderForTests } from '../src/modules/payments/service.js';
+import { GIVE_UP_UNVERIFIED_MS, LATE_CHECK_GRACE_MS, lateCheckCancelledPayments, refreshPayment, refundOrder, setCheckoutProviderForTests } from '../src/modules/payments/service.js';
 import { placeOrder } from './helpers.js';
 
 /* ---------- KHQR string ---------- */
@@ -337,5 +337,86 @@ describe('checkout with Bakong KHQR', () => {
     await refreshPayment(payment.id, null, 'final');
     expect(fetchSpy).toHaveBeenCalledTimes(calls + 1);
     expect((await row(payment.id)).status).toBe('PENDING');
+  });
+});
+
+describe('cancelled KHQR payments are checked once more after they expire', () => {
+  /** The customer's "Cancel payment" button. */
+  const cancel = ({ order, payment }: Placed) => request(app).post(`/api/payments/${payment.id}/cancel`).send({ token: order.accessToken });
+  /** Forget when the last expiry-tier check failed, so the next one may ask Bakong straight away. */
+  const forgetFailedCheck = async (paymentId: string) => {
+    const p = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    const data = (p.providerData ?? {}) as { checks?: Record<string, number> };
+    await prisma.payment.update({ where: { id: paymentId }, data: { providerData: { ...data, checks: { ...data.checks, lastFinal: 0 } } } });
+  };
+  const paidWith = (placed: Placed) => reply(200, { ...FOUND, data: { ...FOUND.data, hash: `late-${placed.payment.id}`, amount: placed.order.totalCents / 100 } });
+  const reviews = (orderId: string) => prisma.auditLog.count({ where: { action: 'payment.review_needed', entityId: orderId } });
+
+  it('finds money paid with a saved QR after the customer cancelled, keeps the order cancelled and flags a refund', async () => {
+    const placed = await place();
+    expect((await cancel(placed)).body.order.status).toBe('CANCELLED');
+    const calls = fetchSpy.mock.calls.length;
+
+    // Not before the QR has expired (it can still be paid until then).
+    await lateCheckCancelledPayments();
+    expect(fetchSpy).toHaveBeenCalledTimes(calls);
+
+    // The customer paid with the saved QR anyway: found after expiry, flagged for staff.
+    await expire(placed.payment.id, LATE_CHECK_GRACE_MS + 1000);
+    fetchSpy.mockImplementation(async () => paidWith(placed));
+    await lateCheckCancelledPayments();
+    const after = await row(placed.payment.id);
+    expect(after).toMatchObject({ status: 'SUCCEEDED', reviewReason: expect.stringMatching(/Refund the customer/) });
+    expect(after.lateCheckedAt).not.toBeNull();
+    expect(after.order.status).toBe('CANCELLED');
+    expect(await reviews(placed.order.id)).toBe(1);
+
+    // Asked once only; staff record the refund they made from the bank app.
+    await lateCheckCancelledPayments();
+    expect(fetchSpy).toHaveBeenCalledTimes(calls + 1);
+    await refundOrder(placed.order.id, null, { reason: 'Paid after cancelling', manual: true });
+    expect((await row(placed.payment.id)).status).toBe('REFUNDED');
+  });
+
+  it('cancels at once while Bakong cannot be asked, then checks again until it gets an answer', async () => {
+    const placed = await place();
+    fetchSpy.mockRejectedValue(new Error('ECONNRESET'));
+    expect((await cancel(placed)).body.order.status).toBe('CANCELLED');
+    await expire(placed.payment.id, LATE_CHECK_GRACE_MS + 1000);
+
+    // Still no answer: kept for a later run.
+    await forgetFailedCheck(placed.payment.id);
+    await lateCheckCancelledPayments();
+    expect((await row(placed.payment.id)).lateCheckedAt).toBeNull();
+
+    // Bakong answers "not paid": done, nothing flagged.
+    fetchSpy.mockImplementation(async () => reply(200, NOT_FOUND));
+    await forgetFailedCheck(placed.payment.id);
+    await lateCheckCancelledPayments();
+    const after = await row(placed.payment.id);
+    expect(after).toMatchObject({ status: 'CANCELLED', reviewReason: null });
+    expect(after.lateCheckedAt).not.toBeNull();
+    expect(await reviews(placed.order.id)).toBe(0);
+  });
+
+  it('flags the payment for staff when Bakong could not be asked for a day', async () => {
+    const placed = await place();
+    await cancel(placed);
+    await setUsed(config.payments.bakong.dailyLimit);
+    await expire(placed.payment.id, GIVE_UP_UNVERIFIED_MS + 60_000);
+    await lateCheckCancelledPayments();
+    const after = await row(placed.payment.id);
+    expect(after).toMatchObject({ status: 'CANCELLED', reviewReason: expect.stringMatching(/could not be asked/) });
+    expect(after.lateCheckedAt).not.toBeNull();
+    expect(await reviews(placed.order.id)).toBe(1);
+  });
+
+  it('leaves demo payments alone (nothing can be paid once they are cancelled)', async () => {
+    const { order, payment } = await placeOrder(request(app), guestOrder(), { pay: false });
+    await request(app).post(`/api/payments/${payment.id}/cancel`).send({ token: order.accessToken });
+    await expire(payment.id, LATE_CHECK_GRACE_MS + 1000);
+    await lateCheckCancelledPayments();
+    expect((await row(payment.id)).lateCheckedAt).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

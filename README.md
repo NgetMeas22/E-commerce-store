@@ -358,7 +358,8 @@ How it works:
 - When a QR expires it gets **one last check** before the order is cancelled.
 - Every request is counted per day (Cambodian date) in the `ProviderUsage` table, against `BAKONG_DAILY_LIMIT`. Automatic checks stop at 75 % of the limit, taps at 95 %, and the rest is kept for expiry checks.
 - An order whose expiry check can't run (limit reached, Bakong down) is kept, not cancelled, and checked again later. After a day without an answer it is closed and flagged for staff.
-- Typical use: 1 request for a customer who taps "I've paid"; up to 5 for one who leaves the page open without paying; 1 for one who closes it. That covers roughly 30-60 orders a day.
+- A **cancelled** order gets one more check 2 minutes after its QR expires. A customer may have saved the QR and paid it after cancelling, or the check made at cancel time may have been skipped or failed. Money found is flagged for a refund; if Bakong can't be asked for a day, the payment is flagged for staff to check their account.
+- Typical use: 1 request for a customer who taps "I've paid"; up to 5 for one who leaves the page open without paying; 1 for one who closes it; 2 for one who cancels. That covers roughly 30-60 orders a day.
 - The admin **Orders** page shows *Bakong checks today: used / limit*.
 - Bakong also documents a check for up to 50 md5s in one request, but it answered 403 for this account's token, so KRAMA doesn't use it.
 

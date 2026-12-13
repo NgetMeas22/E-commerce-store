@@ -4,7 +4,7 @@ import { prisma } from './lib/prisma.js';
 import { logger } from './lib/logger.js';
 import { prepareCutout } from './lib/cutout.js';
 import { checkMailer } from './lib/mailer.js';
-import { expireStalePayments } from './modules/payments/service.js';
+import { expireStalePayments, lateCheckCancelledPayments } from './modules/payments/service.js';
 
 if (config.ai.misplacedKey) {
   logger.warn('ANTHROPIC_API_KEY holds a Google Gemini key. It works (Gemini is used), but rename the variable to GEMINI_API_KEY in apps/api/.env.');
@@ -27,8 +27,11 @@ else if (config.payments.provider === 'bakong') {
   const b = config.payments.bakong;
   logger.info(`Payments: Bakong KHQR to ${b.accountId} via ${b.apiBase}${b.sandbox ? ' (SIT sandbox: no real money)' : ''} · ${config.payments.expiryMinutes} min to pay`);
 }
+// Cancelled payments a customer could still pay (a saved KHQR) are asked about once more after they expire.
 const sweep = setInterval(() => {
-  expireStalePayments().catch((err) => logger.error({ err }, 'Payment expiry sweep failed'));
+  expireStalePayments()
+    .then(() => lateCheckCancelledPayments())
+    .catch((err) => logger.error({ err }, 'Payment expiry sweep failed'));
 }, 60_000);
 sweep.unref();
 

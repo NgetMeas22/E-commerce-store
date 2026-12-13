@@ -215,6 +215,8 @@ export const bakongProvider: PaymentProvider = {
     return config.payments.bakong.sandbox;
   },
   supportsRefunds: false,
+  // The KHQR carries its own expiry, and a customer may have saved it: it can be paid until then, whatever KRAMA did.
+  payableAfterCancel: true,
 
   async create(input) {
     const b = config.payments.bakong;

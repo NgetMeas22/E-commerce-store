@@ -18,6 +18,8 @@ export const demoProvider: PaymentProvider = {
   name: 'demo',
   testMode: true,
   supportsRefunds: true,
+  // A test button on KRAMA's own page: nothing can be paid once the payment is cancelled.
+  payableAfterCancel: false,
 
   async create(input) {
     return { providerRef: `demo_${input.paymentId}`, instructions: { type: 'demo' }, providerData: {}, method: 'demo' };
